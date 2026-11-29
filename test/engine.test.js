@@ -39,3 +39,13 @@ console.log(E.parseFecha('15/01/2026 13:30'), E.iso(E.parseFecha('15/01/2026 13:
   if (st.n !== 4 || !cerca(st.media, 0.25) || !cerca(st.p10, 0.13)) throw new Error('estadística de índice incorrecta');
   console.log('índices', Object.keys(r).length, 'ok');
 }
+
+// ---- Interpolación IDW de CEM ----
+{
+  const pts = []; for (let x = 0; x <= 100; x += 10) for (let y = 0; y <= 100; y += 10) pts.push({ x, y, v: x < 50 ? 10 : 30 });
+  const r = E.interpolarIDW(pts, [[0, 0], [5, 5], [95, 95], [1000, 1000]]);
+  if (r[0] !== 10 || !(Math.abs(r[1] - 10) < 1e-9) || !(Math.abs(r[2] - 30) < 1e-9) || !isNaN(r[3])) throw new Error('IDW incorrecto ' + r);
+  const mid = E.interpolarIDW(pts, [[50, 50]])[0]; if (mid !== 30) throw new Error('IDW en punto exacto');
+  const m2 = E.interpolarIDW(pts, [[45, 52]])[0]; if (!(m2 > 10 && m2 < 30)) throw new Error('IDW intermedio ' + m2);
+  console.log('idw ok', r.map(v => isNaN(v) ? 'NaN' : v.toFixed(1)).join(' '), m2.toFixed(1));
+}

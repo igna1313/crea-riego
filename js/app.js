@@ -187,6 +187,7 @@
     const merge = (a, b) => { Object.keys(b).forEach(k => { if (a[k] === undefined) a[k] = b[k]; else if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) && a[k] && typeof a[k] === 'object' && !Array.isArray(a[k])) merge(a[k], b[k]); }); return a; };
     merge(P, base);
     P.sectores = (P.sectores || []).map(s => S.sectorNuevo(s));
+    if (A.migrarCEM) A.migrarCEM(P);
     if (!P.usuario) P.usuario = { nombre: A.user ? A.user.nombre : '', rol: 'Agricultor', empresa: '' };
     return P;
   }

@@ -678,6 +678,28 @@
   }
 
   /**
+   * Interpola puntos {x, y, v} (metros) a celdas [[x, y], …] por distancia inversa (IDW) usando un índice espacial.
+   * Radio por defecto: 2,5 × espaciamiento medio de los puntos (entre 15 y 150 m). Celdas sin puntos en el radio → NaN.
+   */
+  function interpolarIDW(pts, celdas, op) {
+    op = op || {}; const pot = op.pot || 2;
+    const P = pts.filter(p => esNum(p.x) && esNum(p.y) && esNum(p.v)); if (!P.length) return celdas.map(() => NaN);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; P.forEach(p => { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); });
+    const esp = Math.sqrt(Math.max((x1 - x0) * (y1 - y0), 1) / P.length);
+    const rad = op.radio || Math.min(150, Math.max(15, 2.5 * esp)), r2 = rad * rad;
+    const cub = new Map(), key = (i, j) => i * 100003 + j;
+    P.forEach(p => { const k = key(Math.floor(p.x / rad), Math.floor(p.y / rad)); let b = cub.get(k); if (!b) cub.set(k, b = []); b.push(p); });
+    return celdas.map(([x, y]) => {
+      const ci = Math.floor(x / rad), cj = Math.floor(y / rad); let sw = 0, sv = 0;
+      for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
+        const b = cub.get(key(i, j)); if (!b) continue;
+        for (const p of b) { const d2 = (p.x - x) ** 2 + (p.y - y) ** 2; if (d2 > r2) continue; if (d2 < 1e-6) return p.v; const w = 1 / Math.pow(d2, pot / 2); sw += w; sv += w * p.v; }
+      }
+      return sw ? sv / sw : NaN;
+    });
+  }
+
+  /**
    * Zonas de manejo entre sectores: variedad (one-hot), suelo (CEM) y vigor (NDVI dominante).
    * Si no hay variedad o CEM, usa lo que haya.
    */
@@ -825,7 +847,7 @@
   const API = {
     iso, ms, addDays, diffDays, doy, month, daysInMonth, rangeDays, fmtCorta, MESES, parseFecha, num, clamp, sum, mean, sd, quantile, interp,
     Ra, etoPM, u2From, evapValiantzas, evapVolumen, completarDia, serieTemporada, pef,
-    afBrote, iaf, kcIAF, kcNDVI, INDICES, INDICES_CLAVES, bandasIndices, calcIndices, statsIndice, etapa, ETAPAS, FENO, FENO_S, UMBRALES_GDD, GDD_METODOS, gddDia, fenologiaDia, kcTabulado, sueloSector, balanceSuelo, turnoMes, reglasDefecto, pctEstrategia, kcDia, ppSistema, semanas, demanda,
+    afBrote, iaf, kcIAF, kcNDVI, INDICES, INDICES_CLAVES, bandasIndices, calcIndices, statsIndice, interpolarIDW, etapa, ETAPAS, FENO, FENO_S, UMBRALES_GDD, GDD_METODOS, gddDia, fenologiaDia, kcTabulado, sueloSector, balanceSuelo, turnoMes, reglasDefecto, pctEstrategia, kcDia, ppSistema, semanas, demanda,
     ofertaCanalDia, ofertaPozoDia, oferta, ofertaResumen, simular, optimizar, programa, capacidad,
     kmeans, silhouette, estandarizar, clusterAuto, idw, zonasSectores,
     procesarSonda, factorIrrigacion, frecuenciaSonda, tPareada, compararHistorico, recomendaciones, calcular

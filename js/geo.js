@@ -304,6 +304,56 @@
   /** Solo NDVI (compatibilidad) */
   function ndviEscena(esc, sectores, progreso) { return indicesEscena(esc, sectores, ['ndvi'], progreso); }
 
+  /** Grilla regular (res m) con los centros de celda que caen dentro de cada sector, en el CRS métrico epsg */
+  async function grillaSectores(sectores, epsg, res) {
+    await ensureProj4(); res = res || 10;
+    const pr = projector(epsg), con = sectores.filter(s => s.geom), sids = con.map(s => s.id), pix = [];
+    con.forEach((s, si) => {
+      const rings = anillos(s.geom).map(r => r.map(([lo, la]) => pr.fwd(lo, la)));
+      let bb = [Infinity, Infinity, -Infinity, -Infinity];
+      rings.forEach(r => r.forEach(([x, y]) => { bb = [Math.min(bb[0], x), Math.min(bb[1], y), Math.max(bb[2], x), Math.max(bb[3], y)]; }));
+      for (let x = Math.floor(bb[0] / res) * res + res / 2; x <= bb[2]; x += res)
+        for (let y = Math.floor(bb[1] / res) * res + res / 2; y <= bb[3]; y += res)
+          if (dentroGeom(x, y, rings)) pix.push([x, y, si]);
+    });
+    return { epsg, res, sids, pix };
+  }
+  /**
+   * Lee un GeoTIFF de una banda (mapa de CEM de un EM38, Veris, etc.) y devuelve puntos {lat, lon, v}
+   * dentro del rectángulo de los sectores (+50 m), con a lo más ~maxPts puntos (se submuestrea si es muy fino).
+   */
+  async function puntosDesdeRaster(file, sectores, op) {
+    op = op || {};
+    if (!root.GeoTIFF) await IO.loadScript(IO.CDN.geotiff);
+    await ensureProj4();
+    const tiff = await GeoTIFF.fromBlob(file); const img = await tiff.getImage();
+    const gk = img.getGeoKeys() || {};
+    const epsg = +op.epsg || gk.ProjectedCSTypeGeoKey || gk.GeographicTypeGeoKey || 4326;
+    if (epsg === 32767) throw new Error('El GeoTIFF usa una proyección personalizada: indica el código EPSG');
+    const pr = projector(epsg);
+    const bb0 = bboxGeoms(sectores.filter(s => s.geom).map(s => s.geom)); if (!isFinite(bb0[0])) throw new Error('Primero dibuja los sectores');
+    const esq = [[bb0[0], bb0[1]], [bb0[2], bb0[1]], [bb0[2], bb0[3]], [bb0[0], bb0[3]]].map(([lo, la]) => pr.fwd(lo, la));
+    const m = pr.geografico ? 0.0005 : 50;
+    const bb = [Math.min(...esq.map(p => p[0])) - m, Math.min(...esq.map(p => p[1])) - m, Math.max(...esq.map(p => p[0])) + m, Math.max(...esq.map(p => p[1])) + m];
+    const [ox, oy] = img.getOrigin(), [rx, ry] = img.getResolution(), W = img.getWidth(), H = img.getHeight();
+    const x0 = Math.max(0, Math.floor((bb[0] - ox) / rx)), x1 = Math.min(W, Math.ceil((bb[2] - ox) / rx));
+    const y0 = Math.max(0, Math.floor((bb[3] - oy) / ry)), y1 = Math.min(H, Math.ceil((bb[1] - oy) / ry));
+    if (x1 <= x0 || y1 <= y0) throw new Error('El mapa no cubre los sectores dibujados (revisa la proyección)');
+    const banda = Math.max(0, (+op.banda || 1) - 1);
+    const ras = await img.readRasters({ window: [x0, y0, x1, y1], samples: [banda], interleave: true });
+    const w = x1 - x0, h = y1 - y0, nodata = img.getGDALNoData(), maxPts = op.maxPts || 20000;
+    const paso = Math.max(1, Math.ceil(Math.sqrt(w * h / maxPts)));
+    const out = [];
+    for (let j = 0; j < h; j += paso) for (let i = 0; i < w; i += paso) {
+      const v = ras[j * w + i];
+      if (!isFinite(v) || v === nodata || (nodata == null && (v <= -9999 || v >= 3.4e38))) continue;
+      const x = ox + (x0 + i + 0.5) * rx, y = oy + (y0 + j + 0.5) * ry, [lo, la] = pr.inv(x, y);
+      out.push({ lat: +la.toFixed(7), lon: +lo.toFixed(7), v: +(+v).toFixed(4) });
+    }
+    const resM = pr.geografico ? Math.abs(rx) * 111320 * paso : Math.abs(rx) * paso;
+    return { puntos: out, epsg, resM };
+  }
+
   /** NDVI desde un GeoTIFF subido (dron, Copernicus Browser, Auravant…) */
   async function ndviDesdeArchivo(file, sectores, op) {
     if (!root.GeoTIFF) await IO.loadScript(IO.CDN.geotiff);
@@ -348,5 +398,5 @@
     return { fecha: op.fecha, epsg: epsgOut, res: resM, pix, porSector };
   }
 
-  root.Geo = { LIB, STAC, areaHa, anillos, dentro, dentroGeom, bboxGeoms, centroide, ensureProj4, projector, epsgUTM, initMap, dibujarSectores, encuadrar, irA, capaPixeles, capaPuntos, mostrarCapa, etiquetasSectores, rellenoSectores, buscarLugar, leerPoligonos, buscarEscenas, ndviEscena, indicesEscena, ndviDesdeArchivo, colorVariedad, get map() { return map; } };
+  root.Geo = { LIB, STAC, areaHa, anillos, dentro, dentroGeom, bboxGeoms, centroide, ensureProj4, projector, epsgUTM, initMap, dibujarSectores, encuadrar, irA, capaPixeles, capaPuntos, mostrarCapa, etiquetasSectores, rellenoSectores, buscarLugar, leerPoligonos, buscarEscenas, ndviEscena, indicesEscena, ndviDesdeArchivo, grillaSectores, puntosDesdeRaster, colorVariedad, get map() { return map; } };
 })(window);
