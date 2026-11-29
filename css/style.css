@@ -409,3 +409,13 @@ i.sw { display: inline-block; width: 11px; height: 11px; border-radius: 3px; mar
 .pop-ind th { position: static; background: none; font-size: .7rem; }
 .pop-ind tr.sel td { background: var(--verde-s); }
 .leaflet-popup-content { max-height: 360px; overflow-y: auto; }
+
+/* Solo lectura: se ve todo, pero no se puede modificar */
+body.solo-lectura #view input:not([type=search]):not([data-f]):not([data-bf]):not([data-pc-esc]):not([data-pc-etq]):not([data-zv]),
+body.solo-lectura #view select:not([data-f]):not([data-bf]):not([data-pc-f]):not(#f-res):not(#f-res2),
+body.solo-lectura #view textarea,
+body.solo-lectura #view .stepper .st, body.solo-lectura #view .mini-st .st, body.solo-lectura #view .presets,
+body.solo-lectura #view [data-del], body.solo-lectura #view [data-dup], body.solo-lectura #view [data-cdel],
+body.solo-lectura .leaflet-pm-toolbar { pointer-events: none; opacity: .55; }
+.save.lectura { background: var(--sol-s); color: #94660A; }
+.save.local { background: var(--sol-s); color: #94660A; }

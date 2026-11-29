@@ -153,17 +153,39 @@
     clearTimeout(tSave); setEstadoGuardado('pendiente');
     tSave = setTimeout(guardarYa, 1200);
   }
-  async function guardarYa() {
+  async function guardarYa(op) {
     clearTimeout(tSave);
-    try { if (A.registrarCambios) A.registrarCambios(); await Auth.guardar(A.P); setEstadoGuardado('ok'); }
-    catch (e) { console.error(e); setEstadoGuardado('error'); toast('No se pudo guardar: ' + e.message, 'error'); }
+    if (!A.P) return;
+    if (!puedeEditar()) { setEstadoGuardado('lectura'); return; }
+    try { if (A.registrarCambios) A.registrarCambios(); await Auth.guardar(A.P, op); setEstadoGuardado('ok'); A.temp.pendienteNube = false; }
+    catch (e) {
+      if (e.code === 'conflicto') return resolverConflicto(e);
+      if (e.code === 'unavailable' || /conexi|network|offline/i.test(e.message)) {
+        setEstadoGuardado('local'); if (!A.temp.pendienteNube) { A.temp.pendienteNube = true; toast('Sin conexión: los cambios quedaron en este equipo y se subirán solos al volver internet.'); }
+        return;
+      }
+      console.error(e); setEstadoGuardado('error'); toast('No se pudo guardar: ' + e.message, 'error');
+      if (Auth.logError) Auth.logError({ msg: 'Guardar: ' + e.message, stack: e.stack, v: A.VERSION, vista: A.vista });
+    }
   }
-  function setEstadoGuardado(s) { const e = $('#save-state'); if (!e) return; e.className = 'save ' + s; e.textContent = s === 'ok' ? (Auth.user && Auth.user.nube ? 'Guardado en la nube' : 'Guardado en este equipo') : s === 'error' ? 'Error al guardar' : 'Guardando…'; }
+  window.addEventListener('online', () => { if (A.temp.pendienteNube) guardarYa(); });
+  async function resolverConflicto(e) {
+    setEstadoGuardado('error');
+    const cuando = e.cuando ? e.cuando.toLocaleString('es-CL') : 'hace poco';
+    const v = await modal({ titulo: 'Otra persona modificó esta finca', html: `<p><b>${esc(e.por || 'Otro usuario')}</b> guardó cambios en esta finca (${esc(cuando)}) mientras tú la tenías abierta.</p><p class="muted small">Si recargas, verás su versión y perderás tus últimos cambios. Si guardas la tuya, reemplazará la suya (queda registrado en la bitácora).</p>`, botones: [{ txt: 'Recargar su versión', v: 'recargar', cls: '' }, { txt: 'Guardar la mía', v: 'mia', cls: 'primary' }], fijo: true });
+    if (v === 'mia') { A.bitacora && A.bitacora('Finca', `Sobrescribió cambios de ${e.por || 'otro usuario'}`); return guardarYa({ sobrescribir: true }); }
+    const N = await Auth.cargar(A.P.id); if (N) await abrirProyecto(N, false);
+  }
+  function puedeEditar() { return Auth.rol !== 'lector'; }
+  A.puedeEditar = puedeEditar;
+  function setEstadoGuardado(s) { const e = $('#save-state'); if (!e) return; e.className = 'save ' + s; e.textContent = { ok: Auth.user && Auth.user.nube ? 'Guardado en la nube' : 'Guardado en este equipo', error: 'Error al guardar', lectura: 'Solo lectura', local: 'Guardado en este equipo · pendiente nube' }[s] || 'Guardando…'; }
   Object.assign(A, { recalc, cambio, guardarLuego, guardarYa });
+  A.renderNav = () => renderNav();
 
   /* ---------- Navegación ---------- */
   function renderNav() {
-    $('#nav').innerHTML = NAV.map(g => `<div class="nav-g"><div class="nav-gt">${g.g}</div>${g.items.map(([k, t]) => `<a href="#${k}" data-k="${k}" class="${A.vista === k ? 'on' : ''}">${ico(k)}<span>${t}</span></a>`).join('')}</div>`).join('');
+    const grupos = NAV.concat(Auth.esAdmin && Auth.esAdmin() ? [{ g: 'Plataforma', items: [['admin', 'Administración']] }] : []);
+    $('#nav').innerHTML = grupos.map(g => `<div class="nav-g"><div class="nav-gt">${g.g}</div>${g.items.map(([k, t]) => `<a href="#${k}" data-k="${k}" class="${A.vista === k ? 'on' : ''}">${ico(k)}<span>${t}</span></a>`).join('')}</div>`).join('');
   }
   function ir(v) {
     if (!A.vistas[v]) v = 'inicio';
@@ -182,7 +204,7 @@
     const R = A.R; const chip = $('#hdr-cob');
     if (R && R.dem.total > 0) { const c = R.sim.cobertura; chip.className = 'chip ' + (c >= 0.995 ? 'verde' : c >= 0.85 ? 'sol' : 'coral'); chip.innerHTML = `${ico('agua')} Cobertura ${Math.round(c * 100)}%`; chip.style.display = ''; }
     else chip.style.display = 'none';
-    const u = A.user; $('#hdr-user').innerHTML = u ? `${u.foto ? `<img src="${esc(u.foto)}" alt="">` : `<span class="av">${esc((A.P.usuario && A.P.usuario.nombre || u.nombre || '?').slice(0, 1).toUpperCase())}</span>`}<span class="nm">${esc((A.P.usuario && A.P.usuario.nombre) || u.nombre || '')}</span>` : '';
+    const u = A.user; $('#hdr-user').innerHTML = u ? `${u.foto ? `<img src="${esc(u.foto)}" alt="">` : `<span class="av">${esc((A.P.usuario && A.P.usuario.nombre || u.nombre || '?').slice(0, 1).toUpperCase())}</span>`}<span class="nm">${esc((A.P.usuario && A.P.usuario.nombre) || u.nombre || '')}${u.numero ? `<small class="muted"> · N° ${u.numero}</small>` : ''}</span>${Auth.rol === 'lector' ? '<span class="chip sol sm">solo lectura</span>' : Auth.rol === 'editor' ? '<span class="chip sm">editor</span>' : ''}` : '';
   }
 
   /* ---------- Proyecto ---------- */
@@ -196,7 +218,9 @@
     return P;
   }
   async function abrirProyecto(P, guardar) {
+    if (!Auth.estado || Auth.estado.fid !== P.id) Auth.nueva(P);
     A.P = normalizar(P);
+    document.body.classList.toggle('solo-lectura', !puedeEditar());
     procesarSondas();
     recalc();
     A.temp.snapBit = null; A.temp.snapBitId = null; if (A.registrarCambios) A.registrarCambios();
@@ -237,9 +261,9 @@
       ${fbOk ? `<button class="btn google" id="lg-google"><svg viewBox="0 0 48 48" width="20" height="20"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>Continuar con Google</button>
       <div class="sep"><span>o con tu correo</span></div>
       <form id="lg-form" class="lg-form">
-        <input type="text" id="lg-nombre" placeholder="Tu nombre (solo para cuenta nueva)" autocomplete="name">
+        <input type="text" id="lg-nombre" placeholder="Tu nombre (solo para cuenta nueva)" autocomplete="name" maxlength="80">
         <input type="email" id="lg-email" placeholder="correo@ejemplo.cl" required autocomplete="email">
-        <input type="password" id="lg-pass" placeholder="Contraseña (mín. 6 caracteres)" required autocomplete="current-password">
+        <input type="password" id="lg-pass" placeholder="Contraseña (8+ caracteres, letras y números)" required autocomplete="current-password" maxlength="128">
         <div class="row2"><button class="btn primary" type="submit" data-m="entrar">Entrar</button><button class="btn" type="submit" data-m="crear">Crear cuenta</button></div>
         <a href="#" id="lg-reset" class="link">¿Olvidaste tu contraseña?</a>
       </form>
@@ -265,15 +289,35 @@
     }
   }
   async function entrarLocal(p) { const u = { uid: 'local', nombre: p.nombre || 'Usuario', email: p.email || '', rol: p.rol, nube: false }; await Auth.perfilLocal(u); await iniciarSesion(u); }
+  /** Pantalla intermedia: correo sin verificar, cupo lleno, registro cerrado o cuenta bloqueada */
+  function pantallaAviso(u, err) {
+    const w = $('#login'); w.style.display = 'flex'; $('#shell').style.display = 'none';
+    const verif = err.code === 'sin-verificar';
+    w.innerHTML = `<div class="login-card"><div class="login-brand">${logo(56)}<div><h1>CREA RIEGO</h1><p>${esc(u.email || '')}</p></div></div>
+      ${verif ? `<h3>Verifica tu correo</h3><p>Te enviamos un enlace a <b>${esc(u.email)}</b>. Ábrelo (revisa también spam) y luego toca «Ya lo verifiqué».</p><div class="row2"><button class="btn primary" id="av-ok">Ya lo verifiqué</button><button class="btn" id="av-re">Reenviar correo</button></div>`
+        : `<div class="aviso coral">${esc(err.message)}</div>`}
+      <button class="btn ghost w100" id="av-salir">Salir</button></div>`;
+    $('#av-salir').onclick = () => A.salir();
+    if (verif) {
+      $('#av-re').onclick = async () => { try { await Auth.enviarVerificacion(); toast('Correo reenviado'); } catch (e) { toast(e.message, 'error'); } };
+      $('#av-ok').onclick = async () => { const x = await Auth.recargarUsuario(); if (x && x.verificado) entrarNube(x); else toast('Aún no aparece verificado. Abre el enlace del correo y vuelve a intentar.', 'error'); };
+    }
+  }
+  async function entrarNube(u) {
+    try { const pf = await Auth.asegurarPerfil(); u = Object.assign({}, u, { numero: pf.numero, nombre: pf.nombre || u.nombre }); }
+    catch (e) { console.warn(e); return pantallaAviso(u, e); }
+    await iniciarSesion(u);
+  }
   async function iniciarSesion(u) {
     A.user = u; Auth.setUser(u);
     $('#login').style.display = 'none'; $('#shell').style.display = '';
     let P = null;
     try { const id = await Auth.ultimo(); if (id) P = await Auth.cargar(id); } catch (e) { console.warn(e); }
     if (!P) { const lst = await Auth.listar().catch(() => []); if (lst.length) P = await Auth.cargar(lst[0].id); }
-    if (!P) { P = S.proyectoVacio('Mi viñedo'); P.usuario = { nombre: u.nombre, rol: u.rol || 'Agricultor', empresa: '' }; }
+    if (!P) { P = S.proyectoVacio('Mi viñedo'); P.usuario = { nombre: u.nombre, rol: u.rol || 'Agricultor', empresa: '' }; Auth.nueva(P); }
     if (!P.usuario || !P.usuario.nombre) P.usuario = Object.assign(P.usuario || {}, { nombre: u.nombre });
-    await abrirProyecto(P, true);
+    await abrirProyecto(P, Auth.rol !== 'lector');
+    if (u.nube) Auth.invitaciones().then(inv => { A.temp.invitaciones = inv; if (inv.length) toast(`Tienes ${inv.length} invitación(es) a fincas compartidas: revísalas en «Mi cuenta y fincas».`); renderNav(); }).catch(() => { });
   }
   A.salir = async () => { await Auth.salir(); A.user = null; location.hash = ''; pantallaLogin(); };
 
@@ -284,6 +328,9 @@
   A.logo = logo;
 
   /* ---------- Arranque ---------- */
+  A.VERSION = '2.0.0';
+  window.addEventListener('error', e => { if (Auth.logError && e.message && !/ResizeObserver|Script error/.test(e.message)) Auth.logError({ msg: e.message, stack: e.error && e.error.stack, v: A.VERSION, vista: A.vista }); });
+  window.addEventListener('unhandledrejection', e => { const r = e.reason || {}; if (Auth.logError && !/abort|cancel/i.test(String(r.message || r))) Auth.logError({ msg: 'Promesa: ' + (r.message || String(r)), stack: r.stack, v: A.VERSION, vista: A.vista }); });
   async function arrancar() {
     $('#brand').innerHTML = `${logo(36)}<div><b>CREA RIEGO</b><small>gestión del riego</small></div>`;
     $('#menu-btn').innerHTML = ico('menu');
@@ -308,7 +355,7 @@
     let fbOk = false;
     try { fbOk = await Auth.initFirebase(); } catch (e) { console.warn(e); toast('No se pudo conectar con el servicio de cuentas. Puedes usar el modo local.', 'error'); }
     if (fbOk) {
-      Auth.onUser(async u => { if (u) { if (!A.user || A.user.uid !== u.uid) await iniciarSesion(u); } else { const pl = await Auth.perfilLocal(); if (pl) await iniciarSesion(pl); else pantallaLogin(); } });
+      Auth.onUser(async u => { if (u) { if (!A.user || A.user.uid !== u.uid) await entrarNube(u); } else { const pl = await Auth.perfilLocal(); if (pl) await iniciarSesion(pl); else pantallaLogin(); } });
     } else {
       const pl = await Auth.perfilLocal().catch(() => null);
       if (pl) await iniciarSesion(pl); else pantallaLogin();

@@ -1,0 +1,100 @@
+// Pruebas de las reglas de Firestore con el emulador.
+// Ejecutar: firebase emulators:exec --only firestore --project demo-crea "node test/reglas.test.mjs"
+import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
+import { readFileSync } from 'node:fs';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, addDoc, getDocs, query, where, runTransaction, serverTimestamp, deleteField, FieldPath } from 'firebase/firestore';
+
+const env = await initializeTestEnvironment({ projectId: 'demo-crea', firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8'), host: '127.0.0.1', port: 8080 } });
+let ok = 0, mal = 0;
+async function caso(nombre, fn) { try { await fn(); ok++; console.log('  ✓', nombre); } catch (e) { mal++; console.log('  ✗', nombre, '→', e.message.split('\n')[0]); } }
+const ctx = (uid, email, verif = true) => env.authenticatedContext(uid, { email, email_verified: verif }).firestore();
+
+async function registrar(db, uid, email, nombre) {
+  return runTransaction(db, async tx => {
+    const c = doc(db, 'plataforma/contador'), s = await tx.get(c), n = (s.exists() ? s.data().n : 0) + 1;
+    tx.set(c, { n });
+    tx.set(doc(db, 'usuarios', uid), { nombre, email, numero: n, creado: serverTimestamp(), ultimoIngreso: serverTimestamp(), proveedor: 'password' });
+    return n;
+  });
+}
+const fincaNueva = (uid, nombre) => ({ nombre: nombre || 'Viña', dueno: uid, miembros: { [uid]: 'dueno' }, miembrosInfo: { [uid]: { nombre: 'x', email: 'x' } }, invitaciones: {}, creado: serverTimestamp(), actualizado: serverTimestamp(), actualizadoPor: 'Ana', partes: 1, rev: 1, tam: 10 });
+
+await env.clearFirestore();
+const ana = ctx('ana', 'ana@campo.cl'), beto = ctx('beto', 'beto@campo.cl'), carla = ctx('carla', 'carla@campo.cl'), sinVerif = ctx('zz', 'zz@x.cl', false), anon = env.unauthenticatedContext().firestore();
+
+console.log('Perfiles y número de usuario');
+await caso('sin verificar el correo no puede crear perfil', () => assertFails(registrar(sinVerif, 'zz', 'zz@x.cl', 'Z')));
+await caso('Ana se registra con N° 1', async () => { const n = await assertSucceeds(registrar(ana, 'ana', 'ana@campo.cl', 'Ana')); if (n !== 1) throw new Error('n=' + n); });
+await caso('Beto se registra con N° 2', async () => { const n = await assertSucceeds(registrar(beto, 'beto', 'beto@campo.cl', 'Beto')); if (n !== 2) throw new Error('n=' + n); });
+await caso('no se puede saltar el contador', () => assertFails(runTransaction(carla, async tx => { tx.set(doc(carla, 'plataforma/contador'), { n: 10 }); tx.set(doc(carla, 'usuarios/carla'), { nombre: 'C', email: 'carla@campo.cl', numero: 10, creado: serverTimestamp(), ultimoIngreso: serverTimestamp(), proveedor: 'p' }); })));
+await caso('no se puede crear perfil con correo ajeno', () => assertFails(runTransaction(carla, async tx => { const s = await tx.get(doc(carla, 'plataforma/contador')); const n = s.data().n + 1; tx.set(doc(carla, 'plataforma/contador'), { n }); tx.set(doc(carla, 'usuarios/carla'), { nombre: 'C', email: 'ana@campo.cl', numero: n, creado: serverTimestamp(), ultimoIngreso: serverTimestamp(), proveedor: 'p' }); })));
+await caso('Beto no puede leer el perfil de Ana', () => assertFails(getDoc(doc(beto, 'usuarios/ana'))));
+await caso('Ana no puede darse otro número', () => assertFails(updateDoc(doc(ana, 'usuarios/ana'), { numero: 99 })));
+await caso('Ana cambia su nombre', () => assertSucceeds(updateDoc(doc(ana, 'usuarios/ana'), { nombre: 'Ana P.' })));
+await caso('anónimo no lee nada', () => assertFails(getDoc(doc(anon, 'usuarios/ana'))));
+
+console.log('Administración');
+await caso('Beto (N° 2) no puede reclamar la administración', () => assertFails(setDoc(doc(beto, 'plataforma/config'), { admins: ['beto@campo.cl'], maxUsuarios: 0, registroAbierto: true })));
+await caso('Ana (N° 1) no puede poner a otro como admin al crear', () => assertFails(setDoc(doc(ana, 'plataforma/config'), { admins: ['beto@campo.cl'], maxUsuarios: 0, registroAbierto: true })));
+await caso('Ana (N° 1) reclama la administración', () => assertSucceeds(setDoc(doc(ana, 'plataforma/config'), { admins: ['ana@campo.cl'], maxUsuarios: 0, registroAbierto: true })));
+await caso('Beto no puede cambiar la configuración', () => assertFails(updateDoc(doc(beto, 'plataforma/config'), { maxUsuarios: 1000 })));
+await caso('Ana (admin) lista usuarios', () => assertSucceeds(getDocs(collection(ana, 'usuarios'))));
+await caso('Beto no lista usuarios', () => assertFails(getDocs(collection(beto, 'usuarios'))));
+await caso('Ana fija cupo de 3 usuarios', () => assertSucceeds(updateDoc(doc(ana, 'plataforma/config'), { maxUsuarios: 3 })));
+await caso('Carla entra (N° 3, dentro del cupo)', () => assertSucceeds(registrar(carla, 'carla', 'carla@campo.cl', 'Carla')));
+const dani = ctx('dani', 'dani@campo.cl');
+await caso('Dani queda fuera del cupo (N° 4)', () => assertFails(registrar(dani, 'dani', 'dani@campo.cl', 'Dani')));
+await caso('admin bloquea a Carla', () => assertSucceeds(updateDoc(doc(ana, 'usuarios/carla'), { bloqueado: true })));
+await caso('Carla bloqueada no puede crear fincas', () => assertFails(setDoc(doc(carla, 'fincas/finca-carla'), fincaNueva('carla'))));
+await caso('admin desbloquea a Carla', () => assertSucceeds(updateDoc(doc(ana, 'usuarios/carla'), { bloqueado: false })));
+await caso('admin no puede cambiar el nombre de Carla', () => assertFails(updateDoc(doc(ana, 'usuarios/carla'), { nombre: 'X' })));
+
+console.log('Fincas y permisos');
+await caso('Beto (usuario común) consulta si existe una finca nueva', () => assertSucceeds(getDoc(doc(beto, 'fincas/finca-beto'))));
+await caso('Beto crea su finca en una transacción (como la aplicación)', () => assertSucceeds(runTransaction(beto, async tx => { const d = await tx.get(doc(beto, 'fincas/finca-beto')); if (d.exists()) throw new Error('ya existe'); tx.set(doc(beto, 'fincas/finca-beto'), fincaNueva('beto', 'Viña Beto')); tx.set(doc(beto, 'fincas/finca-beto/partes/0'), { d: '{}' }); })));
+await caso('no se puede crear finca a nombre de otro', () => assertFails(setDoc(doc(ana, 'fincas/f-falsa'), fincaNueva('beto'))));
+await caso('Carla (no es miembro) no lee la finca de Beto', () => assertFails(getDoc(doc(carla, 'fincas/finca-beto'))));
+await caso('Carla no lee las partes de la finca de Beto', () => assertFails(getDoc(doc(carla, 'fincas/finca-beto/partes/0'))));
+await caso('Carla no puede listar todas las fincas', () => assertFails(getDocs(collection(carla, 'fincas'))));
+await caso('Ana (admin) ve los datos generales de la finca', () => assertSucceeds(getDoc(doc(ana, 'fincas/finca-beto'))));
+await caso('Beto guarda contenido subiendo versión', () => assertSucceeds(updateDoc(doc(beto, 'fincas/finca-beto'), { rev: 2, actualizado: serverTimestamp(), partes: 1, actualizadoPor: 'Beto' })));
+await caso('no puede guardar sin subir la versión (conflicto)', () => assertFails(updateDoc(doc(beto, 'fincas/finca-beto'), { rev: 2, actualizado: serverTimestamp(), actualizadoPor: 'Beto' })));
+await caso('Beto escribe una parte', () => assertSucceeds(setDoc(doc(beto, 'fincas/finca-beto/partes/0'), { d: '{"x":1}' })));
+await caso('el admin NO lee el contenido de la finca', () => assertFails(getDoc(doc(ana, 'fincas/finca-beto/partes/0'))));
+await caso('Beto invita a Ana como lectora', () => assertSucceeds(updateDoc(doc(beto, 'fincas/finca-beto'), new FieldPath('invitaciones', 'ana@campo.cl'), 'lector')));
+await caso('no se puede invitar como dueño', () => assertFails(updateDoc(doc(beto, 'fincas/finca-beto'), new FieldPath('invitaciones', 'x@y.cl'), 'dueno')));
+await caso('Ana busca sus invitaciones', () => assertSucceeds(getDocs(query(collection(ana, 'fincas'), where(new FieldPath('invitaciones', 'ana@campo.cl'), 'in', ['editor', 'lector'])))));
+await caso('Ana no puede aceptar como editora (la invitaron de lectora)', () => assertFails(updateDoc(doc(ana, 'fincas/finca-beto'), new FieldPath('miembros', 'ana'), 'editor', new FieldPath('invitaciones', 'ana@campo.cl'), deleteField(), new FieldPath('miembrosInfo', 'ana'), { nombre: 'Ana', email: 'ana@campo.cl' })));
+await caso('Ana acepta como lectora', () => assertSucceeds(updateDoc(doc(ana, 'fincas/finca-beto'), new FieldPath('miembros', 'ana'), 'lector', new FieldPath('invitaciones', 'ana@campo.cl'), deleteField(), new FieldPath('miembrosInfo', 'ana'), { nombre: 'Ana', email: 'ana@campo.cl' })));
+await caso('Ana lee la finca y sus partes', async () => { await assertSucceeds(getDoc(doc(ana, 'fincas/finca-beto'))); await assertSucceeds(getDoc(doc(ana, 'fincas/finca-beto/partes/0'))); });
+await caso('Ana lista sus fincas', () => assertSucceeds(getDocs(query(collection(ana, 'fincas'), where(new FieldPath('miembros', 'ana'), 'in', ['dueno', 'editor', 'lector'])))));
+await caso('Ana (lectora) no puede guardar contenido', () => assertFails(updateDoc(doc(ana, 'fincas/finca-beto'), { rev: 3, actualizado: serverTimestamp(), actualizadoPor: 'Ana' })));
+await caso('Ana (lectora) no puede escribir partes', () => assertFails(setDoc(doc(ana, 'fincas/finca-beto/partes/0'), { d: 'hack' })));
+await caso('Ana (lectora) no puede subirse a editora', () => assertFails(updateDoc(doc(ana, 'fincas/finca-beto'), new FieldPath('miembros', 'ana'), 'editor')));
+await caso('Beto la sube a editora', () => assertSucceeds(updateDoc(doc(beto, 'fincas/finca-beto'), new FieldPath('miembros', 'ana'), 'editor')));
+await caso('Ana (editora) guarda contenido', () => assertSucceeds(updateDoc(doc(ana, 'fincas/finca-beto'), { rev: 3, actualizado: serverTimestamp(), actualizadoPor: 'Ana' })));
+await caso('Ana (editora) no puede cambiar miembros', () => assertFails(updateDoc(doc(ana, 'fincas/finca-beto'), new FieldPath('invitaciones', 'z@z.cl'), 'editor')));
+await caso('Beto no puede nombrar otro dueño', () => assertFails(updateDoc(doc(beto, 'fincas/finca-beto'), new FieldPath('miembros', 'ana'), 'dueno')));
+await caso('Ana (editora) no puede borrar la finca', () => assertFails(deleteDoc(doc(ana, 'fincas/finca-beto'))));
+
+console.log('Bitácora y errores');
+const ent = u => ({ t: new Date().toISOString(), u, uid: u === 'Ana' ? 'ana' : 'beto', e: '', s: 'Agua', a: 'acciones 30 → 40', ts: serverTimestamp() });
+await caso('Ana (editora) agrega a la bitácora', () => assertSucceeds(addDoc(collection(ana, 'fincas/finca-beto/bitacora'), ent('Ana'))));
+await caso('no se puede firmar como otro', () => assertFails(addDoc(collection(ana, 'fincas/finca-beto/bitacora'), Object.assign(ent('Ana'), { uid: 'beto' }))));
+await caso('no se puede inventar la hora del servidor', () => assertFails(addDoc(collection(ana, 'fincas/finca-beto/bitacora'), Object.assign(ent('Ana'), { ts: new Date(2020, 0, 1) }))));
+await caso('nadie puede borrar la bitácora', async () => { const q = await getDocs(collection(beto, 'fincas/finca-beto/bitacora')); await assertFails(deleteDoc(q.docs[0].ref)); });
+await caso('Beto registra un error', () => assertSucceeds(addDoc(collection(beto, 'errores'), { uid: 'beto', email: 'beto@campo.cl', ts: serverTimestamp(), v: '1', vista: 'agua', msg: 'x', stack: '', ua: 'test' })));
+await caso('Beto no lee los errores', () => assertFails(getDocs(collection(beto, 'errores'))));
+await caso('el admin lee los errores', () => assertSucceeds(getDocs(collection(ana, 'errores'))));
+
+console.log('Bloqueo y salida');
+await caso('Ana sale de la finca de Beto', () => assertSucceeds(updateDoc(doc(ana, 'fincas/finca-beto'), new FieldPath('miembros', 'ana'), deleteField(), new FieldPath('miembrosInfo', 'ana'), deleteField())));
+await caso('Carla (activa) crea su finca', () => assertSucceeds(setDoc(doc(carla, 'fincas/finca-carla'), fincaNueva('carla'))));
+await caso('admin vuelve a bloquear a Carla', () => assertSucceeds(updateDoc(doc(ana, 'usuarios/carla'), { bloqueado: true })));
+await caso('Carla bloqueada no lee ni su propia finca', () => assertFails(getDoc(doc(carla, 'fincas/finca-carla'))));
+await caso('Beto borra su finca', () => assertSucceeds(deleteDoc(doc(beto, 'fincas/finca-beto'))));
+await caso('colecciones no previstas están cerradas', () => assertFails(setDoc(doc(beto, 'otra/cosa'), { a: 1 })));
+
+console.log(`\n${ok} correctas, ${mal} con problemas`);
+await env.cleanup();
+process.exit(mal ? 1 : 0);
