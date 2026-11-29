@@ -124,26 +124,111 @@
     }
   }
   A.montarMapa = montarMapa;
+  /** Color de un grupo de k-medias: rojo = menor vigor … verde = mayor (los grupos vienen ordenados por NDVI) */
+  A.colorCluster = (c, k) => C.rampa(k > 1 ? 0.08 + 0.84 * c / (k - 1) : 0.8);
+  function entradaSerie(sid, f) { const r = (A.P.ndvi.porSector || {})[sid]; return r && r.serie ? r.serie.find(x => x.fecha === f) : null; }
+  /**
+   * Pinta en el mapa la capa elegida (A.temp.verCapa: 'ndvi' = índice elegido, 'clusters', 'zonas', 'cem', 'ninguna').
+   * mostrar: texto = cambia la capa; false = no muestra nada (solo limpia). Devuelve datos para la leyenda.
+   */
   function pintarCapas(mostrar) {
-    if (!Geo.map) return;
-    const P = A.P;
-    const f = ultimaFechaMapa();
-    if (f) {
-      const m = P.ndvi.mapas[f];
+    if (!Geo.map) return null;
+    const P = A.P, f = ultimaFechaMapa(), m = f && P.ndvi.mapas[f];
+    if (typeof mostrar === 'string') A.temp.verCapa = mostrar;
+    const ver = mostrar === false ? 'ninguna' : (A.temp.verCapa || 'ndvi');
+    ['ndvi', 'clusters', 'zonas', 'cem'].forEach(k => Geo.mostrarCapa(k, false));
+    let info = { ver, fecha: f, hay: false };
+    if (m && ver === 'ndvi') {
       const ik = A.indiceMapa(m), D = E.INDICES[ik], arr = ik !== 'ndvi' && m.ind && m.ind[ik];
-      const pix = m.pix.map((p, i) => ({ x: p[0], y: p[1], v: arr ? arr[i] : p[2], c: p[3] }));
-      const [lo, hi] = D.rango;
-      Geo.capaPixeles('ndvi', pix.filter(p => p.v != null && isFinite(p.v)), m.epsg, m.res, p => C.rampa((p.v - lo) / (hi - lo), D.rampa === 'agua' ? 'agua' : undefined), mostrar === 'ndvi');
-      Geo.capaPixeles('clusters', pix, m.epsg, m.res, p => C.CLUSTER_COLORS[p.c % 7], mostrar === 'clusters');
-      if (m.zonas) Geo.capaPixeles('zonas', pix.map((p, i) => Object.assign(p, { z: m.zonas[i] })).filter(p => p.z >= 0), m.epsg, m.res, p => C.CLUSTER_COLORS[(p.z + 2) % 7], mostrar === 'zonas');
+      const pix = m.pix.map((p, i) => ({ x: p[0], y: p[1], v: arr ? arr[i] : p[2] })).filter(p => p.v != null && isFinite(p.v));
+      let [lo, hi] = D.rango;
+      if (A.temp.escalaAjustada && pix.length > 10) { const vs = pix.map(p => p.v); lo = E.quantile(vs, 0.02); hi = E.quantile(vs, 0.98); if (hi - lo < 0.02) { const c = (hi + lo) / 2; lo = c - 0.01; hi = c + 0.01; } }
+      Geo.capaPixeles('ndvi', pix, m.epsg, m.res, p => C.rampa((p.v - lo) / (hi - lo), D.rampa === 'agua' ? 'agua' : undefined), true);
+      info = { ver, fecha: f, hay: true, ik, D, lo, hi };
+    } else if (m && ver === 'clusters') {
+      const kSec = m.sids.map(sid => { const r = entradaSerie(sid, f); return r ? r.k : 1; });
+      Geo.capaPixeles('clusters', m.pix.map(p => ({ x: p[0], y: p[1], c: p[3], s: p[4] })), m.epsg, m.res, p => A.colorCluster(p.c, kSec[p.s]), true);
+      info = { ver, fecha: f, hay: true };
+    } else if (m && ver === 'zonas' && m.zonas) {
+      Geo.capaPixeles('zonas', m.pix.map((p, i) => ({ x: p[0], y: p[1], z: m.zonas[i] })).filter(p => p.z >= 0), m.epsg, m.res, p => C.CLUSTER_COLORS[(p.z + 2) % 7], true);
+      info = { ver, fecha: f, hay: true };
     }
-    if (P.cem.puntos.length) { const vs = P.cem.puntos.map(p => p.v), lo = E.quantile(vs, 0.02), hi = E.quantile(vs, 0.98); Geo.capaPuntos('cem', P.cem.puntos, p => C.rampa((p.v - lo) / (hi - lo || 1), 'suelo'), mostrar === 'cem'); }
+    if (ver === 'cem' && P.cem.puntos.length) { const vs = P.cem.puntos.map(p => p.v), lo = E.quantile(vs, 0.02), hi = E.quantile(vs, 0.98); Geo.capaPuntos('cem', P.cem.puntos, p => C.rampa((p.v - lo) / (hi - lo || 1), 'suelo'), true); info = { ver, hay: true, lo, hi }; }
+    Geo.rellenoSectores(info.hay ? 0 : 0.12);
+    pintarEtiquetas(info, m);
+    return info;
   }
   A.pintarCapas = pintarCapas;
+  /** Datos de cada sector escritos sobre el mapa (valor del índice o k y silueta) */
+  function pintarEtiquetas(info, m) {
+    const P = A.P;
+    if (!info.hay || !m || A.temp.etiquetas === false || !['ndvi', 'clusters'].includes(info.ver)) { Geo.etiquetasSectores([], false); return; }
+    const items = P.sectores.filter(s => s.geom).map(s => {
+      const r = entradaSerie(s.id, info.fecha), c = Geo.centroide(s.geom); if (!r || !c) return null;
+      let det;
+      if (info.ver === 'clusters') det = r.k > 1 ? `k=${r.k} · S ${n0(r.silueta, 2)}<br>Kc←NDVI ${n0(r.ndviDom, 2)}` : `1 grupo · ${n0(r.ndviDom, 2)}`;
+      else { const st = info.ik === 'ndvi' ? { media: r.ndviMedio } : r.ind && r.ind[info.ik]; if (!st) return null; det = `${info.D.nombre} ${n0(st.media, 2)}`; }
+      return { lat: c[1], lon: c[0], html: `<b>${esc(s.nombre)}</b><br>${det}${r.nubosa ? '<br><i>nublada</i>' : ''}` };
+    }).filter(Boolean);
+    Geo.etiquetasSectores(items, true);
+  }
   /** Índice que se muestra en el mapa (si la fecha no lo tiene, NDVI) */
   A.indiceMapa = function (m) { const k = A.temp.indiceMapa || 'ndvi'; return k === 'ndvi' || (m && m.ind && m.ind[k]) ? k : 'ndvi'; };
   function ultimaFechaMapa() { const ks = Object.keys(A.P.ndvi.mapas || {}).sort(); return A.temp.fechaMapa && A.P.ndvi.mapas[A.temp.fechaMapa] ? A.temp.fechaMapa : ks[ks.length - 1]; }
   A.ultimaFechaMapa = ultimaFechaMapa;
+
+  /**
+   * Panel de capas satelitales (fecha, índice, grupos por silueta, escala, leyenda) para cualquier mapa.
+   * box: contenedor; op.extras: capas adicionales ['zonas','cem']; op.ninguna: permitir "sin capa".
+   */
+  function panelCapas(box, op) {
+    op = op || {};
+    if (!box) return;
+    const P = A.P, ks = Object.keys(P.ndvi.mapas || {}).sort().reverse(), f = ultimaFechaMapa(), m = f && P.ndvi.mapas[f];
+    const ver = A.temp.verCapa || 'ndvi';
+    const idx = m ? ['ndvi'].concat(E.INDICES_CLAVES.filter(k => k !== 'ndvi' && m.ind && m.ind[k])) : [];
+    const extras = (op.extras || []).filter(k => k === 'cem' ? P.cem.puntos.length : (k === 'zonas' ? m && m.zonas : true));
+    const btn = (id, txt, on, tt) => `<button class="btn sm ${on ? 'on' : ''}" data-pc="${id}" ${tt ? `title="${esc(tt)}"` : ''}>${txt}</button>`;
+    box.innerHTML = (ks.length ? `<div class="row wrap pc-fila"><label class="fld inline"><span>Imagen</span><select data-pc-f>${ks.map(k => `<option value="${k}" ${k === f ? 'selected' : ''}>${k}${(P.ndvi.mapas[k].fuente || '').startsWith('Sentinel') ? ' · Sentinel-2' : ''}</option>`).join('')}</select></label>
+        <div class="chips">${idx.map(k => btn('i:' + k, E.INDICES[k].nombre, ver === 'ndvi' && A.indiceMapa(m) === k, E.INDICES[k].titulo)).join('')}${btn('clusters', 'Grupos (silueta)', ver === 'clusters', 'Grupos de vigor de k-medias; el número de grupos de cada sector lo elige el coeficiente silueta')}${extras.map(k => btn(k, k === 'cem' ? 'CEM suelo' : 'Zonas', ver === k)).join('')}${op.ninguna ? btn('ninguna', 'Sin capa', ver === 'ninguna') : ''}</div></div>`
+      : `<div class="aviso agua small">Aún no hay imágenes procesadas. Ve a <a href="#satelite">Satélite · índices</a>, busca imágenes Sentinel-2 y calcula los índices; aquí verás el mapa de cada sector.</div>${extras.length ? `<div class="chips">${extras.map(k => btn(k, k === 'cem' ? 'CEM suelo' : 'Zonas', ver === k)).join('')}${btn('ninguna', 'Sin capa', ver === 'ninguna')}</div>` : ''}`) +
+      `<div class="row wrap pc-fila"><div class="leyenda-ndvi" data-pc-ley></div>${ks.length ? `<label class="chk sm"><input type="checkbox" data-pc-esc ${A.temp.escalaAjustada ? 'checked' : ''}><span>Escala ajustada al campo</span></label><label class="chk sm"><input type="checkbox" data-pc-etq ${A.temp.etiquetas === false ? '' : 'checked'}><span>Datos por sector</span></label>` : ''}</div>`;
+    const repintar = () => {
+      const info = pintarCapas() || {}, lg = box.querySelector('[data-pc-ley]');
+      if (!lg) return;
+      if (!info.hay) lg.innerHTML = '';
+      else if (info.ver === 'ndvi') { const gr = Array.from({ length: 11 }, (_, i) => C.rampa(i / 10, info.D.rampa === 'agua' ? 'agua' : undefined)).join(','); lg.innerHTML = `<b>${info.D.nombre}</b><span>${n0(info.lo, 2)}</span><i style="background:linear-gradient(90deg,${gr})"></i><span>${n0(info.hi, 2)}</span>`; }
+      else if (info.ver === 'clusters') lg.innerHTML = `<b>Grupos</b><span class="pc-g"><i style="background:${A.colorCluster(0, 2)}"></i>menor vigor</span><span class="pc-g"><i style="background:${A.colorCluster(1, 3)}"></i>intermedio</span><span class="pc-g"><i style="background:${A.colorCluster(1, 2)}"></i>mayor vigor</span><span class="muted">· k de cada sector por silueta</span>`;
+      else if (info.ver === 'cem') lg.innerHTML = `<b>CEM</b><span>${n0(info.lo, 1)}</span><i style="background:linear-gradient(90deg,${Array.from({ length: 6 }, (_, i) => C.rampa(i / 5, 'suelo')).join(',')})"></i><span>${n0(info.hi, 1)} mS/m</span>`;
+      else lg.innerHTML = '<span class="muted">Zonas de manejo</span>';
+    };
+    box.querySelectorAll('[data-pc]').forEach(b => b.onclick = () => { const v = b.dataset.pc; if (v.startsWith('i:')) { A.temp.verCapa = 'ndvi'; A.temp.indiceMapa = v.slice(2); } else A.temp.verCapa = v; panelCapas(box, op); if (op.onCambio) op.onCambio(); });
+    const sf = box.querySelector('[data-pc-f]'); if (sf) sf.onchange = () => { A.temp.fechaMapa = sf.value; panelCapas(box, op); if (op.onCambio) op.onCambio(); };
+    const se = box.querySelector('[data-pc-esc]'); if (se) se.onchange = () => { A.temp.escalaAjustada = se.checked; repintar(); };
+    const st = box.querySelector('[data-pc-etq]'); if (st) st.onchange = () => { A.temp.etiquetas = st.checked; repintar(); };
+    repintar();
+    activarClicMapa();
+  }
+  A.panelCapas = panelCapas;
+  /** Al tocar el mapa: todos los índices del píxel, su grupo y la silueta del sector */
+  function activarClicMapa() {
+    if (!Geo.map) return;
+    if (A.temp.clicPix) Geo.map.off('click', A.temp.clicPix);
+    A.temp.clicPix = async e => {
+      const pm = Geo.map.pm;
+      if (pm && ((pm.globalDrawModeEnabled && pm.globalDrawModeEnabled()) || (pm.globalEditModeEnabled && pm.globalEditModeEnabled()) || (pm.globalRemovalModeEnabled && pm.globalRemovalModeEnabled()))) return;
+      const P = A.P, f = ultimaFechaMapa(), m = P.ndvi.mapas && P.ndvi.mapas[f]; if (!m) return;
+      await Geo.ensureProj4();
+      const [x, y] = Geo.projector(m.epsg).fwd(e.latlng.lng, e.latlng.lat), h = m.res / 2 + 0.01;
+      const i = m.pix.findIndex(p => Math.abs(p[0] - x) <= h && Math.abs(p[1] - y) <= h); if (i < 0) return;
+      const p = m.pix[i], sec = P.sectores.find(s => s.id === m.sids[p[4]]), r = sec && entradaSerie(sec.id, f);
+      const grupo = r && r.k > 1 ? `Grupo ${p[3] + 1} de ${r.k} (${p[3] === 0 ? 'menor vigor' : p[3] === r.k - 1 ? 'mayor vigor' : 'intermedio'})${p[3] === r.dominante ? ' · <b>dominante</b>' : ''}<br>Silueta del sector: <b>${n0(r.silueta, 2)}</b>` : 'Un solo grupo de vigor';
+      const filas = ['ndvi'].concat(E.INDICES_CLAVES.filter(k => k !== 'ndvi' && m.ind && m.ind[k])).map(k => { const v = k === 'ndvi' ? p[2] : m.ind[k][i]; return `<tr><td>${E.INDICES[k].nombre}</td><td><b>${v == null ? '–' : n0(v, 3)}</b></td></tr>`; }).join('');
+      L.popup({ maxWidth: 260 }).setLatLng(e.latlng).setContent(`<b>${esc(sec ? sec.nombre : 'Sector')}</b> · ${f}<br><small>${grupo}</small><table class="tbl compacta">${filas}</table>`).openOn(Geo.map);
+    };
+    Geo.map.on('click', A.temp.clicPix);
+  }
+  A.activarClicMapa = activarClicMapa;
   function refrescarLista() {
     const l = $('#sec-lista'); if (!l) return;
     const P = A.P;
@@ -155,14 +240,14 @@
     render(el) {
       el.innerHTML = cab('Mapa y polígonos', 'Busca tu predio sobre imagen satelital y dibuja cada sector de riego, como en Auravant.') + `
       <div class="map-layout">
-        <div class="card map-card"><div class="map-tools"><div class="search"><input id="q-lugar" placeholder="Buscar lugar o pegar coordenadas: -30.7144, -71.3546">${''}<button class="btn" id="b-buscar">${ico('lupa')}</button></div><div class="layer-btns"><button class="btn sm" data-capa="ndvi">NDVI</button><button class="btn sm" data-capa="clusters">Clusters</button><button class="btn sm" data-capa="zonas">Zonas</button><button class="btn sm" data-capa="cem">CEM</button></div></div><div id="lugares" class="lugares"></div><div id="map-holder" class="map-holder"></div></div>
+        <div class="card map-card"><div class="map-tools"><div class="search"><input id="q-lugar" placeholder="Buscar lugar o pegar coordenadas: -30.7144, -71.3546">${''}<button class="btn" id="b-buscar">${ico('lupa')}</button></div></div><div id="lugares" class="lugares"></div><div id="panel-capas" class="pc-campo"></div><div id="map-holder" class="map-holder"></div><p class="muted small">Toca un punto dentro de un sector para ver sus índices, su grupo de vigor y la silueta.</p></div>
         <div class="card side"><div class="card-h"><h3>Sectores</h3></div><div id="sec-lista" class="sec-lista"></div>
           <div class="row wrap"><button class="btn sm" id="b-kml">${ico('subir')} Importar KML / GeoJSON</button><button class="btn sm" id="b-gj">${ico('bajar')} Exportar GeoJSON</button></div>
           <div class="aviso agua small"><b>Cómo dibujar:</b> ⬠ polígono o ▭ rectángulo. Con ✎ editas vértices (el área se actualiza sola) y con 🗑 borras un sector.</div>
         </div>
       </div>`;
       refrescarLista();
-      montarMapa($('#map-holder'));
+      montarMapa($('#map-holder')).then(ok => { if (!ok) return; if (!A.temp.verCapa) A.temp.verCapa = Object.keys(A.P.ndvi.mapas || {}).length ? 'ndvi' : 'ninguna'; A.panelCapas($('#panel-capas'), { extras: ['zonas', 'cem'], ninguna: true }); });
       const buscar = async () => {
         const q = $('#q-lugar').value.trim(); if (!q) return;
         try {
@@ -173,7 +258,6 @@
         } catch (e) { toast(e.message, 'error'); }
       };
       $('#b-buscar').onclick = buscar; $('#q-lugar').onkeydown = e => { if (e.key === 'Enter') buscar(); };
-      $$('[data-capa]').forEach(b => b.onclick = () => { b.classList.toggle('on'); Geo.mostrarCapa(b.dataset.capa, b.classList.contains('on')); });
       $('#b-kml').onclick = async () => {
         const f = await pedirArchivo('.kml,.geojson,.json'); if (!f) return;
         try {
@@ -275,7 +359,7 @@
           <button class="btn primary" id="b-esc" ${P.sectores.some(s => s.geom) ? '' : 'disabled'}>${ico('lupa')} Buscar imágenes</button><div id="escenas"></div>`)}
         ${card('O importar NDVI desde archivo', `<p class="muted small">GeoTIFF de dron, Copernicus Browser o Auravant (1 banda NDVI o bandas roja/NIR), o CSV con puntos (lat, lon, ndvi) o con promedios por sector (fecha, sector, ndvi).</p><div class="row wrap"><button class="btn" id="b-tif">${ico('subir')} GeoTIFF</button><button class="btn" id="b-csvn">${ico('subir')} CSV / Excel</button></div>`)}
         </div>
-        ${card('Mapa por índice', `<div class="row wrap"><select id="sel-fmapa"></select><div class="chips" id="map-idx"></div></div><div id="map-holder" class="map-holder bajo"></div><div class="leyenda-ndvi" id="leyenda"></div><p class="muted small">Toca un punto dentro de un sector para ver todos sus índices.</p>`)}
+        ${card('Mapa por índice', `<div id="panel-capas"></div><div id="map-holder" class="map-holder bajo"></div><p class="muted small">Toca un punto dentro de un sector para ver todos sus índices, su grupo de vigor y la silueta del sector.</p>`)}
         <div data-out="res"></div>
         ${card('¿Qué mide cada índice?', `<div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Índice</th><th>Fórmula (bandas Sentinel-2)</th><th>Para qué sirve</th></tr></thead><tbody>${E.INDICES_CLAVES.map(k => { const d = E.INDICES[k]; return `<tr><td><b>${d.nombre}</b><br><small class="muted">${esc(d.titulo)}</small></td><td><code>${esc(d.formula)}</code></td><td class="small">${esc(d.uso)}</td></tr>`; }).join('')}</tbody></table></div><p class="muted small">B2 azul · B3 verde · B4 rojo · B5/B7 borde rojo · B8 infrarrojo cercano (10 m) · B8A infrarrojo angosto (20 m) · B11 infrarrojo de onda corta (20 m). Se descartan píxeles con nubes, sombras o nieve según la capa SCL de Sentinel-2.</p>`)}`;
       A.enlazar(el, T, () => { });
@@ -283,48 +367,13 @@
       $('#b-tif').onclick = () => this.importarTif();
       $('#b-csvn').onclick = () => this.importarCSV();
       $$('[data-idx]', el).forEach(c => c.onchange = () => { P.ndvi.indicesSel = ['ndvi'].concat($$('[data-idx]', el).filter(x => x.checked && x.dataset.idx !== 'ndvi').map(x => x.dataset.idx)); A.cambio(); });
-      montarMapa($('#map-holder')).then(ok => { if (ok) { this.selFecha(); this.botonesMapa(); this.repintar(); this.activarClic(); } });
+      montarMapa($('#map-holder')).then(ok => { if (ok) this.repintar(); });
       if (T.escenas) this.listar(T.escenas);
       this.salidas(el);
     },
-    selFecha() {
-      const s = $('#sel-fmapa'); if (!s) return; const ks = Object.keys(A.P.ndvi.mapas || {}).sort().reverse();
-      s.innerHTML = ks.length ? ks.map(f => `<option value="${f}" ${f === ultimaFechaMapa() ? 'selected' : ''}>${f}</option>`).join('') : '<option>Sin mapas aún</option>';
-      s.onchange = () => { A.temp.fechaMapa = s.value; this.botonesMapa(); this.repintar(); };
-    },
-    botonesMapa() {
-      const box = $('#map-idx'); if (!box) return;
-      const m = A.P.ndvi.mapas && A.P.ndvi.mapas[ultimaFechaMapa()];
-      const ks = ['ndvi'].concat(E.INDICES_CLAVES.filter(k => k !== 'ndvi' && m && m.ind && m.ind[k]));
-      const ver = A.temp.verCapa === 'clusters' ? 'clusters' : A.indiceMapa(m);
-      box.innerHTML = ks.map(k => `<button class="btn sm ${ver === k ? 'on' : ''}" data-mi="${k}" title="${esc(E.INDICES[k].titulo)}">${E.INDICES[k].nombre}</button>`).join('') + `<button class="btn sm ${ver === 'clusters' ? 'on' : ''}" data-mi="clusters">Clusters NDVI</button>`;
-      $$('[data-mi]', box).forEach(b => b.onclick = () => { if (b.dataset.mi === 'clusters') A.temp.verCapa = 'clusters'; else { A.temp.verCapa = 'ndvi'; A.temp.indiceMapa = b.dataset.mi; } this.botonesMapa(); this.repintar(); });
-    },
-    repintar() {
-      const ver = A.temp.verCapa === 'clusters' ? 'clusters' : 'ndvi';
-      pintarCapas(ver);
-      const lg = $('#leyenda'); if (!lg) return;
-      const m = A.P.ndvi.mapas && A.P.ndvi.mapas[ultimaFechaMapa()];
-      if (!m) { lg.innerHTML = ''; return; }
-      if (ver === 'clusters') { lg.innerHTML = '<span class="muted small">Colores = grupos de vigor (k-medias del NDVI) dentro de cada sector.</span>'; return; }
-      const D = E.INDICES[A.indiceMapa(m)], gr = Array.from({ length: 11 }, (_, i) => C.rampa(i / 10, D.rampa === 'agua' ? 'agua' : undefined)).join(',');
-      lg.innerHTML = `<b>${D.nombre}</b><span>${n0(D.rango[0], 2)}</span><i style="background:linear-gradient(90deg,${gr})"></i><span>${n0(D.rango[1], 2)}</span>`;
-    },
-    activarClic() {
-      if (!Geo.map) return;
-      if (A.temp.clicPix) Geo.map.off('click', A.temp.clicPix);
-      A.temp.clicPix = async e => {
-        if (A.vista !== 'satelite' || (Geo.map.pm && Geo.map.pm.globalDrawModeEnabled && Geo.map.pm.globalDrawModeEnabled())) return;
-        const P = A.P, f = ultimaFechaMapa(), m = P.ndvi.mapas && P.ndvi.mapas[f]; if (!m) return;
-        await Geo.ensureProj4();
-        const [x, y] = Geo.projector(m.epsg).fwd(e.latlng.lng, e.latlng.lat), h = m.res / 2 + 0.01;
-        const i = m.pix.findIndex(p => Math.abs(p[0] - x) <= h && Math.abs(p[1] - y) <= h); if (i < 0) return;
-        const p = m.pix[i], sec = P.sectores.find(s => s.id === m.sids[p[4]]);
-        const filas = ['ndvi'].concat(E.INDICES_CLAVES.filter(k => k !== 'ndvi' && m.ind && m.ind[k])).map(k => { const v = k === 'ndvi' ? p[2] : m.ind[k][i]; return `<tr><td>${E.INDICES[k].nombre}</td><td><b>${v == null ? '–' : n0(v, 3)}</b></td></tr>`; }).join('');
-        L.popup({ maxWidth: 240 }).setLatLng(e.latlng).setContent(`<b>${esc(sec ? sec.nombre : 'Sector')}</b> · ${f}<br><small>Cluster NDVI ${p[3] + 1}</small><table class="tbl compacta">${filas}</table>`).openOn(Geo.map);
-      };
-      Geo.map.on('click', A.temp.clicPix);
-    },
+    selFecha() { },
+    botonesMapa() { },
+    repintar() { if (A.temp.verCapa === 'ninguna' || A.temp.verCapa === 'cem' || A.temp.verCapa === 'zonas') A.temp.verCapa = 'ndvi'; A.panelCapas($('#panel-capas')); },
     async buscar() {
       const T = A.temp.sat, b = $('#b-esc'); b.disabled = true; b.textContent = 'Buscando…';
       try { T.escenas = await Geo.buscarEscenas(A.P.sectores, T.desde, T.hasta, +T.nubes, T.prov); A.P.ndvi.proveedor = T.prov; this.listar(T.escenas); if (!T.escenas.length) toast('No hay imágenes con esa nubosidad en el período. Prueba ampliar fechas o nubosidad.'); }
@@ -406,7 +455,7 @@
         ${alertasIndices(filas, conInd)}`) +
         card('Evolución en la temporada', `<div class="row wrap"><div class="chips" id="idx-serie">${['ndvi'].concat(E.INDICES_CLAVES.filter(k => k !== 'ndvi' && conIndAlguna(reg, k))).map(k => `<button class="btn sm ${k === kSerie ? 'on' : ''}" data-is="${k}">${E.INDICES[k].nombre}</button>`).join('')}</div><span class="muted small">${kSerie === 'ndvi' ? 'NDVI del cluster dominante (el que entra al Kc).' : 'Promedio del sector. ' + esc(E.INDICES[kSerie].titulo) + '.'}</span></div><div id="ch-serie"></div>`) +
         card('3 · Clusters de vigor (NDVI)', `<div class="row wrap"><label class="fld inline"><span>Fecha</span><select id="f-res">${fechas.map(f => `<option ${f === fSel ? 'selected' : ''}>${f}</option>`).join('')}</select></label><span class="muted small">Toca un sector para ver su Silhouette y la distribución de píxeles.</span></div>
-        <div class="tabla-wrap"><table class="tbl compacta clickable"><thead><tr><th>Sector</th><th>Píxeles</th><th>Nubes</th><th>k óptimo</th><th>Silhouette</th><th>Clusters (NDVI medio · superficie)</th><th>NDVI de entrada</th><th>Kc NDVI</th></tr></thead><tbody>${filas.map(({ s, x }) => x ? `<tr data-sec="${s.id}" class="${s.id === sSel ? 'sel' : ''} ${x.nubosa ? 'tenue' : ''}"><td><i class="dot" style="background:${Geo.colorVariedad(s.variedad)}"></i>${esc(s.nombre)}</td><td>${x.n ?? '–'}</td><td>${x.nubesPct != null ? n0(x.nubesPct) + '%' : '–'}</td><td>${x.k}</td><td>${x.silueta != null ? n0(x.silueta, 2) : '–'}</td><td><div class="chips">${x.clusters.map((c, j) => `<span class="cl ${j === x.dominante ? 'dom' : ''}" style="--c:${C.CLUSTER_COLORS[j % 7]}">${n0(c.media, 2)} · ${n0(c.areaHa, 2)} ha</span>`).join('')}</div></td><td><b>${n0(x.ndviDom, 3)}</b>${x.nubosa ? ' <span class="chip coral sm">nublada</span>' : ''}</td><td>${n0(E.kcNDVI(x.ndviDom, P.demanda.ndviKc), 2)}</td></tr>` : `<tr><td>${esc(s.nombre)}</td><td colspan="7" class="muted">Sin datos para esta fecha</td></tr>`).join('')}</tbody></table></div>
+        <div class="tabla-wrap"><table class="tbl compacta clickable"><thead><tr><th>Sector</th><th>Píxeles</th><th>Nubes</th><th>k óptimo</th><th>Silhouette</th><th>Clusters (NDVI medio · superficie)</th><th>NDVI de entrada</th><th>Kc NDVI</th></tr></thead><tbody>${filas.map(({ s, x }) => x ? `<tr data-sec="${s.id}" class="${s.id === sSel ? 'sel' : ''} ${x.nubosa ? 'tenue' : ''}"><td><i class="dot" style="background:${Geo.colorVariedad(s.variedad)}"></i>${esc(s.nombre)}</td><td>${x.n ?? '–'}</td><td>${x.nubesPct != null ? n0(x.nubesPct) + '%' : '–'}</td><td>${x.k}</td><td>${x.silueta != null ? n0(x.silueta, 2) : '–'}</td><td><div class="chips">${x.clusters.map((c, j) => `<span class="cl ${j === x.dominante ? 'dom' : ''}" style="--c:${A.colorCluster(j, x.k)}">${n0(c.media, 2)} · ${n0(c.areaHa, 2)} ha</span>`).join('')}</div></td><td><b>${n0(x.ndviDom, 3)}</b>${x.nubosa ? ' <span class="chip coral sm">nublada</span>' : ''}</td><td>${n0(E.kcNDVI(x.ndviDom, P.demanda.ndviKc), 2)}</td></tr>` : `<tr><td>${esc(s.nombre)}</td><td colspan="7" class="muted">Sin datos para esta fecha</td></tr>`).join('')}</tbody></table></div>
         <div class="grid2 mt"><div><h4>Silhouette por número de clusters · <span id="sil-n"></span></h4><div id="ch-sil"></div></div><div><h4>Distribución de NDVI en el sector</h4><div id="ch-hist"></div></div></div>`);
       $('#f-res').onchange = $('#f-res2').onchange = e => { A.temp.fechaRes = e.target.value; this.salidas(el); };
       $$('[data-is]', o).forEach(b => b.onclick = () => { A.temp.idxSerie = b.dataset.is; this.salidas(el); });
@@ -421,7 +470,7 @@
         const idx = m.sids.indexOf(s.id); const px = m.pix.filter(p => p[4] === idx);
         const bins = []; for (let b = 0; b <= 1.0001; b += 0.025) bins.push(+b.toFixed(3));
         const kk = Math.max(1, ...px.map(p => p[3] + 1));
-        C.chart($('#ch-hist'), { x: bins.map(b => b.toFixed(2)), height: 200, stacked: true, yLabel: 'píxeles', series: Array.from({ length: kk }, (_, c) => ({ name: 'Cluster ' + (c + 1) + (x && c === x.dominante ? ' (dominante)' : ''), type: 'bar', color: C.CLUSTER_COLORS[c % 7], values: bins.map(b => px.filter(p => p[3] === c && p[2] >= b && p[2] < b + 0.025).length) })) });
+        C.chart($('#ch-hist'), { x: bins.map(b => b.toFixed(2)), height: 200, stacked: true, yLabel: 'píxeles', series: Array.from({ length: kk }, (_, c) => ({ name: 'Grupo ' + (c + 1) + (x && c === x.dominante ? ' (dominante)' : ''), type: 'bar', color: A.colorCluster(c, kk), values: bins.map(b => px.filter(p => p[3] === c && p[2] >= b && p[2] < b + 0.025).length) })) });
       } else $('#ch-hist').innerHTML = '<p class="muted">El histograma está disponible para las últimas imágenes procesadas.</p>';
       const fS = kSerie === 'ndvi' ? fechas : fechas.filter(f => P.sectores.some(s => { const r = ((reg[s.id] || {}).serie || []).find(q => q.fecha === f); return r && r.ind && r.ind[kSerie]; }));
       const series = P.sectores.map((s, i) => ({ name: s.nombre, type: 'line', dots: true, color: Geo.colorVariedad(s.variedad), dash: ['', '6 3', '2 3', '8 3 2 3'][Math.floor(i / 3) % 4], values: fS.map(f => { const r = ((reg[s.id] || {}).serie || []).find(q => q.fecha === f); if (!r || r.nubosa) return NaN; return kSerie === 'ndvi' ? r.ndviDom : (r.ind && r.ind[kSerie] ? r.ind[kSerie].media : NaN); }) }));
@@ -492,7 +541,7 @@
         <div data-out="zonas"></div>`;
       $('#b-cem').onclick = () => this.importar();
       montarMapa($('#map-holder')).then(ok => { if (ok) pintarCapas('cem'); });
-      $$('[data-ver]', el).forEach(b => b.onclick = () => { $$('[data-ver]').forEach(x => x.classList.remove('on')); b.classList.add('on'); if (b.dataset.ver === 'cem') { ['ndvi', 'clusters', 'zonas'].forEach(k => Geo.mostrarCapa(k, false)); Geo.mostrarCapa('cem', true); } else { Geo.mostrarCapa('cem', false); pintarCapas(b.dataset.ver); } });
+      $$('[data-ver]', el).forEach(b => b.onclick = () => { $$('[data-ver]').forEach(x => x.classList.remove('on')); b.classList.add('on'); pintarCapas(b.dataset.ver); });
       this.salidas(el);
     },
     async importar() {

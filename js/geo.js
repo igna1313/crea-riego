@@ -79,6 +79,7 @@
     capas.base = { 'Satélite': sat, 'Mapa calles': osm };
     capas.sectores = L.featureGroup().addTo(map);
     capas.ndvi = L.layerGroup(); capas.clusters = L.layerGroup(); capas.cem = L.layerGroup(); capas.zonas = L.layerGroup();
+    capas.etiquetas = L.layerGroup();
     capas.control = L.control.layers(capas.base, { 'Etiquetas': etiquetas, 'Sectores': capas.sectores, 'Índice (píxeles)': capas.ndvi, 'Clusters de vigor': capas.clusters, 'CEM suelo': capas.cem, 'Zonas de manejo': capas.zonas }, { collapsed: true }).addTo(map);
     L.control.scale({ imperial: false }).addTo(map);
     try { map.pm.setLang('es'); } catch (e) { }
@@ -124,6 +125,26 @@
     pts.forEach(p => L.circleMarker([p.lat, p.lon], { renderer: rend, radius: 5, weight: 1, color: '#fff', fillColor: colorFn(p), fillOpacity: 0.95 }).bindTooltip(String(p.v)).addTo(lyr));
     if (mostrar) lyr.addTo(map);
   }
+  /** Etiquetas fijas en el centro de cada sector: items [{lat, lon, html}] (html ya escapado) */
+  function etiquetasSectores(items, mostrar) {
+    if (!map) return; const lyr = capas.etiquetas; lyr.clearLayers();
+    (items || []).forEach(it => L.marker([it.lat, it.lon], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'etq-sector', html: '<div class="etq-in">' + it.html + '</div>', iconSize: [0, 0] }) }).addTo(lyr));
+    if (mostrar && items && items.length) { lyr.addTo(map); ordenarEtiquetas(); } else map.removeLayer(lyr);
+    if (!map._etqZoom) { map._etqZoom = true; map.on('zoomend moveend', ordenarEtiquetas); }
+  }
+  /** Oculta las etiquetas que se montan sobre otras (vuelven a aparecer al acercar el mapa) */
+  function ordenarEtiquetas() {
+    if (!map || !map.hasLayer(capas.etiquetas)) return;
+    const vis = [];
+    capas.etiquetas.eachLayer(mk => {
+      const el = mk.getElement && mk.getElement(), inn = el && el.firstChild; if (!inn) return;
+      inn.style.visibility = 'visible';
+      const r = inn.getBoundingClientRect();
+      if (vis.some(q => r.left < q.right + 2 && r.right > q.left - 2 && r.top < q.bottom + 2 && r.bottom > q.top - 2)) inn.style.visibility = 'hidden'; else vis.push(r);
+    });
+  }
+  /** Relleno de los polígonos de sector (0 = solo borde, para ver la capa de abajo) */
+  function rellenoSectores(op) { if (!map) return; capas.sectores.eachLayer(l => l.setStyle && l.setStyle({ fillOpacity: op })); }
   function mostrarCapa(nombre, on) { if (!map || !capas[nombre]) return; if (on) capas[nombre].addTo(map); else map.removeLayer(capas[nombre]); }
 
   /* ---------- Búsqueda de lugares ---------- */
@@ -327,5 +348,5 @@
     return { fecha: op.fecha, epsg: epsgOut, res: resM, pix, porSector };
   }
 
-  root.Geo = { LIB, STAC, areaHa, anillos, dentro, dentroGeom, bboxGeoms, centroide, ensureProj4, projector, epsgUTM, initMap, dibujarSectores, encuadrar, irA, capaPixeles, capaPuntos, mostrarCapa, buscarLugar, leerPoligonos, buscarEscenas, ndviEscena, indicesEscena, ndviDesdeArchivo, colorVariedad, get map() { return map; } };
+  root.Geo = { LIB, STAC, areaHa, anillos, dentro, dentroGeom, bboxGeoms, centroide, ensureProj4, projector, epsgUTM, initMap, dibujarSectores, encuadrar, irA, capaPixeles, capaPuntos, mostrarCapa, etiquetasSectores, rellenoSectores, buscarLugar, leerPoligonos, buscarEscenas, ndviEscena, indicesEscena, ndviDesdeArchivo, colorVariedad, get map() { return map; } };
 })(window);

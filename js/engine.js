@@ -656,10 +656,14 @@
       if (!best || s > best.s) best = { k, s, km };
     }
     if (!best) return { k: 1, silScores: scores, labels: new Array(n).fill(0), clusters: [stats(0, raw, X, pixelHa)], dominante: 0 };
+    // Grupos ordenados de menor a mayor valor medio (grupo 1 = menor vigor), para que colores y números sean comparables entre sectores
+    const medias = Array.from({ length: best.k }, (_, j) => { const v = raw.filter((_, i) => best.km.labels[i] === j); return v.reduce((a, b) => a + b, 0) / v.length; });
+    const orden = medias.map((m, j) => j).sort((a, b) => medias[a] - medias[b]), nuevo = []; orden.forEach((j, r) => nuevo[j] = r);
+    const labels = best.km.labels.map(l => nuevo[l]);
     const clusters = [];
-    for (let j = 0; j < best.k; j++) { const vals = raw.filter((_, i) => best.km.labels[i] === j); clusters.push(stats(j, vals, X.filter((_, i) => best.km.labels[i] === j), pixelHa)); }
+    for (let j = 0; j < best.k; j++) { const vals = raw.filter((_, i) => labels[i] === j); clusters.push(stats(j, vals, X.filter((_, i) => labels[i] === j), pixelHa)); }
     const dom = clusters.reduce((a, c) => c.n > clusters[a].n ? c.id : a, 0);
-    return { k: best.k, silScores: scores, labels: best.km.labels, clusters, dominante: dom, silueta: best.s };
+    return { k: best.k, silScores: scores, labels, clusters, dominante: dom, silueta: best.s };
   }
   function stats(id, vals, rows, pixelHa) {
     const dim = rows.length ? rows[0].length : 0;
