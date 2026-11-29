@@ -1,4 +1,4 @@
-# CREA RIEGO · actualiza cada día los datos de las estaciones del Limarí
+# CREA RIEGO · actualiza cada día los datos de las estaciones CEAZA-Met
 # (CEAZA-Met, incluye la red INIA de Agrometeorología). No necesita claves.
 name: Actualizar clima de estaciones
 
@@ -18,7 +18,7 @@ concurrency:
 jobs:
   actualizar:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

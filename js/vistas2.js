@@ -10,7 +10,7 @@
       const P = A.P;
       el.innerHTML = cab('Clima y evapotranspiración', 'La ETo (FAO-56 Penman-Monteith) y los grados-día (base 10 °C) mueven toda la demanda. Para los días futuros se usa el promedio histórico de los datos cargados.') +
         `<div class="grid2">
-        ${card(`${ico('clima')} Estaciones INIA y CEAZA (conexión automática)`, `<p class="small">La plataforma descarga cada día los datos de las estaciones del Limarí (red INIA de Agrometeorología y CEAZA-Met). Elige la más cercana a tu campo y se cargará sola; cada vez que abras la plataforma se agregan los días nuevos.</p>
+        ${card(`${ico('clima')} Estaciones INIA y CEAZA (conexión automática)`, `<p class="small">La plataforma descarga cada día los datos de estaciones meteorológicas (red INIA de Agrometeorología y CEAZA-Met). Se muestran las que están a menos de 150 km de tu campo; elige la más cercana y se cargará sola. Cada vez que abras la plataforma se agregan los días nuevos.</p>
           <div id="est-lista" class="est-lista"><p class="muted small">Buscando estaciones…</p></div>
           <label class="chk"><input type="checkbox" id="est-reemplazar"><span>Reemplazar el clima que ya tengo cargado</span></label>
           <p class="muted small">Fuente: <a href="https://www.ceazamet.cl" target="_blank" rel="noopener">CEAZA-Met</a> · red <a href="https://agrometeorologia.cl" target="_blank" rel="noopener">Agrometeorología INIA</a>. Radiación diaria desde W/m² promedio; viento a 2 m; ETo calculada por la estación.</p>
@@ -33,9 +33,10 @@
       try { idx = await cargarIndiceEstaciones(); }
       catch (e) { box.innerHTML = `<p class="aviso sol small">No se pudo leer la lista de estaciones (${esc(e.message)}). Si abriste la plataforma como archivo en tu computador, usa la dirección web.</p>`; return; }
       const lat = +P.finca.lat, lon = +P.finca.lon;
-      const est = idx.estaciones.filter(e => e.n > 30).map(e => Object.assign({}, e, { km: distKm(lat, lon, e.lat, e.lon), inactiva: !e.hasta || (Date.now() - Date.parse(e.hasta)) > 45 * 864e5 })).sort((a, b) => (a.inactiva - b.inactiva) || (a.km - b.km));
+      const est = idx.estaciones.filter(e => e.n > 30).map(e => Object.assign({}, e, { km: distKm(lat, lon, e.lat, e.lon), inactiva: !e.hasta || (Date.now() - Date.parse(e.hasta)) > 45 * 864e5 })).filter(e => e.km <= 150).sort((a, b) => (a.inactiva - b.inactiva) || (a.km - b.km));
+      if (!est.length) { box.innerHTML = `<p class="aviso sol small">Todavía no hay estaciones conectadas a menos de 150 km de tu campo (${n0(lat, 3)}, ${n0(lon, 3)}). Mientras sumamos la red nacional de INIA, usa la <b>estación virtual</b> o importa el archivo de tu estación (cuadro de la derecha).</p>`; return; }
       const actual = P.clima.estacionAuto;
-      box.innerHTML = `<div class="tabla-wrap alto"><table class="tbl compacta clickable"><thead><tr><th></th><th>Estación</th><th>Distancia</th><th>Datos</th><th>ETo</th></tr></thead><tbody>${est.map((e, i) => `<tr data-est="${esc(e.cod)}" class="${e.cod === actual ? 'sel' : ''}"><td><input type="radio" name="est" value="${esc(e.cod)}" ${e.cod === actual || (!actual && i === 0) ? 'checked' : ''}></td><td><b>${esc(e.nombre)}</b><br><small class="muted">${esc(e.cod)} · ${n0(e.alt)} m s.n.m.</small></td><td>${n0(e.km, 1)} km</td><td><small>${esc(e.desde || '')} →<br>${esc(e.hasta || '')}</small>${e.inactiva ? '<br><span class="chip sol sm">sin datos recientes</span>' : ''}</td><td>${e.conEto ? '<span class="chip verde sm">sí</span>' : '<span class="chip sol sm">se calcula</span>'}</td></tr>`).join('')}</tbody></table></div>
+      box.innerHTML = `<div class="tabla-wrap alto"><table class="tbl compacta clickable"><thead><tr><th></th><th>Estación</th><th>Distancia</th><th>Datos</th><th>ETo</th></tr></thead><tbody>${est.map((e, i) => `<tr data-est="${esc(e.cod)}" class="${e.cod === actual ? 'sel' : ''}"><td><input type="radio" name="est" value="${esc(e.cod)}" ${e.cod === actual || (!actual && i === 0) ? 'checked' : ''}></td><td><b>${esc(e.nombre)}</b><br><small class="muted">${esc(e.cod)} · ${n0(e.alt)} m s.n.m. · ${esc(e.red || 'CEAZA-Met')}</small></td><td>${n0(e.km, 1)} km</td><td><small>${esc(e.desde || '')} →<br>${esc(e.hasta || '')}</small>${e.inactiva ? '<br><span class="chip sol sm">sin datos recientes</span>' : ''}</td><td>${e.conEto ? '<span class="chip verde sm">sí</span>' : '<span class="chip sol sm">se calcula</span>'}</td></tr>`).join('')}</tbody></table></div>
         <div class="row wrap"><button class="btn primary" id="b-est-usar">${ico('bajar')} Usar estación seleccionada</button>${actual ? `<span class="chip verde">Conectada: ${esc((est.find(e => e.cod === actual) || {}).nombre || actual)}</span>` : ''}</div><p class="muted small">Lista actualizada: ${esc((idx.actualizado || '').replace('T', ' ').replace('Z', ' UTC'))}</p>`;
       $$('[data-est]', box).forEach(tr => tr.onclick = ev => { if (ev.target.type !== 'radio') tr.querySelector('input').checked = true; });
       $('#b-est-usar').onclick = async () => {
@@ -148,17 +149,31 @@
   };
   /* ---- Estaciones automáticas (archivos data/clima generados a diario por GitHub Actions) ---- */
   let indiceEst = null;
+  // Índices de estaciones: CEAZA-Met (siempre) y red nacional INIA (cuando el servidor con clave esté activo)
+  const INDICES = [{ url: 'data/clima/estaciones.json', base: '', red: 'CEAZA-Met' }, { url: 'data/clima/inia/estaciones.json', base: 'inia/', red: 'INIA', opcional: true }];
   async function cargarIndiceEstaciones() {
     if (indiceEst) return indiceEst;
-    const r = await fetch('data/clima/estaciones.json', { cache: 'no-cache' });
-    if (!r.ok) throw new Error('respuesta ' + r.status);
-    const j = await r.json(); if (!j || !Array.isArray(j.estaciones)) throw new Error('formato inesperado');
-    indiceEst = j; return j;
+    const todas = []; let actualizado = '';
+    for (const ix of INDICES) {
+      let r; try { r = await fetch(ix.url, { cache: 'no-cache' }); } catch (e) { if (ix.opcional) continue; throw e; }
+      if (!r.ok) { if (ix.opcional) continue; throw new Error('respuesta ' + r.status); }
+      const j = await r.json(); if (!j || !Array.isArray(j.estaciones)) { if (ix.opcional) continue; throw new Error('formato inesperado'); }
+      if (j.actualizado > actualizado) actualizado = j.actualizado;
+      j.estaciones.forEach(e => todas.push(Object.assign({}, e, { red: e.red || ix.red, archivo: ix.base + (e.archivo || e.cod + '.json') })));
+    }
+    // Si una misma estación viene de dos redes (p. ej. INIA publicada también por CEAZA), se deja la de INIA
+    const fuera = new Set();
+    todas.forEach((a, i) => todas.forEach((b, k) => { if (i !== k && a.red === 'INIA' && b.red !== 'INIA' && distKm(a.lat, a.lon, b.lat, b.lon) < 0.5) fuera.add(k); }));
+    indiceEst = { actualizado, estaciones: todas.filter((e, i) => !fuera.has(i)) };
+    return indiceEst;
   }
   function distKm(a, b, c, d) { const R = 6371, t = Math.PI / 180, x = Math.sin((c - a) * t / 2) ** 2 + Math.cos(a * t) * Math.cos(c * t) * Math.sin((d - b) * t / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); }
   async function descargarEstacion(cod) {
     if (!/^[A-Za-z0-9_-]{1,20}$/.test(cod)) throw new Error('código de estación no válido');
-    const r = await fetch(`data/clima/${encodeURIComponent(cod)}.json`, { cache: 'no-cache' });
+    let archivo = cod + '.json';
+    try { const ix = await cargarIndiceEstaciones(); const e = ix.estaciones.find(x => x.cod === cod); if (e && e.archivo) archivo = e.archivo; } catch (e) { /* usa el nombre por defecto */ }
+    if (!/^(inia\/)?[A-Za-z0-9_-]{1,20}\.json$/.test(archivo)) throw new Error('archivo de estación no válido');
+    const r = await fetch(`data/clima/${archivo}`, { cache: 'no-cache' });
     if (!r.ok) throw new Error('respuesta ' + r.status);
     const j = await r.json(); const col = j.columnas || ['fecha', 'tmin', 'tmax', 'tmed', 'hr', 'rs', 'u2', 'pp', 'eto'];
     const dias = (j.dias || []).filter(f => Array.isArray(f) && /^\d{4}-\d{2}-\d{2}$/.test(f[0])).map(f => { const d = { fecha: f[0] }; col.forEach((k, i) => { if (i > 0 && typeof f[i] === 'number' && isFinite(f[i])) d[k] = f[i]; }); return d; });

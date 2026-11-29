@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-CREA RIEGO · Descarga diaria de estaciones meteorológicas del Limarí.
+CREA RIEGO · Descarga diaria de estaciones meteorológicas de CEAZA-Met
+(regiones de Atacama, Coquimbo y algunas del sur).
 
 Fuente: servicio web público de CEAZA-Met (www.ceazamet.cl), que publica las
 estaciones de la Región de Coquimbo, incluidas las de la red INIA
@@ -101,7 +102,7 @@ def estaciones(provincias):
         if (f.get("e_ultima_lectura") or "")[:10] < hace2:
             continue  # estación inactiva
         out.append({"cod": f["e_cod"], "nombre": f["e_nombre"].strip(), "lat": num(f["e_lat"]), "lon": num(f["e_lon"]),
-                    "alt": num(f["e_altitud"]), "primera": (f.get("e_primera_lectura") or "")[:10]})
+                    "alt": num(f["e_altitud"]), "primera": (f.get("e_primera_lectura") or "")[:10], "red": "CEAZA-Met"})
     return out
 
 
@@ -175,7 +176,7 @@ def actualizar_estacion(est, desde_global, hasta):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--desde", default="2021-08-01")
-    ap.add_argument("--provincias", default="043", help="códigos de provincia separados por coma (043 = Limarí)")
+    ap.add_argument("--provincias", default="", help="códigos de provincia separados por coma (043 = Limarí); vacío = todas")
     ap.add_argument("--solo", default="", help="códigos de estación separados por coma (opcional)")
     a = ap.parse_args()
     os.makedirs(SALIDA, exist_ok=True)
