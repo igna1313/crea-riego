@@ -198,23 +198,23 @@
    * B8A NIR angosto (20 m), B11/B12 SWIR (20 m). */
   const nd = (a, b) => { const s = a + b; return s > 0 ? (a - b) / s : NaN; };
   const INDICES = {
-    ndvi: { nombre: 'NDVI', titulo: 'Vigor general', bandas: ['B04', 'B08'], formula: '(B8 − B4) / (B8 + B4)', rango: [0.1, 0.85], rampa: 'vigor',
+    ndvi: { bajo: 'menor vigor', alto: 'mayor vigor', nombre: 'NDVI', titulo: 'Vigor general', bandas: ['B04', 'B08'], formula: '(B8 − B4) / (B8 + B4)', rango: [0.1, 0.85], rampa: 'vigor',
       uso: 'Índice de vigor clásico. Es el que alimenta el Kc (Al-Bakri) y los clusters de cada sector.', f: b => nd(b.B08, b.B04) },
-    evi: { nombre: 'EVI', titulo: 'Vigor sin saturación', bandas: ['B02', 'B04', 'B08'], formula: '2,5 · (B8 − B4) / (B8 + 6·B4 − 7,5·B2 + 1)', rango: [0.05, 0.7], rampa: 'vigor',
+    evi: { bajo: 'menor vigor', alto: 'mayor vigor', nombre: 'EVI', titulo: 'Vigor sin saturación', bandas: ['B02', 'B04', 'B08'], formula: '2,5 · (B8 − B4) / (B8 + 6·B4 − 7,5·B2 + 1)', rango: [0.05, 0.7], rampa: 'vigor',
       uso: 'Corrige el efecto de la atmósfera y no se satura con follaje denso: separa mejor los sectores muy vigorosos.', f: b => { const d = b.B08 + 6 * b.B04 - 7.5 * b.B02 + 1; const v = d > 0 ? 2.5 * (b.B08 - b.B04) / d : NaN; return Math.abs(v) > 2 ? NaN : v; } },
-    savi: { nombre: 'SAVI', titulo: 'Vigor corregido por suelo', bandas: ['B04', 'B08'], formula: '1,5 · (B8 − B4) / (B8 + B4 + 0,5)', rango: [0.05, 0.6], rampa: 'vigor',
+    savi: { bajo: 'menor vigor', alto: 'mayor vigor', nombre: 'SAVI', titulo: 'Vigor corregido por suelo', bandas: ['B04', 'B08'], formula: '1,5 · (B8 − B4) / (B8 + B4 + 0,5)', rango: [0.05, 0.6], rampa: 'vigor',
       uso: 'Reduce el efecto del suelo desnudo entre hileras (L = 0,5); útil en viñedos jóvenes o con poca cobertura.', f: b => { const d = b.B08 + b.B04 + 0.5; return d > 0 ? 1.5 * (b.B08 - b.B04) / d : NaN; } },
-    msavi: { nombre: 'MSAVI2', titulo: 'Vigor con ajuste automático de suelo', bandas: ['B04', 'B08'], formula: '(2·B8 + 1 − √((2·B8 + 1)² − 8·(B8 − B4))) / 2', rango: [0.05, 0.6], rampa: 'vigor',
+    msavi: { bajo: 'menor vigor', alto: 'mayor vigor', nombre: 'MSAVI2', titulo: 'Vigor con ajuste automático de suelo', bandas: ['B04', 'B08'], formula: '(2·B8 + 1 − √((2·B8 + 1)² − 8·(B8 − B4))) / 2', rango: [0.05, 0.6], rampa: 'vigor',
       uso: 'Como SAVI, pero ajusta solo el factor de suelo. Bueno al inicio de temporada (brotación).', f: b => { const a = 2 * b.B08 + 1, q = a * a - 8 * (b.B08 - b.B04); return q >= 0 ? (a - Math.sqrt(q)) / 2 : NaN; } },
-    gndvi: { nombre: 'GNDVI', titulo: 'Clorofila (verde)', bandas: ['B03', 'B08'], formula: '(B8 − B3) / (B8 + B3)', rango: [0.2, 0.8], rampa: 'vigor',
+    gndvi: { bajo: 'menos clorofila', alto: 'más clorofila', nombre: 'GNDVI', titulo: 'Clorofila (verde)', bandas: ['B03', 'B08'], formula: '(B8 − B3) / (B8 + B3)', rango: [0.2, 0.8], rampa: 'vigor',
       uso: 'Más sensible a la clorofila que el NDVI; ayuda a detectar diferencias de nitrógeno.', f: b => nd(b.B08, b.B03) },
-    ndre: { nombre: 'NDRE', titulo: 'Clorofila / nitrógeno (borde rojo)', bandas: ['B05', 'B8A'], formula: '(B8A − B5) / (B8A + B5)', rango: [0.05, 0.45], rampa: 'vigor',
+    ndre: { bajo: 'menos clorofila', alto: 'más clorofila', nombre: 'NDRE', titulo: 'Clorofila / nitrógeno (borde rojo)', bandas: ['B05', 'B8A'], formula: '(B8A − B5) / (B8A + B5)', rango: [0.05, 0.45], rampa: 'vigor',
       uso: 'Usa el borde rojo: sigue la clorofila aun con follaje denso (cuaja–envero). Resolución 20 m.', f: b => nd(b.B8A, b.B05) },
-    cire: { nombre: 'CIre', titulo: 'Contenido de clorofila', bandas: ['B05', 'B07'], formula: 'B7 / B5 − 1', rango: [0.3, 3.5], rampa: 'vigor',
+    cire: { bajo: 'menos clorofila', alto: 'más clorofila', nombre: 'CIre', titulo: 'Contenido de clorofila', bandas: ['B05', 'B07'], formula: 'B7 / B5 − 1', rango: [0.3, 3.5], rampa: 'vigor',
       uso: 'Índice de clorofila de borde rojo (Gitelson). Relacionado con el contenido de clorofila del follaje. Resolución 20 m.', f: b => b.B05 > 0 ? b.B07 / b.B05 - 1 : NaN },
-    ndmi: { nombre: 'NDMI', titulo: 'Agua en el follaje', bandas: ['B8A', 'B11'], formula: '(B8A − B11) / (B8A + B11)', rango: [-0.15, 0.45], rampa: 'agua',
+    ndmi: { bajo: 'menos agua en el follaje', alto: 'más agua en el follaje', nombre: 'NDMI', titulo: 'Agua en el follaje', bandas: ['B8A', 'B11'], formula: '(B8A − B11) / (B8A + B11)', rango: [-0.15, 0.45], rampa: 'agua',
       uso: 'Contenido de agua de las hojas. Valores que bajan entre fechas o sectores más bajos que el resto pueden indicar estrés hídrico. Resolución 20 m.', f: b => nd(b.B8A, b.B11) },
-    ndwi: { nombre: 'NDWI', titulo: 'Agua superficial', bandas: ['B03', 'B08'], formula: '(B3 − B8) / (B3 + B8)', rango: [-0.7, 0.2], rampa: 'agua',
+    ndwi: { bajo: 'más seco', alto: 'más agua', nombre: 'NDWI', titulo: 'Agua superficial', bandas: ['B03', 'B08'], formula: '(B3 − B8) / (B3 + B8)', rango: [-0.7, 0.2], rampa: 'agua',
       uso: 'Detecta agua libre (tranques, canales, sectores anegados): positivo = agua. En follaje sano es negativo.', f: b => nd(b.B03, b.B08) }
   };
   const INDICES_CLAVES = Object.keys(INDICES);
@@ -651,7 +651,7 @@
       const km = kmeans(Z, k, { seed: 11 + k });
       const cnt = new Array(k).fill(0); km.labels.forEach(l => cnt[l]++);
       if (cnt.some(c => c === 0)) continue;
-      const s = silhouette(Z, km.labels, 1500);
+      const s = silhouette(Z, km.labels, opts.muestraSil || 1500);
       scores.push({ k, s });
       if (!best || s > best.s) best = { k, s, km };
     }
