@@ -419,3 +419,4 @@ body.solo-lectura #view [data-del], body.solo-lectura #view [data-dup], body.sol
 body.solo-lectura .leaflet-pm-toolbar { pointer-events: none; opacity: .55; }
 .save.lectura { background: var(--sol-s); color: #94660A; }
 .save.local { background: var(--sol-s); color: #94660A; }
+.aviso-version { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 4000; display: flex; gap: 12px; align-items: center; background: #1D3B33; color: #fff; padding: 10px 14px; border-radius: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.25); font-weight: 700; max-width: calc(100vw - 24px); }

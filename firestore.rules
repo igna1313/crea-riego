@@ -143,7 +143,7 @@ service cloud.firestore {
 
     // ---------- Errores de la aplicación ----------
     match /errores/{e} {
-      allow create: if firmado() && request.resource.data.uid == request.auth.uid
+      allow create: if activo() && request.resource.data.uid == request.auth.uid
         && request.resource.data.keys().hasOnly(['uid', 'email', 'ts', 'v', 'vista', 'msg', 'stack', 'ua'])
         && request.resource.data.ts == request.time && texto(request.resource.data.msg, 500) && texto(request.resource.data.stack, 2000)
         && texto(request.resource.data.ua, 200) && texto(request.resource.data.vista, 30) && texto(request.resource.data.v, 20) && texto(request.resource.data.email, 120);

@@ -1,0 +1,32 @@
+/* CREA RIEGO · Service worker: la aplicación abre sin conexión (en el campo) y siempre prefiere la versión más nueva.
+ * Estrategia: red primero (con 6 s de espera) y, si no hay conexión, la copia guardada.
+ * Solo guarda archivos de este sitio; nunca datos de Firebase, mapas ni imágenes satelitales. */
+const VERSION = '2.0.0';
+const CACHE = 'crea-riego-' + VERSION;
+const BASE = [
+  './', 'index.html', 'config.js', 'manifest.webmanifest', 'css/style.css',
+  'js/engine.js', 'js/prototipo.js', 'js/state.js', 'js/charts.js', 'js/io.js', 'js/geo.js', 'js/auth.js', 'js/app.js',
+  'js/vistas1.js', 'js/vistas2.js', 'js/vistas3.js', 'js/cem.js', 'js/registro.js', 'js/cuenta.js', 'js/admin.js',
+  'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css', 'vendor/geoman/leaflet-geoman.min.js', 'vendor/geoman/leaflet-geoman.css',
+  'vendor/proj4.js', 'vendor/geotiff.js', 'vendor/xlsx.full.min.js', 'img/icono-192.png', 'img/icono-512.png',
+  'data/clima/estaciones.json'
+];
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(CACHE).then(c => Promise.all(BASE.map(u => c.add(new Request(u, { cache: 'reload' })).catch(() => { })))).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', e => {
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('crea-riego-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+});
+self.addEventListener('fetch', e => {
+  const r = e.request, u = new URL(r.url);
+  if (r.method !== 'GET' || u.origin !== self.location.origin || u.pathname.endsWith('/sw.js') || u.pathname.endsWith('/version.json')) return;
+  e.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    const red = fetch(r).then(resp => { if (resp && resp.ok && resp.type === 'basic') cache.put(r, resp.clone()); return resp; });
+    const guardada = () => cache.match(r, { ignoreSearch: true }).then(c => c || (r.mode === 'navigate' ? cache.match('index.html') : null));
+    // si la red tarda más de 6 s y hay copia, se usa la copia (la red sigue actualizándola por detrás)
+    const lenta = new Promise(res => setTimeout(async () => { const c = await guardada(); if (c) res(c); }, 6000));
+    try { return await Promise.race([red, lenta]); }
+    catch (err) { const c = await guardada(); if (c) return c; throw err; }
+  })());
+});

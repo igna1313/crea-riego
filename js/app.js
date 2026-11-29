@@ -151,7 +151,7 @@
   }
   function guardarLuego() {
     clearTimeout(tSave); setEstadoGuardado('pendiente');
-    tSave = setTimeout(guardarYa, 1200);
+    tSave = setTimeout(guardarYa, Auth.user && Auth.user.nube ? 3000 : 1200); // en la nube se agrupan los cambios (menos escrituras)
   }
   async function guardarYa(op) {
     clearTimeout(tSave);
@@ -208,7 +208,27 @@
   }
 
   /* ---------- Proyecto ---------- */
+  /**
+   * Defensa contra datos manipulados (fincas compartidas): ningún texto del proyecto puede traer etiquetas
+   * HTML ni comillas dobles, y los identificadores deben ser simples. Se aplica a toda finca que se abre.
+   */
+  const ID_OK = /^[A-Za-z0-9_-]{1,40}$/;
+  function sanear(o, prof) {
+    if (prof > 40 || !o || typeof o !== 'object') return;
+    const lim = s => /[<>"]/.test(s) ? s.replace(/</g, '‹').replace(/>/g, '›').replace(/"/g, '”') : s;
+    if (Array.isArray(o)) { for (let i = 0; i < o.length; i++) { const v = o[i]; if (typeof v === 'string') o[i] = lim(v); else if (v && typeof v === 'object') sanear(v, prof + 1); } return; }
+    for (const k of Object.keys(o)) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype' || /[<>"]/.test(k)) { delete o[k]; continue; }
+      const v = o[k]; if (typeof v === 'string') o[k] = lim(v); else if (v && typeof v === 'object') sanear(v, prof + 1);
+    }
+  }
   function normalizar(P) {
+    sanear(P, 0);
+    if (!ID_OK.test(String(P.id || ''))) P.id = S.uid();
+    const cambio = {};
+    (P.sectores || []).forEach(s => { if (s && !ID_OK.test(String(s.id || ''))) { const n = S.uid(); cambio[s.id] = n; s.id = n; } });
+    if (P.cem && Array.isArray(P.cem.capas)) P.cem.capas.forEach(c => { if (c && !ID_OK.test(String(c.id || ''))) c.id = 'cem' + S.uid(); });
+    if (Array.isArray(P.registros)) P.registros.forEach(r => { if (!r) return; if (!ID_OK.test(String(r.id || ''))) r.id = 'r' + S.uid(); r.sectores = (Array.isArray(r.sectores) ? r.sectores : []).map(x => cambio[x] || x).filter(x => ID_OK.test(String(x))); });
     const base = S.proyectoVacio();
     const merge = (a, b) => { Object.keys(b).forEach(k => { if (a[k] === undefined) a[k] = b[k]; else if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) && a[k] && typeof a[k] === 'object' && !Array.isArray(a[k])) merge(a[k], b[k]); }); return a; };
     merge(P, base);
@@ -331,6 +351,25 @@
   A.VERSION = '2.0.0';
   window.addEventListener('error', e => { if (Auth.logError && e.message && !/ResizeObserver|Script error/.test(e.message)) Auth.logError({ msg: e.message, stack: e.error && e.error.stack, v: A.VERSION, vista: A.vista }); });
   window.addEventListener('unhandledrejection', e => { const r = e.reason || {}; if (Auth.logError && !/abort|cancel/i.test(String(r.message || r))) Auth.logError({ msg: 'Promesa: ' + (r.message || String(r)), stack: r.stack, v: A.VERSION, vista: A.vista }); });
+  /* ---------- Versión nueva y aplicación sin conexión ---------- */
+  async function revisarVersion() {
+    try {
+      const r = await fetch('version.json', { cache: 'no-store' }); if (!r.ok) return;
+      const v = (await r.json()).version;
+      if (v && v !== A.VERSION && !$('#aviso-version')) {
+        const d = document.createElement('div'); d.id = 'aviso-version'; d.className = 'aviso-version';
+        d.innerHTML = `<span>Hay una versión nueva de CREA RIEGO (${esc(v)}).</span><button class="btn sm primary">Actualizar</button>`;
+        d.querySelector('button').onclick = async () => { try { await guardarYa(); } catch (e) { } location.reload(); };
+        document.body.appendChild(d);
+      }
+    } catch (e) { }
+  }
+  A.revisarVersion = revisarVersion;
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname))) {
+    window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(e => console.warn('sw', e)));
+  }
+  setInterval(revisarVersion, 30 * 60000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') revisarVersion(); });
   async function arrancar() {
     $('#brand').innerHTML = `${logo(36)}<div><b>CREA RIEGO</b><small>gestión del riego</small></div>`;
     $('#menu-btn').innerHTML = ico('menu');
@@ -352,6 +391,7 @@
     document.addEventListener('mouseover', e => { const q = e.target.closest('[data-tip]'); if (q) mostrarTip(q); });
     document.addEventListener('focusin', e => { const q = e.target.closest('[data-tip]'); if (q) mostrarTip(q); });
     document.addEventListener('mouseout', e => { if (e.target.closest('[data-tip]')) $('#tip').style.display = 'none'; });
+    revisarVersion();
     let fbOk = false;
     try { fbOk = await Auth.initFirebase(); } catch (e) { console.warn(e); toast('No se pudo conectar con el servicio de cuentas. Puedes usar el modo local.', 'error'); }
     if (fbOk) {

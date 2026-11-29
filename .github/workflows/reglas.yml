@@ -1,0 +1,44 @@
+# CREA RIEGO · publica las reglas de seguridad en Firebase cuando cambian.
+# Se activa solo si existe el secreto FIREBASE_SERVICE_ACCOUNT (JSON de una cuenta de servicio
+# con el rol «Firebase Rules Admin») y la variable FIREBASE_PROJECT (id del proyecto).
+name: Publicar reglas de Firebase
+
+on:
+  push:
+    branches: [main]
+    paths: ['firestore.rules']
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CUENTA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      PROYECTO: ${{ vars.FIREBASE_PROJECT }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.CUENTA != '' && env.PROYECTO != ''
+      - uses: actions/setup-node@v4
+        if: env.CUENTA != '' && env.PROYECTO != ''
+        with: { node-version: 20 }
+      - uses: actions/setup-java@v4
+        if: env.CUENTA != '' && env.PROYECTO != ''
+        with: { distribution: temurin, java-version: 21 }
+      - name: Probar las reglas antes de publicarlas
+        if: env.CUENTA != '' && env.PROYECTO != ''
+        run: |
+          npm install --no-save --legacy-peer-deps firebase-tools@13 @firebase/rules-unit-testing@3 firebase@10
+          npx firebase emulators:exec --only firestore --project demo-crea "node test/reglas.test.mjs"
+      - name: Publicar en Firebase
+        if: env.CUENTA != '' && env.PROYECTO != ''
+        run: |
+          printf '%s' "$CUENTA" > "$RUNNER_TEMP/cuenta.json"
+          GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/cuenta.json" npx firebase deploy --only firestore:rules --project "$PROYECTO" --non-interactive
+          rm -f "$RUNNER_TEMP/cuenta.json"
+      - name: Sin configurar
+        if: env.CUENTA == '' || env.PROYECTO == ''
+        run: echo "Aún no hay proyecto Firebase configurado; las reglas se publican a mano o al agregar el secreto."

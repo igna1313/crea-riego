@@ -84,6 +84,7 @@ await caso('no se puede firmar como otro', () => assertFails(addDoc(collection(a
 await caso('no se puede inventar la hora del servidor', () => assertFails(addDoc(collection(ana, 'fincas/finca-beto/bitacora'), Object.assign(ent('Ana'), { ts: new Date(2020, 0, 1) }))));
 await caso('nadie puede borrar la bitácora', async () => { const q = await getDocs(collection(beto, 'fincas/finca-beto/bitacora')); await assertFails(deleteDoc(q.docs[0].ref)); });
 await caso('Beto registra un error', () => assertSucceeds(addDoc(collection(beto, 'errores'), { uid: 'beto', email: 'beto@campo.cl', ts: serverTimestamp(), v: '1', vista: 'agua', msg: 'x', stack: '', ua: 'test' })));
+await caso('usuario sin verificar no puede registrar errores', () => assertFails(addDoc(collection(sinVerif, 'errores'), { uid: 'zz', email: 'zz@x.cl', ts: serverTimestamp(), v: '1', vista: 'x', msg: 'spam', stack: '', ua: 't' })));
 await caso('Beto no lee los errores', () => assertFails(getDocs(collection(beto, 'errores'))));
 await caso('el admin lee los errores', () => assertSucceeds(getDocs(collection(ana, 'errores'))));
 

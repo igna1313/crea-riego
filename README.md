@@ -11,11 +11,14 @@ Cruza la **oferta hídrica** (acciones de agua, prorrata o desmarque, eficiencia
 
 | Módulo | Qué hace |
 |---|---|
-| Ingreso | Cuenta Google o correo y contraseña (Firebase). Sin configurar, funciona en "modo local". |
+| Cuentas | Google o correo y contraseña (Firebase), verificación de correo, contraseña de 8+ caracteres con letras y números, contraseña opcional para cuentas Google, **número correlativo de usuario**, cupo máximo y registro abierto/cerrado. Sin configurar, funciona en "modo local". |
+| Permisos | Fincas compartidas con roles **dueño, editor y lector**, invitaciones por correo, modo solo lectura, control de versión (avisa si otra persona guardó antes) y reglas de Firestore probadas. |
+| Registro | **Bitácora automática** (qué cambió, quién y cuándo; en la nube no se puede borrar) y **cuaderno de campo** (riegos aplicados con lámina calculada, fertilizaciones, aplicaciones, labores, mediciones, cosecha, observaciones) con validaciones y Excel. |
+| Administración | Total de usuarios y activos, cupo, registro, bloqueo de usuarios, fincas (solo datos generales), errores de la aplicación y estado de los datos. |
 | Mapa y polígonos | Imagen satelital (Esri), búsqueda de lugares o coordenadas, dibujo y edición de sectores (como Auravant), importar/exportar KML y GeoJSON. Área calculada automáticamente. |
 | Sectores | Variedad, marco de plantación, goteros, método de Kc, prioridad, mediciones de largo de brote → IAF → Kc, Kc mensual propio, FI manual. |
-| Satélite NDVI | Búsqueda de imágenes Sentinel‑2 L2A (Earth Search de AWS o Microsoft Planetary Computer), lectura de bandas B04/B08 a 10 m con máscara de nubes SCL, NDVI por píxel, **k‑medias por sector con k elegido por Silhouette**, y NDVI de entrada = media del **cluster de mayor superficie**. También importa GeoTIFF (dron, Copernicus Browser, Auravant) o CSV. |
-| Suelo CEM y zonas | Importa puntos de CEM (lat/lon o UTM), media por sector, zonas de manejo automáticas entre sectores (variedad + suelo + vigor; si falta algo, usa lo disponible) y mapa de zonas por píxel (NDVI × CEM). |
+| Satélite · índices | Sentinel‑2 L2A (Earth Search de AWS o Microsoft Planetary Computer) con máscara SCL: **NDVI, EVI, SAVI, MSAVI2, GNDVI, NDRE, CIre, NDMI y NDWI** por píxel. Para cada índice: **k‑medias por sector y del campo completo con k elegido por silueta**. El NDVI del grupo de mayor superficie entra al Kc. También importa GeoTIFF (dron, Copernicus Browser, Auravant) o CSV. |
+| Suelo CEM y zonas | Varias capas de CEM (puntos CSV/Excel en lat/lon o UTM, o mapas **GeoTIFF**), grilla de 10 m (IDW), **grupos por silueta en cada sector y segmentos de todo el campo**, y **zonas de manejo por píxel** combinando CEM e índices satelitales (k por silueta). Exporta Excel y la grilla en CSV. |
 | Clima y ETo | Estación virtual Open‑Meteo (3 temporadas + pronóstico de 16 días) o importación de tu estación (Davis/WeatherLink, CEAZA‑Met, Agromet, DMC; diario u horario). ETo Penman‑Monteith si falta, grados‑día, lluvias atípicas. |
 | Sondas | Importa históricos CSV/Excel (DropControl, etc.), calcula el consumo diario fuera de riegos, sugiere NLL, CCS y PR, y obtiene FI mensual = ETc sonda / ETo. |
 | Agua disponible | Acciones, l/s por acción y prorrata mensual, o desmarque en m³/acción con distribución mensual; días de turno, arriendos/compras, pozo (horas, límite, costo energético) y tranque con evaporación (Valiantzas, 2006). |
@@ -41,32 +44,33 @@ En la carpeta `plantillas/` hay archivos de ejemplo con el formato de cada impor
 
 ---
 
-## Publicarla en internet con login de Google o correo (gratis)
+## Activar las cuentas (Firebase, gratis)
 
-1. Entra a <https://console.firebase.google.com> → **Agregar proyecto** (por ejemplo `crea-riego`). Analytics es opcional.
-2. **Authentication → Comenzar → Sign-in method**: activa **Google** y **Correo electrónico/contraseña**.
-3. **Firestore Database → Crear base de datos** (modo producción, región `southamerica-east1` o la más cercana).
-4. En **Firestore → Reglas**, pega el contenido de `firestore.rules` y publica.
-5. **Configuración del proyecto (⚙) → Tus apps → Web (</>)**: registra la app y copia el objeto `firebaseConfig` en `config.js`:
+La página se publica en GitHub Pages (`https://igna1313.github.io/crea-riego/`). Las cuentas y la nube usan Firebase:
 
-   ```js
-   window.CREA_CONFIG = {
-     firebase: { apiKey: "…", authDomain: "crea-riego.firebaseapp.com", projectId: "crea-riego", storageBucket: "…", messagingSenderId: "…", appId: "…" }
-   };
-   ```
-6. Publica con Firebase Hosting:
+1. <https://console.firebase.google.com> → **Agregar proyecto** (`crea-riego`, sin Analytics).
+2. **Authentication → Comenzar → Método de acceso**: activa **Google** y **Correo electrónico/contraseña**.
+   En **Configuración → Dominios autorizados** agrega `igna1313.github.io`. En **Plantillas**, idioma español.
+3. **Firestore Database → Crear base de datos** → modo producción → ubicación **southamerica-west1 (Santiago)**.
+4. **Firestore → Reglas**: pega el contenido de `firestore.rules` y **Publicar**.
+5. **⚙ Configuración del proyecto → Tus apps → Web (</>)** → registra «CREA RIEGO» y copia `firebaseConfig` en `config.js`
+   (esa configuración es pública por diseño; la seguridad está en las reglas).
+6. Entra a la plataforma **antes que nadie** (quedas como usuario N° 1) → **Mi cuenta → Activar administración**.
+7. Opcional: en Google Cloud → APIs y servicios → Credenciales, restringe la «Browser key» a `https://igna1313.github.io/*`.
 
-   ```bash
-   npm install -g firebase-tools
-   firebase login
-   firebase use --add          # elige tu proyecto
-   firebase deploy --only hosting,firestore:rules
-   ```
-   Quedará en `https://crea-riego.web.app`.
+Capacidad del plan gratuito (Spark): 1 GiB de datos, 50.000 lecturas y 20.000 escrituras de Firestore al día y 3.000 usuarios activos diarios en Authentication. Una finca ocupa entre 0,1 y 2 MB según las imágenes y capas de CEM guardadas. Si se supera, el plan Blaze cobra solo lo que exceda.
 
-   Alternativa: arrastra la carpeta a <https://app.netlify.com/drop> y luego agrega ese dominio en **Authentication → Settings → Authorized domains**.
+Para publicar las reglas automáticamente al cambiarlas: crea en GitHub el secreto `FIREBASE_SERVICE_ACCOUNT` (JSON de una cuenta de servicio con rol «Firebase Rules Admin») y la variable `FIREBASE_PROJECT`.
 
-Cada usuario ve solo sus fincas (las reglas de Firestore lo garantizan). Los datos también quedan en una copia local del navegador.
+---
+
+## Mantenimiento
+
+- **Pruebas en cada cambio** (`.github/workflows/pruebas.yml`): motor de cálculo, sintaxis, versión y las reglas de seguridad en el emulador de Firebase (`test/reglas.test.mjs`).
+- **Clima diario** (`clima.yml`): descarga las estaciones CEAZA-Met/INIA a `data/clima/`.
+- **Nueva versión**: sube el número en `js/app.js` (`A.VERSION`), `sw.js` y `version.json`. Los usuarios ven el aviso «Hay una versión nueva» y la app instalada se actualiza sola.
+- **App sin conexión**: se puede instalar en el celular (menú del navegador → «Agregar a la pantalla de inicio»). Abre sin internet con los datos guardados en el equipo; los cambios se suben al volver la conexión.
+- **Errores**: se registran solos (en el equipo y, con cuenta, en la nube) y se revisan en **Administración**.
 
 ---
 
@@ -81,10 +85,16 @@ js/state.js         estructura de datos del proyecto y ejemplo del Limarí
 js/charts.js        gráficos SVG propios
 js/io.js            lectura de CSV/Excel y exportación
 js/geo.js           mapa, polígonos, Sentinel‑2, GeoTIFF, proyecciones
-js/auth.js          ingreso (Firebase) y guardado (nube + IndexedDB)
-js/app.js           núcleo de la app
+js/auth.js          cuentas, fincas compartidas, versión, bitácora en la nube, errores, administración
+js/app.js           núcleo de la app (sesión, guardado, solo lectura, conflictos, versión)
 js/vistas*.js       pantallas
-test/               pruebas del motor (node test/engine.test.js)
+js/cem.js           suelo: capas de CEM, grilla 10 m, silueta, zonas de manejo
+js/registro.js      bitácora automática y cuaderno de campo
+js/cuenta.js        mi cuenta, seguridad, invitaciones y compartir
+js/admin.js         administración de la plataforma
+firestore.rules     reglas de seguridad (quién puede leer y escribir qué)
+sw.js, manifest     app instalable y sin conexión
+test/               pruebas del motor, de versión y de las reglas
 plantillas/         archivos de ejemplo para importar
 ```
 
@@ -107,13 +117,11 @@ El motor (`engine.js`) se puede usar desde Node o portar a Python tal cual: cada
 - **IAF**: en la planilla AF = 17,184·(LBP × N° brotes) − 325,03, lo que da IAF ≈ 4 y Kc ≈ 2,4 en envero. La plataforma aplica Costanza por brote y multiplica por brotes por planta (14 por defecto). Hay que confirmar el número de brotes.
 - **Tranque**: volumen máximo e inicial (área 1.500 m² según la planilla).
 - **FI por etapa**: los valores de la planilla son iguales al Kc tabulado (provisorios).
-- **API de Agromet INIA**: requiere API key (formulario de INIA).
+- **API de Agromet INIA**: requiere API key y un servidor con IP fija (carpeta `servidor/`, en pausa).
 
 ## Ideas para abrirla al mundo
 
 - Conector directo a WeatherLink v2, CEAZA‑Met o Agromet y a la API de DropControl (requiere una pequeña función en la nube para guardar las claves).
 - Otros cultivos (paltos, cítricos, nogales) con su tabla de Kc y reglas de riego deficitario.
 - Pronóstico de 16 días aplicado al programa de la semana siguiente y alertas por correo o WhatsApp.
-- Varias personas por finca (dueño, administrador, regador) con permisos distintos.
 - Versión en inglés y portugués; unidades configurables.
-- Instalación como app en el celular (PWA) y modo sin conexión en terreno.
