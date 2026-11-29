@@ -27,3 +27,15 @@ const z=E.zonasSectores(Q.sectores.map(s=>({id:s.id,variedad:s.variedad,ndviDom:
 console.log('zonas', z.k, z.criterios, z.asignacion.map(a=>a.zona).join(''));
 console.log('ttest', E.tPareada([5,6,7,8,9,10],[4,5,5,6,8,7]));
 console.log(E.parseFecha('15/01/2026 13:30'), E.iso(E.parseFecha('15/01/2026 13:30')), E.iso(E.parseFecha(46037)), E.num('1.234,5'), E.num('3,2'));
+
+// ---- Índices espectrales Sentinel-2 ----
+{
+  const b = { B02: 0.04, B03: 0.07, B04: 0.05, B05: 0.11, B07: 0.30, B08: 0.35, B8A: 0.36, B11: 0.22 };
+  const r = E.calcIndices(b);
+  const cerca = (a, x, t = 1e-9) => Math.abs(a - x) < t;
+  if (!cerca(r.ndvi, 0.75) || !cerca(r.evi, 0.75 / 1.35) || !cerca(r.savi, 0.5) || !cerca(r.msavi, 0.5) || !cerca(r.ndmi, 0.14 / 0.58) || !cerca(r.ndwi, -r.gndvi)) throw new Error('índices espectrales incorrectos ' + JSON.stringify(r));
+  if (!isNaN(E.calcIndices(Object.assign({}, b, { B02: -0.01 }), ['evi']).evi)) throw new Error('EVI debe ser NaN con azul negativo');
+  const st = E.statsIndice([0.1, 0.2, 0.3, 0.4, NaN]);
+  if (st.n !== 4 || !cerca(st.media, 0.25) || !cerca(st.p10, 0.13)) throw new Error('estadística de índice incorrecta');
+  console.log('índices', Object.keys(r).length, 'ok');
+}

@@ -7,9 +7,12 @@
     pmJS: 'vendor/geoman/leaflet-geoman.min.js',
     pmCSS: 'vendor/geoman/leaflet-geoman.css'
   };
+  // Nombres de los archivos de cada banda en cada catálogo
+  const BANDAS_ES = { B02: 'blue', B03: 'green', B04: 'red', B05: 'rededge1', B06: 'rededge2', B07: 'rededge3', B08: 'nir', B8A: 'nir08', B11: 'swir16', B12: 'swir22', SCL: 'scl' };
+  const BANDAS_PC = { B02: 'B02', B03: 'B03', B04: 'B04', B05: 'B05', B06: 'B06', B07: 'B07', B08: 'B08', B8A: 'B8A', B11: 'B11', B12: 'B12', SCL: 'SCL' };
   const STAC = {
-    'earth-search': { url: 'https://earth-search.aws.element84.com/v1/search', col: 'sentinel-2-l2a', red: 'red', nir: 'nir', scl: 'scl', nombre: 'Element 84 Earth Search (AWS)' },
-    'planetary': { url: 'https://planetarycomputer.microsoft.com/api/stac/v1/search', col: 'sentinel-2-l2a', red: 'B04', nir: 'B08', scl: 'SCL', token: 'https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-2-l2a', nombre: 'Microsoft Planetary Computer' }
+    'earth-search': { url: 'https://earth-search.aws.element84.com/v1/search', col: 'sentinel-2-l2a', bandas: BANDAS_ES, red: 'red', nir: 'nir', scl: 'scl', nombre: 'Element 84 Earth Search (AWS)' },
+    'planetary': { url: 'https://planetarycomputer.microsoft.com/api/stac/v1/search', col: 'sentinel-2-l2a', bandas: BANDAS_PC, red: 'B04', nir: 'B08', scl: 'SCL', token: 'https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-2-l2a', nombre: 'Microsoft Planetary Computer' }
   };
 
   /* ---------- Geometría ---------- */
@@ -76,7 +79,7 @@
     capas.base = { 'Satélite': sat, 'Mapa calles': osm };
     capas.sectores = L.featureGroup().addTo(map);
     capas.ndvi = L.layerGroup(); capas.clusters = L.layerGroup(); capas.cem = L.layerGroup(); capas.zonas = L.layerGroup();
-    capas.control = L.control.layers(capas.base, { 'Etiquetas': etiquetas, 'Sectores': capas.sectores, 'NDVI (píxeles)': capas.ndvi, 'Clusters de vigor': capas.clusters, 'CEM suelo': capas.cem, 'Zonas de manejo': capas.zonas }, { collapsed: true }).addTo(map);
+    capas.control = L.control.layers(capas.base, { 'Etiquetas': etiquetas, 'Sectores': capas.sectores, 'Índice (píxeles)': capas.ndvi, 'Clusters de vigor': capas.clusters, 'CEM suelo': capas.cem, 'Zonas de manejo': capas.zonas }, { collapsed: true }).addTo(map);
     L.control.scale({ imperial: false }).addTo(map);
     try { map.pm.setLang('es'); } catch (e) { }
     map.pm.addControls({ position: 'topleft', drawMarker: false, drawCircleMarker: false, drawPolyline: false, drawCircle: false, drawText: false, drawRectangle: true, drawPolygon: true, editMode: true, dragMode: false, cutPolygon: false, removalMode: true, rotateMode: false });
@@ -178,7 +181,9 @@
       const p = f.properties, fecha = (p.datetime || '').slice(0, 10);
       const epsg = p['proj:epsg'] || (p['proj:code'] ? +String(p['proj:code']).split(':')[1] : null) || (f.assets[S.red] && (f.assets[S.red]['proj:epsg'] || (f.assets[S.red]['proj:code'] ? +String(f.assets[S.red]['proj:code']).split(':')[1] : null)));
       const cubre = f.bbox ? (f.bbox[0] <= bb[0] && f.bbox[1] <= bb[1] && f.bbox[2] >= bb[2] && f.bbox[3] >= bb[3]) : true;
-      const it = { id: f.id, fecha, nubes: p['eo:cloud_cover'], epsg, cubre, baseline: p['s2:processing_baseline'], tile: p['s2:mgrs_tile'] || p['mgrs:utm_zone'] + (p['mgrs:latitude_band'] || '') + (p['mgrs:grid_square'] || ''), proveedor: prov, assets: { red: f.assets[S.red], nir: f.assets[S.nir], scl: f.assets[S.scl] } };
+      const it = { id: f.id, fecha, nubes: p['eo:cloud_cover'], epsg, cubre, baseline: p['s2:processing_baseline'], offsetAplicado: p['earthsearch:boa_offset_applied'] === true, tile: p['s2:mgrs_tile'] || p['mgrs:utm_zone'] + (p['mgrs:latitude_band'] || '') + (p['mgrs:grid_square'] || ''), proveedor: prov, assets: {} };
+      Object.entries(S.bandas).forEach(([b, k]) => { if (f.assets[k]) it.assets[b] = { href: f.assets[k].href, 'raster:bands': f.assets[k]['raster:bands'] }; });
+      it.assets.red = it.assets.B04; it.assets.nir = it.assets.B08; it.assets.scl = it.assets.SCL;
       const prev = porFecha.get(fecha);
       if (!prev || (it.cubre && !prev.cubre) || (it.cubre === prev.cubre && it.nubes < prev.nubes)) porFecha.set(fecha, it);
     });
@@ -190,11 +195,18 @@
     if (!pcToken || Date.now() - pcTokenT > 30 * 60000) { const r = await fetch(STAC.planetary.token); pcToken = (await r.json()).token; pcTokenT = Date.now(); }
     return href + (href.includes('?') ? '&' : '?') + pcToken;
   }
-  function escalaBanda(asset, baseline) {
+  /**
+   * Reflectancia = DN · escala + desplazamiento.
+   * Desde la línea base 04.00 (ene-2022) ESA suma 1000 a los DN (BOA_ADD_OFFSET = −1000 → −0,1).
+   * Earth Search ya resta ese desplazamiento en sus COG (earthsearch:boa_offset_applied = true) aunque
+   * sus metadatos sigan indicando offset −0,1; Planetary Computer entrega los DN originales.
+   */
+  function escalaBanda(asset, baseline, offsetAplicado) {
     const rb = asset && asset['raster:bands'] && asset['raster:bands'][0];
-    if (rb && rb.scale) return { scale: rb.scale, offset: rb.offset || 0 };
-    const b = parseFloat(baseline || '0');
-    return { scale: 0.0001, offset: b >= 4 ? -0.1 : 0 };
+    const scale = (rb && rb.scale) || 0.0001;
+    if (offsetAplicado) return { scale, offset: 0 };
+    if (rb && rb.offset != null) return { scale, offset: rb.offset };
+    return { scale, offset: parseFloat(baseline || '0') >= 4 ? -0.1 : 0 };
   }
   async function leerVentana(href, bbox) { // bbox en CRS de la imagen
     const tiff = await GeoTIFF.fromUrl(href, { allowFullFile: false });
@@ -207,42 +219,69 @@
     const data = await img.readRasters({ window: [x0, y0, x1, y1], samples: [0], interleave: true });
     return { data, x0, y0, w: x1 - x0, h: y1 - y0, ox, oy, rx, ry };
   }
+  /** Valor de una banda (leída con leerVentana) en la coordenada x, y del CRS de la imagen */
+  function muestra(v, x, y) {
+    const i = Math.floor((x - v.ox) / v.rx) - v.x0, j = Math.floor((y - v.oy) / v.ry) - v.y0;
+    return (i >= 0 && j >= 0 && i < v.w && j < v.h) ? v.data[j * v.w + i] : null;
+  }
+  const SCL_DESCARTE = [0, 1, 3, 8, 9, 10, 11]; // sin dato, saturado, sombra de nube, nubes media/alta, cirros, nieve
   /**
-   * NDVI por píxel para todos los sectores en una escena.
-   * Devuelve {fecha, epsg, res, pix:[{x,y,v,sid}], porSector:{sid:{vals, nubes}}}
+   * Índices espectrales por píxel (10 m) para todos los sectores en una escena Sentinel-2 L2A.
+   * claves: índices a calcular (ver Engine.INDICES). Las bandas de 20 m se toman del píxel que contiene al de 10 m.
+   * Devuelve {fecha, epsg, res, claves, pix:[{x,y,v (NDVI),sid,ind:{clave:valor}}], porSector:{sid:{vals,total,nubes,ind:{clave:[valores]}}}}
    */
-  async function ndviEscena(esc, sectores, progreso) {
+  async function indicesEscena(esc, sectores, claves, progreso) {
+    const E = root.Engine;
+    claves = (claves && claves.length ? claves : ['ndvi']).filter(k => E.INDICES[k]);
+    if (!claves.includes('ndvi')) claves.unshift('ndvi');
     if (!root.GeoTIFF) await IO.loadScript(IO.CDN.geotiff);
     await ensureProj4();
     const pr = projector(esc.epsg);
     const secs = sectores.filter(s => s.geom).map(s => ({ id: s.id, rings: anillos(s.geom).map(r => r.map(([lo, la]) => pr.fwd(lo, la))) }));
+    if (!secs.length) throw new Error('No hay sectores dibujados');
     let bb = [Infinity, Infinity, -Infinity, -Infinity];
     secs.forEach(s => s.rings.forEach(r => r.forEach(([x, y]) => { bb = [Math.min(bb[0], x), Math.min(bb[1], y), Math.max(bb[2], x), Math.max(bb[3], y)]; })));
-    bb = [bb[0] - 20, bb[1] - 20, bb[2] + 20, bb[3] + 20];
-    progreso && progreso('Leyendo banda roja (B04)…');
-    const red = await leerVentana(await firmar(esc.assets.red.href, esc.proveedor), bb);
-    progreso && progreso('Leyendo banda infrarroja (B08)…');
-    const nir = await leerVentana(await firmar(esc.assets.nir.href, esc.proveedor), bb);
-    let scl = null;
-    if (esc.assets.scl) { try { progreso && progreso('Leyendo máscara de nubes (SCL)…'); scl = await leerVentana(await firmar(esc.assets.scl.href, esc.proveedor), bb); } catch (e) { scl = null; } }
-    const sr = escalaBanda(esc.assets.red, esc.baseline), sn = escalaBanda(esc.assets.nir, esc.baseline);
+    bb = [bb[0] - 40, bb[1] - 40, bb[2] + 40, bb[3] + 40];
+    const nombres = E.bandasIndices(claves).filter(b => esc.assets[b]);
+    const faltan = E.bandasIndices(claves).filter(b => !esc.assets[b]);
+    if (faltan.includes('B04') || faltan.includes('B08')) throw new Error('La escena no trae las bandas roja e infrarroja');
+    const leer = nombres.concat(esc.assets.SCL ? ['SCL'] : []);
+    let hechas = 0;
+    progreso && progreso(`Leyendo ${leer.length} bandas…`);
+    const ventanas = {};
+    await Promise.all(leer.map(async b => {
+      try { ventanas[b] = await leerVentana(await firmar(esc.assets[b].href, esc.proveedor), bb); }
+      catch (e) { if (b === 'B04' || b === 'B08') throw e; ventanas[b] = null; }
+      hechas++; progreso && progreso(`Bandas leídas: ${hechas} de ${leer.length}`);
+    }));
+    const esc_ = {}; nombres.forEach(b => esc_[b] = escalaBanda(esc.assets[b], esc.baseline, esc.offsetAplicado));
+    const ref = ventanas.B04, scl = ventanas.SCL;
     const pix = [], porSector = {};
-    secs.forEach(s => porSector[s.id] = { vals: [], total: 0, nubes: 0 });
-    for (let j = 0; j < red.h; j++) for (let i = 0; i < red.w; i++) {
-      const x = red.ox + (red.x0 + i + 0.5) * red.rx, y = red.oy + (red.y0 + j + 0.5) * red.ry;
+    secs.forEach(s => { porSector[s.id] = { vals: [], total: 0, nubes: 0, ind: {} }; claves.forEach(k => porSector[s.id].ind[k] = []); });
+    const refl = {};
+    for (let j = 0; j < ref.h; j++) for (let i = 0; i < ref.w; i++) {
+      const x = ref.ox + (ref.x0 + i + 0.5) * ref.rx, y = ref.oy + (ref.y0 + j + 0.5) * ref.ry;
       const s = secs.find(q => dentroGeom(x, y, q.rings)); if (!s) continue;
-      porSector[s.id].total++;
-      const k = j * red.w + i, R = red.data[k], N = nir.data[k];
-      if (!R || !N) continue;
-      if (scl) { const si = Math.floor((x - scl.ox) / scl.rx) - scl.x0, sj = Math.floor((y - scl.oy) / scl.ry) - scl.y0; const c = (si >= 0 && sj >= 0 && si < scl.w && sj < scl.h) ? scl.data[sj * scl.w + si] : 4; if ([0, 1, 3, 8, 9, 10, 11].includes(c)) { porSector[s.id].nubes++; continue; } }
-      const r = R * sr.scale + sr.offset, n = N * sn.scale + sn.offset;
-      if (n + r <= 0) continue;
-      const v = (n - r) / (n + r);
-      if (!isFinite(v)) continue;
-      pix.push({ x, y, v: +v.toFixed(4), sid: s.id }); porSector[s.id].vals.push(v);
+      const ps = porSector[s.id]; ps.total++;
+      if (scl) { const c = muestra(scl, x, y); if (c == null || SCL_DESCARTE.includes(c)) { ps.nubes++; continue; } }
+      let ok = true;
+      for (const b of nombres) {
+        const w = ventanas[b]; if (!w) { refl[b] = NaN; continue; }
+        const dn = b === 'B04' ? ref.data[j * ref.w + i] : muestra(w, x, y);
+        if (!dn) { if (b === 'B04' || b === 'B08') { ok = false; break; } refl[b] = NaN; continue; }
+        refl[b] = dn * esc_[b].scale + esc_[b].offset;
+      }
+      if (!ok) continue;
+      const ind = E.calcIndices(refl, claves);
+      if (!isFinite(ind.ndvi)) continue;
+      const p = { x, y, v: +ind.ndvi.toFixed(4), sid: s.id, ind: {} };
+      claves.forEach(k => { const v = ind[k]; p.ind[k] = isFinite(v) ? +v.toFixed(4) : null; if (isFinite(v)) ps.ind[k].push(v); });
+      pix.push(p); ps.vals.push(ind.ndvi);
     }
-    return { fecha: esc.fecha, epsg: esc.epsg, res: Math.abs(red.rx), pix, porSector };
+    return { fecha: esc.fecha, epsg: esc.epsg, res: Math.abs(ref.rx), claves, faltan, pix, porSector };
   }
+  /** Solo NDVI (compatibilidad) */
+  function ndviEscena(esc, sectores, progreso) { return indicesEscena(esc, sectores, ['ndvi'], progreso); }
 
   /** NDVI desde un GeoTIFF subido (dron, Copernicus Browser, Auravant…) */
   async function ndviDesdeArchivo(file, sectores, op) {
@@ -288,5 +327,5 @@
     return { fecha: op.fecha, epsg: epsgOut, res: resM, pix, porSector };
   }
 
-  root.Geo = { LIB, STAC, areaHa, anillos, dentro, dentroGeom, bboxGeoms, centroide, ensureProj4, projector, epsgUTM, initMap, dibujarSectores, encuadrar, irA, capaPixeles, capaPuntos, mostrarCapa, buscarLugar, leerPoligonos, buscarEscenas, ndviEscena, ndviDesdeArchivo, colorVariedad, get map() { return map; } };
+  root.Geo = { LIB, STAC, areaHa, anillos, dentro, dentroGeom, bboxGeoms, centroide, ensureProj4, projector, epsgUTM, initMap, dibujarSectores, encuadrar, irA, capaPixeles, capaPuntos, mostrarCapa, buscarLugar, leerPoligonos, buscarEscenas, ndviEscena, indicesEscena, ndviDesdeArchivo, colorVariedad, get map() { return map; } };
 })(window);
