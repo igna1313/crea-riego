@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CREA RIEGO · Gestión del riego bajo escasez hídrica</title>
+  <meta name="description" content="Plataforma de soporte para la gestión del riego en viñedos: oferta y demanda hídrica, NDVI Sentinel-2, CEM, sondas y programa de riego.">
+  <meta name="theme-color" content="#2E9E6B">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23EAF8F0'/%3E%3Cpath d='M32 9c8 9.5 12.5 16 12.5 22a12.5 12.5 0 0 1-25 0C19.5 25 24 18.5 32 9z' fill='%231FA8C9'/%3E%3Cpath d='M22 53c0-10 6.5-16 17-16 0 10-6 16-17 16z' fill='%232E9E6B'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="login" class="login" style="display:none"></div>
+
+  <div id="shell" class="shell" style="display:none">
+    <aside class="sidebar">
+      <div id="brand" class="brand"></div>
+      <nav id="nav" class="nav"></nav>
+      <div class="side-foot">Universidad de Chile · Facultad de Ciencias Agronómicas</div>
+    </aside>
+    <div id="scrim" class="scrim"></div>
+    <div class="main">
+      <header class="topbar">
+        <button id="menu-btn" class="icon-btn menu-btn" aria-label="Menú"></button>
+        <div class="tb-finca"><b id="hdr-finca"></b><small id="hdr-temp"></small></div>
+        <span id="hdr-cob" class="chip" style="display:none"></span>
+        <span id="save-state" class="save"></span>
+        <button id="hdr-user" class="hdr-user" title="Mi cuenta"></button>
+      </header>
+      <main id="view" class="view"></main>
+    </div>
+  </div>
+
+  <div id="toasts" class="toasts"></div>
+  <div id="tip" class="tip"></div>
+
+  <script src="config.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/prototipo.js"></script>
+  <script src="js/state.js"></script>
+  <script src="js/charts.js"></script>
+  <script src="js/io.js"></script>
+  <script src="js/geo.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/app.js"></script>
+  <script src="js/vistas1.js"></script>
+  <script src="js/vistas2.js"></script>
+  <script src="js/vistas3.js"></script>
+</body>
+</html>

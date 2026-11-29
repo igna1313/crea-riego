@@ -1,0 +1,292 @@
+/* CREA RIEGO · Mapa (Leaflet + Geoman), Sentinel-2 (STAC + COG) y utilidades geoespaciales */
+(function (root) {
+  'use strict';
+  const LIB = {
+    leafletJS: 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
+    leafletCSS: 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css',
+    pmJS: 'https://unpkg.com/@geoman-io/leaflet-geoman-free@2.17.0/dist/leaflet-geoman.min.js',
+    pmCSS: 'https://unpkg.com/@geoman-io/leaflet-geoman-free@2.17.0/dist/leaflet-geoman.css'
+  };
+  const STAC = {
+    'earth-search': { url: 'https://earth-search.aws.element84.com/v1/search', col: 'sentinel-2-l2a', red: 'red', nir: 'nir', scl: 'scl', nombre: 'Element 84 Earth Search (AWS)' },
+    'planetary': { url: 'https://planetarycomputer.microsoft.com/api/stac/v1/search', col: 'sentinel-2-l2a', red: 'B04', nir: 'B08', scl: 'SCL', token: 'https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-2-l2a', nombre: 'Microsoft Planetary Computer' }
+  };
+
+  /* ---------- Geometría ---------- */
+  const R_T = 6378137;
+  /** Área geodésica de un polígono GeoJSON (ha) */
+  function areaHa(geom) {
+    if (!geom) return 0;
+    const polys = geom.type === 'MultiPolygon' ? geom.coordinates : [geom.coordinates];
+    let tot = 0;
+    polys.forEach(p => p.forEach((ring, ri) => {
+      let a = 0; const rad = Math.PI / 180;
+      for (let i = 0; i < ring.length - 1; i++) { const [l1, f1] = ring[i], [l2, f2] = ring[i + 1]; a += (l2 - l1) * rad * (2 + Math.sin(f1 * rad) + Math.sin(f2 * rad)); }
+      a = Math.abs(a * R_T * R_T / 2); tot += ri === 0 ? a : -a;
+    }));
+    return tot / 10000;
+  }
+  function anillos(geom) { if (!geom) return []; return geom.type === 'MultiPolygon' ? geom.coordinates.map(p => p[0]) : [geom.coordinates[0]]; }
+  function dentro(x, y, ring) {
+    let ins = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const [xi, yi] = ring[i], [xj, yj] = ring[j]; if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) ins = !ins; }
+    return ins;
+  }
+  function dentroGeom(x, y, rings) { return rings.some(r => dentro(x, y, r)); }
+  function bboxGeoms(geoms) { let a = [Infinity, Infinity, -Infinity, -Infinity]; geoms.forEach(g => anillos(g).forEach(r => r.forEach(([x, y]) => { a = [Math.min(a[0], x), Math.min(a[1], y), Math.max(a[2], x), Math.max(a[3], y)]; }))); return a; }
+  function centroide(geom) { const r = anillos(geom)[0] || []; let x = 0, y = 0; r.forEach(p => { x += p[0]; y += p[1]; }); return r.length ? [x / r.length, y / r.length] : null; }
+
+  /* ---------- Proyecciones ---------- */
+  async function ensureProj4() { if (!root.proj4) await IO.loadScript(IO.CDN.proj4); }
+  function defEPSG(code) {
+    code = +code; const key = 'EPSG:' + code;
+    if (root.proj4.defs(key)) return key;
+    if (code >= 32601 && code <= 32660) root.proj4.defs(key, `+proj=utm +zone=${code - 32600} +datum=WGS84 +units=m +no_defs`);
+    else if (code >= 32701 && code <= 32760) root.proj4.defs(key, `+proj=utm +zone=${code - 32700} +south +datum=WGS84 +units=m +no_defs`);
+    else if (code >= 24877 && code <= 24879) root.proj4.defs(key, `+proj=utm +zone=${code - 24860} +south +ellps=intl +towgs84=-288,175,-376,0,0,0,0 +units=m +no_defs`); // PSAD56 (Chile)
+    else if (code >= 5361 && code <= 5362) root.proj4.defs(key, `+proj=utm +zone=${code === 5361 ? 19 : 18} +south +ellps=GRS80 +units=m +no_defs`); // SIRGAS-Chile
+    return key;
+  }
+  function epsgUTM(lon, lat) { const z = Math.floor((lon + 180) / 6) + 1; return (lat < 0 ? 32700 : 32600) + z; }
+  function projector(epsg) {
+    if (+epsg === 4326 || !epsg) return { fwd: (lon, lat) => [lon, lat], inv: (x, y) => [x, y], geografico: true };
+    const k = defEPSG(epsg); const p = root.proj4('EPSG:4326', k);
+    return { fwd: (lon, lat) => p.forward([lon, lat]), inv: (x, y) => p.inverse([x, y]) };
+  }
+
+  /* ---------- Mapa ---------- */
+  let map = null, capas = {}, cb = {};
+  async function ensureLeaflet() {
+    IO.loadCSS(LIB.leafletCSS); IO.loadCSS(LIB.pmCSS);
+    if (!root.L) await IO.loadScript(LIB.leafletJS);
+    if (!root.L.PM) await IO.loadScript(LIB.pmJS);
+  }
+  async function initMap(div, centro, callbacks) {
+    cb = callbacks || {};
+    await ensureLeaflet();
+    if (map) { div.appendChild(map.getContainer()); setTimeout(() => map.invalidateSize(), 50); return map; }
+    const cont = document.createElement('div'); cont.className = 'map-inner'; div.appendChild(cont);
+    map = L.map(cont, { zoomControl: true, preferCanvas: true }).setView([centro.lat, centro.lon], 15);
+    const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: 'Imágenes © Esri, Maxar, Earthstar Geographics' });
+    const etiquetas = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, opacity: 0.85 });
+    const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' });
+    sat.addTo(map); etiquetas.addTo(map);
+    let avisado = false;
+    sat.on('tileerror', () => { if (avisado) return; avisado = true; const d = L.DomUtil.create('div', 'map-aviso', cont); d.textContent = 'No se pudieron cargar las imágenes satelitales (revisa tu conexión). Los polígonos y capas siguen funcionando.'; setTimeout(() => d.remove(), 9000); });
+    capas.base = { 'Satélite': sat, 'Mapa calles': osm };
+    capas.sectores = L.featureGroup().addTo(map);
+    capas.ndvi = L.layerGroup(); capas.clusters = L.layerGroup(); capas.cem = L.layerGroup(); capas.zonas = L.layerGroup();
+    capas.control = L.control.layers(capas.base, { 'Etiquetas': etiquetas, 'Sectores': capas.sectores, 'NDVI (píxeles)': capas.ndvi, 'Clusters de vigor': capas.clusters, 'CEM suelo': capas.cem, 'Zonas de manejo': capas.zonas }, { collapsed: true }).addTo(map);
+    L.control.scale({ imperial: false }).addTo(map);
+    try { map.pm.setLang('es'); } catch (e) { }
+    map.pm.addControls({ position: 'topleft', drawMarker: false, drawCircleMarker: false, drawPolyline: false, drawCircle: false, drawText: false, drawRectangle: true, drawPolygon: true, editMode: true, dragMode: false, cutPolygon: false, removalMode: true, rotateMode: false });
+    map.pm.setGlobalOptions({ snappable: true, snapDistance: 15, allowSelfIntersection: false, pathOptions: { color: '#FFD166', weight: 3 } });
+    map.on('pm:create', e => { const gj = e.layer.toGeoJSON().geometry; map.removeLayer(e.layer); cb.onCreate && cb.onCreate(gj); });
+    return map;
+  }
+  function colorVariedad(v) { const C = { 'Chardonnay': '#FFD166', 'Pinot Noir': '#C77DFF', 'Malbec': '#FF7B9C', 'Cabernet Sauvignon': '#FF9F1C', 'Syrah': '#E76F51', 'Carménère': '#F28482', 'Sauvignon Blanc': '#B5E48C', 'Merlot': '#9D4EDD' }; return C[v] || '#5EEAD4'; }
+  function dibujarSectores(sectores, opts) {
+    if (!map) return; opts = opts || {};
+    capas.sectores.clearLayers();
+    sectores.forEach(s => {
+      if (!s.geom) return;
+      const lyr = L.geoJSON({ type: 'Feature', geometry: s.geom }, { style: { color: colorVariedad(s.variedad), weight: 2.5, fillOpacity: opts.relleno ?? 0.12 } });
+      lyr.eachLayer(l => {
+        l.bindTooltip(`<b>${esc(s.nombre)}</b><br>${esc(s.variedad || '')} · ${(+s.areaHa || 0).toFixed(2)} ha`, { sticky: true });
+        l.on('pm:edit', () => { cb.onEdit && cb.onEdit(s.id, l.toGeoJSON().geometry); });
+        l.on('pm:remove', () => { cb.onRemove && cb.onRemove(s.id); });
+        l.on('click', () => cb.onClick && cb.onClick(s.id));
+        capas.sectores.addLayer(l);
+      });
+    });
+  }
+  function encuadrar(sectores) { if (!map) return; const g = capas.sectores; if (g.getLayers().length) map.fitBounds(g.getBounds().pad(0.15)); }
+  function irA(lat, lon, z) { if (map) map.setView([lat, lon], z || 16); }
+  function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+  /** Capa de píxeles (NDVI o clusters). pix: [{x,y,v,c}] en CRS epsg, res en m */
+  async function capaPixeles(nombre, pix, epsg, res, colorFn, mostrar) {
+    if (!map) return; await ensureProj4();
+    const pr = projector(epsg), h = res / 2, lyr = capas[nombre]; lyr.clearLayers();
+    const rend = L.canvas({ padding: 0.2 });
+    pix.forEach(p => {
+      const c = [[p.x - h, p.y - h], [p.x + h, p.y - h], [p.x + h, p.y + h], [p.x - h, p.y + h]].map(([x, y]) => { const [lo, la] = pr.inv(x, y); return [la, lo]; });
+      L.polygon(c, { renderer: rend, stroke: false, fillColor: colorFn(p), fillOpacity: 0.85, interactive: false }).addTo(lyr);
+    });
+    if (mostrar) { Object.keys(capas).forEach(k => { if (['ndvi', 'clusters', 'zonas'].includes(k) && k !== nombre) map.removeLayer(capas[k]); }); lyr.addTo(map); capas.sectores.bringToFront && capas.sectores.bringToFront(); }
+  }
+  function capaPuntos(nombre, pts, colorFn, mostrar) {
+    if (!map) return; const lyr = capas[nombre]; lyr.clearLayers();
+    const rend = L.canvas();
+    pts.forEach(p => L.circleMarker([p.lat, p.lon], { renderer: rend, radius: 5, weight: 1, color: '#fff', fillColor: colorFn(p), fillOpacity: 0.95 }).bindTooltip(String(p.v)).addTo(lyr));
+    if (mostrar) lyr.addTo(map);
+  }
+  function mostrarCapa(nombre, on) { if (!map || !capas[nombre]) return; if (on) capas[nombre].addTo(map); else map.removeLayer(capas[nombre]); }
+
+  /* ---------- Búsqueda de lugares ---------- */
+  async function buscarLugar(q) {
+    const m = q.trim().match(/^(-?\d+(?:[.,]\d+)?)\s*[,; ]\s*(-?\d+(?:[.,]\d+)?)$/);
+    if (m) return [{ nombre: 'Coordenadas', lat: +m[1].replace(',', '.'), lon: +m[2].replace(',', '.') }];
+    const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=6&accept-language=es&q=' + encodeURIComponent(q));
+    if (!r.ok) throw new Error('Búsqueda no disponible');
+    return (await r.json()).map(x => ({ nombre: x.display_name, lat: +x.lat, lon: +x.lon }));
+  }
+
+  /* ---------- KML / GeoJSON ---------- */
+  function leerPoligonos(texto, nombreArchivo) {
+    const out = [];
+    if (/\.kml$/i.test(nombreArchivo) || /<kml/i.test(texto)) {
+      const doc = new DOMParser().parseFromString(texto, 'text/xml');
+      [...doc.getElementsByTagName('Placemark')].forEach((pm, i) => {
+        const nm = (pm.getElementsByTagName('name')[0] || {}).textContent || 'Sector ' + (i + 1);
+        [...pm.getElementsByTagName('Polygon')].forEach(pg => {
+          const ob = pg.getElementsByTagName('outerBoundaryIs')[0] || pg;
+          const co = (ob.getElementsByTagName('coordinates')[0] || {}).textContent || '';
+          const ring = co.trim().split(/\s+/).map(t => t.split(',').map(Number)).filter(p => p.length >= 2 && isFinite(p[0])).map(p => [p[0], p[1]]);
+          if (ring.length >= 3) { if (ring[0][0] !== ring[ring.length - 1][0] || ring[0][1] !== ring[ring.length - 1][1]) ring.push(ring[0]); out.push({ nombre: nm.trim(), geom: { type: 'Polygon', coordinates: [ring] } }); }
+        });
+      });
+      return out;
+    }
+    const gj = JSON.parse(texto);
+    const feats = gj.type === 'FeatureCollection' ? gj.features : gj.type === 'Feature' ? [gj] : [{ geometry: gj, properties: {} }];
+    feats.forEach((f, i) => {
+      const g = f.geometry; if (!g) return; const pr = f.properties || {};
+      const nm = pr.nombre || pr.name || pr.NOMBRE || pr.sector || pr.Sector || ('Sector ' + (i + 1));
+      if (g.type === 'Polygon') out.push({ nombre: String(nm), geom: { type: 'Polygon', coordinates: [g.coordinates[0]] }, props: pr });
+      if (g.type === 'MultiPolygon') g.coordinates.forEach((c, j) => out.push({ nombre: String(nm) + (g.coordinates.length > 1 ? '-' + (j + 1) : ''), geom: { type: 'Polygon', coordinates: [c[0]] }, props: pr }));
+    });
+    return out;
+  }
+
+  /* ---------- Sentinel-2 ---------- */
+  function geomCampo(sectores) {
+    const b = bboxGeoms(sectores.filter(s => s.geom).map(s => s.geom));
+    return { type: 'Polygon', coordinates: [[[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]], [b[0], b[1]]]] };
+  }
+  async function buscarEscenas(sectores, desde, hasta, nubes, prov) {
+    const S = STAC[prov] || STAC['earth-search'];
+    const area = geomCampo(sectores);
+    const body = { collections: [S.col], intersects: area, datetime: `${desde}T00:00:00Z/${hasta}T23:59:59Z`, limit: 200, query: { 'eo:cloud_cover': { lt: nubes } }, sortby: [{ field: 'properties.datetime', direction: 'desc' }] };
+    let r = await fetch(S.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) { delete body.sortby; r = await fetch(S.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
+    if (!r.ok) throw new Error('El catálogo Sentinel-2 respondió ' + r.status);
+    const js = await r.json();
+    const bb = bboxGeoms([area]);
+    const porFecha = new Map();
+    (js.features || []).forEach(f => {
+      const p = f.properties, fecha = (p.datetime || '').slice(0, 10);
+      const epsg = p['proj:epsg'] || (p['proj:code'] ? +String(p['proj:code']).split(':')[1] : null) || (f.assets[S.red] && (f.assets[S.red]['proj:epsg'] || (f.assets[S.red]['proj:code'] ? +String(f.assets[S.red]['proj:code']).split(':')[1] : null)));
+      const cubre = f.bbox ? (f.bbox[0] <= bb[0] && f.bbox[1] <= bb[1] && f.bbox[2] >= bb[2] && f.bbox[3] >= bb[3]) : true;
+      const it = { id: f.id, fecha, nubes: p['eo:cloud_cover'], epsg, cubre, baseline: p['s2:processing_baseline'], tile: p['s2:mgrs_tile'] || p['mgrs:utm_zone'] + (p['mgrs:latitude_band'] || '') + (p['mgrs:grid_square'] || ''), proveedor: prov, assets: { red: f.assets[S.red], nir: f.assets[S.nir], scl: f.assets[S.scl] } };
+      const prev = porFecha.get(fecha);
+      if (!prev || (it.cubre && !prev.cubre) || (it.cubre === prev.cubre && it.nubes < prev.nubes)) porFecha.set(fecha, it);
+    });
+    return [...porFecha.values()].sort((a, b) => b.fecha.localeCompare(a.fecha));
+  }
+  let pcToken = null, pcTokenT = 0;
+  async function firmar(href, prov) {
+    if (prov !== 'planetary') return href;
+    if (!pcToken || Date.now() - pcTokenT > 30 * 60000) { const r = await fetch(STAC.planetary.token); pcToken = (await r.json()).token; pcTokenT = Date.now(); }
+    return href + (href.includes('?') ? '&' : '?') + pcToken;
+  }
+  function escalaBanda(asset, baseline) {
+    const rb = asset && asset['raster:bands'] && asset['raster:bands'][0];
+    if (rb && rb.scale) return { scale: rb.scale, offset: rb.offset || 0 };
+    const b = parseFloat(baseline || '0');
+    return { scale: 0.0001, offset: b >= 4 ? -0.1 : 0 };
+  }
+  async function leerVentana(href, bbox) { // bbox en CRS de la imagen
+    const tiff = await GeoTIFF.fromUrl(href, { allowFullFile: false });
+    const img = await tiff.getImage();
+    const [ox, oy] = img.getOrigin(), [rx, ry] = img.getResolution();
+    const W = img.getWidth(), H = img.getHeight();
+    const x0 = Math.max(0, Math.floor((bbox[0] - ox) / rx)), x1 = Math.min(W, Math.ceil((bbox[2] - ox) / rx));
+    const y0 = Math.max(0, Math.floor((bbox[3] - oy) / ry)), y1 = Math.min(H, Math.ceil((bbox[1] - oy) / ry));
+    if (x1 <= x0 || y1 <= y0) throw new Error('El campo queda fuera de la imagen');
+    const data = await img.readRasters({ window: [x0, y0, x1, y1], samples: [0], interleave: true });
+    return { data, x0, y0, w: x1 - x0, h: y1 - y0, ox, oy, rx, ry };
+  }
+  /**
+   * NDVI por píxel para todos los sectores en una escena.
+   * Devuelve {fecha, epsg, res, pix:[{x,y,v,sid}], porSector:{sid:{vals, nubes}}}
+   */
+  async function ndviEscena(esc, sectores, progreso) {
+    if (!root.GeoTIFF) await IO.loadScript(IO.CDN.geotiff);
+    await ensureProj4();
+    const pr = projector(esc.epsg);
+    const secs = sectores.filter(s => s.geom).map(s => ({ id: s.id, rings: anillos(s.geom).map(r => r.map(([lo, la]) => pr.fwd(lo, la))) }));
+    let bb = [Infinity, Infinity, -Infinity, -Infinity];
+    secs.forEach(s => s.rings.forEach(r => r.forEach(([x, y]) => { bb = [Math.min(bb[0], x), Math.min(bb[1], y), Math.max(bb[2], x), Math.max(bb[3], y)]; })));
+    bb = [bb[0] - 20, bb[1] - 20, bb[2] + 20, bb[3] + 20];
+    progreso && progreso('Leyendo banda roja (B04)…');
+    const red = await leerVentana(await firmar(esc.assets.red.href, esc.proveedor), bb);
+    progreso && progreso('Leyendo banda infrarroja (B08)…');
+    const nir = await leerVentana(await firmar(esc.assets.nir.href, esc.proveedor), bb);
+    let scl = null;
+    if (esc.assets.scl) { try { progreso && progreso('Leyendo máscara de nubes (SCL)…'); scl = await leerVentana(await firmar(esc.assets.scl.href, esc.proveedor), bb); } catch (e) { scl = null; } }
+    const sr = escalaBanda(esc.assets.red, esc.baseline), sn = escalaBanda(esc.assets.nir, esc.baseline);
+    const pix = [], porSector = {};
+    secs.forEach(s => porSector[s.id] = { vals: [], total: 0, nubes: 0 });
+    for (let j = 0; j < red.h; j++) for (let i = 0; i < red.w; i++) {
+      const x = red.ox + (red.x0 + i + 0.5) * red.rx, y = red.oy + (red.y0 + j + 0.5) * red.ry;
+      const s = secs.find(q => dentroGeom(x, y, q.rings)); if (!s) continue;
+      porSector[s.id].total++;
+      const k = j * red.w + i, R = red.data[k], N = nir.data[k];
+      if (!R || !N) continue;
+      if (scl) { const si = Math.floor((x - scl.ox) / scl.rx) - scl.x0, sj = Math.floor((y - scl.oy) / scl.ry) - scl.y0; const c = (si >= 0 && sj >= 0 && si < scl.w && sj < scl.h) ? scl.data[sj * scl.w + si] : 4; if ([0, 1, 3, 8, 9, 10, 11].includes(c)) { porSector[s.id].nubes++; continue; } }
+      const r = R * sr.scale + sr.offset, n = N * sn.scale + sn.offset;
+      if (n + r <= 0) continue;
+      const v = (n - r) / (n + r);
+      if (!isFinite(v)) continue;
+      pix.push({ x, y, v: +v.toFixed(4), sid: s.id }); porSector[s.id].vals.push(v);
+    }
+    return { fecha: esc.fecha, epsg: esc.epsg, res: Math.abs(red.rx), pix, porSector };
+  }
+
+  /** NDVI desde un GeoTIFF subido (dron, Copernicus Browser, Auravant…) */
+  async function ndviDesdeArchivo(file, sectores, op) {
+    if (!root.GeoTIFF) await IO.loadScript(IO.CDN.geotiff);
+    await ensureProj4();
+    const tiff = await GeoTIFF.fromBlob(file); const img = await tiff.getImage();
+    const gk = img.getGeoKeys() || {};
+    const epsg = gk.ProjectedCSTypeGeoKey || gk.GeographicTypeGeoKey || 4326;
+    const pr = projector(epsg);
+    const [ox, oy] = img.getOrigin(), [rx, ry] = img.getResolution();
+    const nb = img.getSamplesPerPixel();
+    const bR = (op.red || 1) - 1, bN = (op.nir || 2) - 1;
+    const esNDVI = nb === 1 || op.esNDVI;
+    const secs = sectores.filter(s => s.geom).map(s => ({ id: s.id, rings: anillos(s.geom).map(r => r.map(([lo, la]) => pr.fwd(lo, la))) }));
+    let bb = [Infinity, Infinity, -Infinity, -Infinity];
+    secs.forEach(s => s.rings.forEach(r => r.forEach(([x, y]) => { bb = [Math.min(bb[0], x), Math.min(bb[1], y), Math.max(bb[2], x), Math.max(bb[3], y)]; })));
+    const W = img.getWidth(), H = img.getHeight();
+    const x0 = Math.max(0, Math.floor((bb[0] - ox) / rx)), x1 = Math.min(W, Math.ceil((bb[2] - ox) / rx));
+    const y0 = Math.max(0, Math.floor((bb[3] - oy) / ry)), y1 = Math.min(H, Math.ceil((bb[1] - oy) / ry));
+    if (x1 <= x0 || y1 <= y0) throw new Error('La imagen no cubre los sectores dibujados');
+    // submuestreo para imágenes de dron muy finas: máx ~250 000 píxeles
+    const paso = Math.max(1, Math.ceil(Math.sqrt((x1 - x0) * (y1 - y0) / 250000)));
+    const ras = await img.readRasters({ window: [x0, y0, x1, y1], samples: esNDVI ? [0] : [bR, bN] });
+    const w = x1 - x0, h = y1 - y0;
+    const nodata = img.getGDALNoData();
+    let vals0 = esNDVI ? ras[0] : null;
+    let escala = v => v;
+    if (esNDVI) { let mx = -Infinity; for (let i = 0; i < vals0.length; i += 97) if (isFinite(vals0[i]) && vals0[i] !== nodata) mx = Math.max(mx, vals0[i]); if (mx > 255) escala = v => v / 10000; else if (mx > 1.5) escala = v => (v - 127.5) / 127.5; }
+    const pix = [], porSector = {}; secs.forEach(s => porSector[s.id] = { vals: [], total: 0, nubes: 0 });
+    const resM = pr.geografico ? Math.abs(rx) * 111320 * Math.cos(((bb[1] + bb[3]) / 2) * Math.PI / 180) * paso : Math.abs(rx) * paso;
+    for (let j = 0; j < h; j += paso) for (let i = 0; i < w; i += paso) {
+      const x = ox + (x0 + i + 0.5) * rx, y = oy + (y0 + j + 0.5) * ry;
+      const s = secs.find(q => dentroGeom(x, y, q.rings)); if (!s) continue;
+      const k = j * w + i; let v;
+      if (esNDVI) { const a = vals0[k]; if (a === nodata || !isFinite(a)) continue; v = escala(a); }
+      else { const R = ras[0][k], N = ras[1][k]; if (!(R + N)) continue; v = (N - R) / (N + R); }
+      if (!isFinite(v) || v < -1 || v > 1) continue;
+      let px = x, py = y;
+      if (pr.geografico) { const p2 = projector(epsgUTM(x, y)); [px, py] = p2.fwd(x, y); }
+      pix.push({ x: px, y: py, v: +v.toFixed(4), sid: s.id }); porSector[s.id].vals.push(v); porSector[s.id].total++;
+    }
+    const epsgOut = pr.geografico ? epsgUTM((bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2) : epsg;
+    return { fecha: op.fecha, epsg: epsgOut, res: resM, pix, porSector };
+  }
+
+  root.Geo = { LIB, STAC, areaHa, anillos, dentro, dentroGeom, bboxGeoms, centroide, ensureProj4, projector, epsgUTM, initMap, dibujarSectores, encuadrar, irA, capaPixeles, capaPuntos, mostrarCapa, buscarLugar, leerPoligonos, buscarEscenas, ndviEscena, ndviDesdeArchivo, colorVariedad, get map() { return map; } };
+})(window);

@@ -1,0 +1,343 @@
+/* CREA RIEGO · Vistas: Clima, Sondas, Agua disponible (oferta), Demanda y Kc */
+(function (root) {
+  'use strict';
+  const A = root.APP, E = root.Engine, S = root.Estado, C = root.Charts;
+  const { $, $$, esc, n0, hm, ico, fld, toast, modal, confirmar, pedirArchivo, card, cab, COL, ESTR, mesesTemp } = A;
+
+  /* ================= CLIMA ================= */
+  A.vistas.clima = {
+    render(el) {
+      const P = A.P;
+      el.innerHTML = cab('Clima y evapotranspiración', 'La ETo (FAO-56 Penman-Monteith) y los grados-día (base 10 °C) mueven toda la demanda. Para los días futuros se usa el promedio histórico de los datos cargados.') +
+        `<div class="grid2">
+        ${card(`${ico('clima')} Agrometeorología INIA (recomendado)`, `<ol class="pasos-lista"><li>Entra a <a href="https://agrometeorologia.cl" target="_blank" rel="noopener">agrometeorologia.cl</a> y elige la estación más cercana a tu campo (en el Limarí, las de Ovalle o el valle).</li><li>Descarga los datos <b>diarios</b> de los últimos 3 años (temperatura mínima y máxima, humedad relativa, radiación, viento, precipitación y evapotranspiración) en Excel o CSV.</li><li>Impórtalos aquí. La plataforma reconoce las columnas y calcula la ETo si no viene.</li></ol>
+          <button class="btn primary" id="b-agro">${ico('subir')} Importar archivo de Agromet</button>
+          <details class="mt"><summary class="link">Conexión automática por API (opcional)</summary><p class="small">INIA entrega una API key a quien la solicita (formulario "Solicitud de API agrometeorología" en <a href="https://curso-agrometeorologia.inia.cl/curso/" target="_blank" rel="noopener">curso-agrometeorologia.inia.cl</a>). Cuando la tengas, guárdala aquí junto al código de la estación y se activará la descarga automática.</p><div class="fgrid">${fld('Código de estación Agromet', 'clima.agromet.estacion', { type: 'text', ph: 'ej. 123' })}${fld('API key INIA', 'clima.agromet.apiKey', { type: 'password', ph: 'pendiente' })}</div></details>`)}
+        ${card('Otras fuentes', `<p class="muted small"><b>Tu estación del predio</b> (Davis Vantage Pro2 / WeatherLink), CEAZA-Met o DMC: CSV o Excel, diario u horario.</p><button class="btn" id="b-est">${ico('subir')} Importar archivo de estación</button>
+          <p class="muted small mt"><b>Respaldo:</b> estación virtual Open-Meteo (modelo, no estación) para completar vacíos o pronosticar 16 días en (${n0(P.finca.lat, 4)}, ${n0(P.finca.lon, 4)}).</p><button class="btn ghost" id="b-om">${ico('bajar')} Descargar estación virtual</button><div id="om-prog" class="small muted"></div>`)}
+        </div>
+        <div data-out="resumen"></div>
+        ${card('Lluvias y eventos atípicos', `<p class="muted small">Agrega lluvias fuera de temporada u otros aportes para afinar el balance (se suman a la precipitación del día).</p><div id="eventos"></div><button class="btn sm" id="b-ev">${ico('mas')} Agregar evento</button>`)}`;
+      $('#b-om').onclick = () => this.openMeteo();
+      $('#b-est').onclick = () => this.importar();
+      $('#b-agro').onclick = () => this.importar('Agromet INIA');
+      P.clima.agromet = P.clima.agromet || {};
+      $('#b-ev').onclick = () => { P.oferta.lluviasAtipicas.push({ fecha: P.finca.inicio, mm: 10, nota: '' }); this.eventos(); A.cambio(); };
+      this.eventos(); this.salidas(el);
+    },
+    eventos() {
+      const P = A.P, box = $('#eventos'); if (!box) return;
+      box.innerHTML = P.oferta.lluviasAtipicas.length ? `<table class="tbl compacta"><thead><tr><th>Fecha</th><th>mm</th><th>Nota</th><th></th></tr></thead><tbody>${P.oferta.lluviasAtipicas.map((e, i) => `<tr><td><input type="date" data-b="oferta.lluviasAtipicas.${i}.fecha" value="${e.fecha}"></td><td><input type="number" data-b="oferta.lluviasAtipicas.${i}.mm" value="${e.mm}"></td><td><input type="text" data-b="oferta.lluviasAtipicas.${i}.nota" value="${esc(e.nota)}"></td><td><button class="icon-btn" data-evdel="${i}">${ico('basura')}</button></td></tr>`).join('')}</tbody></table>` : '<p class="muted small">Sin eventos.</p>';
+      A.enlazar(box);
+      $$('[data-evdel]', box).forEach(b => b.onclick = () => { P.oferta.lluviasAtipicas.splice(+b.dataset.evdel, 1); this.eventos(); A.cambio(); });
+    },
+    async openMeteo() {
+      const P = A.P, pg = $('#om-prog'), b = $('#b-om'); b.disabled = true;
+      const hoy = new Date().toISOString().slice(0, 10);
+      const ini = (+P.finca.inicio.slice(0, 4) - 3) + '-07-01';
+      const fin = E.addDays(hoy, -3) < P.finca.fin ? E.addDays(hoy, -3) : P.finca.fin;
+      const vars = ['temperature_2m_max', 'temperature_2m_min', 'temperature_2m_mean', 'relative_humidity_2m_mean', 'shortwave_radiation_sum', 'wind_speed_10m_mean', 'precipitation_sum', 'et0_fao_evapotranspiration'];
+      const q = (base, extra, vs) => `${base}?latitude=${P.finca.lat}&longitude=${P.finca.lon}&daily=${vs.join(',')}&timezone=America%2FSantiago&wind_speed_unit=ms${extra}`;
+      const pedir = async (base, extra) => { let r = await fetch(q(base, extra, vars)); if (r.status === 400) r = await fetch(q(base, extra, vars.filter(v => !/relative_humidity_2m_mean|wind_speed_10m_mean/.test(v)).concat(['wind_speed_10m_max']))); if (!r.ok) throw new Error('Open-Meteo respondió ' + r.status); return r.json(); };
+      const conv = (js, pron) => { const d = js.daily, out = []; d.time.forEach((f, i) => { const g = k => d[k] ? d[k][i] : null; const x = { fecha: f, tmax: g('temperature_2m_max'), tmin: g('temperature_2m_min'), tmed: g('temperature_2m_mean'), hr: g('relative_humidity_2m_mean'), rs: g('shortwave_radiation_sum'), u2: g('wind_speed_10m_mean') != null ? +E.u2From(g('wind_speed_10m_mean'), 10).toFixed(2) : (g('wind_speed_10m_max') != null ? +E.u2From(g('wind_speed_10m_max') * 0.55, 10).toFixed(2) : null), pp: g('precipitation_sum'), eto: g('et0_fao_evapotranspiration') }; Object.keys(x).forEach(k => { if (x[k] === null || x[k] === undefined) delete x[k]; }); if (x.eto != null || x.tmax != null) { if (pron) x.pron = true; out.push(x); } }); return out; };
+      try {
+        pg.textContent = 'Descargando historia…';
+        const h = await pedir('https://archive-api.open-meteo.com/v1/archive', `&start_date=${ini}&end_date=${fin}`);
+        if (h.elevation != null && (!P.finca.elev || P.finca._elevAuto !== false)) { P.finca.elev = Math.round(h.elevation); }
+        let dias = conv(h, false);
+        pg.textContent = 'Descargando pronóstico…';
+        try { const f = await pedir('https://api.open-meteo.com/v1/forecast', '&past_days=5&forecast_days=16'); const pron = conv(f, true); const ult = dias.length ? dias[dias.length - 1].fecha : ''; dias = dias.concat(pron.filter(d => d.fecha > ult)); } catch (e) { console.warn(e); }
+        fusionarClima(dias, 'Open-Meteo (estación virtual)');
+        pg.textContent = `Listo: ${dias.length} días (${dias[0].fecha} a ${dias[dias.length - 1].fecha}).`;
+        A.procesarSondas(); A.cambio(); this.salidas($('#view'));
+      } catch (e) { console.error(e); pg.textContent = ''; toast('No se pudo descargar: ' + esc(e.message), 'error'); }
+      b.disabled = false;
+    },
+    async importar(fuente) {
+      const f = await pedirArchivo('.csv,.txt,.xlsx,.xls'); if (!f) return;
+      let t; try { t = await IO.readTable(f); } catch (e) { return toast(e.message, 'error'); }
+      const m = await A.mapearColumnas(t, [
+        { k: 'fecha', label: 'Fecha (o fecha y hora)', req: true, regs: [/^fecha|^date|^dia|^day|timestamp|^tiempo|utc/] },
+        { k: 'hora', label: 'Hora (si viene aparte)', regs: [/^hora|^time$/] },
+        { k: 'temp', label: 'Temperatura (datos horarios)', regs: [/temp out|^temp(eratura)?( del aire)?( media| promedio)?$|^t ?aire$/] },
+        { k: 'tmax', label: 'Temperatura máxima', regs: [/temp.*max|max.*temp|hi temp|tmax|tem_max|t\.? ?max/] },
+        { k: 'tmin', label: 'Temperatura mínima', regs: [/temp.*min|min.*temp|low temp|tmin|tem_min|t\.? ?min/] },
+        { k: 'tmed', label: 'Temperatura media diaria', regs: [/temp.*(prom|media|mean|avg)|tmed|t´|^t'$/] },
+        { k: 'hr', label: 'Humedad relativa (%)', regs: [/hum.*(prom|media|mean)|out hum|humedad|^hr|rh/] },
+        { k: 'rs', label: 'Radiación solar', regs: [/radiacion solar|solar rad|radiacion|^rs$|^rs |solar/] },
+        { k: 'u', label: 'Velocidad del viento', regs: [/vel.*viento|viento.*(prom|vel)|wind speed|viento|wind|u2/] },
+        { k: 'pp', label: 'Precipitación (mm)', regs: [/precip|lluvia|rain|^pp|pluv/] },
+        { k: 'eto', label: 'ETo (mm)', regs: [/evapotransp|^eto|^et0|^et$|et \(mm\)/] }
+      ], 'Importar datos de ' + (fuente || 'estación'), `<div class="fgrid"><label class="fld"><span>Unidad de radiación</span><select data-x="urad"><option value="auto">Detectar automáticamente</option><option value="MJ">MJ/m²·día (diario)</option><option value="W">W/m² promedio (horario o diario)</option></select></label><label class="fld"><span>Unidad de viento</span><select data-x="uv"><option value="ms">m/s</option><option value="kmh" ${t.headers.some(h => /km|kph/i.test(h)) || /weatherlink|davis/i.test(f.name) ? 'selected' : ''}>km/h</option></select><small>WeatherLink suele exportar km/h.</small></label><label class="fld"><span>Altura del anemómetro (m)</span><input data-x="zv" value="2"></label></div>`);
+      if (!m) return;
+      const X = m.extra, g = (r, k) => m[k] >= 0 ? E.num(r[m[k]]) : NaN;
+      const por = new Map();
+      t.rows.forEach(r => {
+        let ts = E.parseFecha(m.hora >= 0 ? `${r[m.fecha]} ${r[m.hora]}` : r[m.fecha]); if (!ts) return;
+        const f0 = E.iso(ts); if (!por.has(f0)) por.set(f0, []); por.get(f0).push(r);
+      });
+      const dias = [];
+      por.forEach((rs, f0) => {
+        const col = k => rs.map(r => g(r, k)).filter(isFinite);
+        const horario = rs.length > 2;
+        const tAll = col('temp');
+        let rad = col('rs'), rsv = NaN;
+        if (rad.length) {
+          const usaW = X.urad === 'W' || (X.urad === 'auto' && (horario ? E.mean(rad) > 5 : rad[0] > 45));
+          rsv = usaW ? E.mean(rad) * 0.0864 : (horario ? E.sum(rad) : rad[0]);
+        }
+        let u = col('u'); let uv = u.length ? E.mean(u) : NaN; if (X.uv === 'kmh') uv /= 3.6; const zv = E.num(X.zv) || 2; if (isFinite(uv) && zv !== 2) uv = E.u2From(uv, zv);
+        const d = { fecha: f0 };
+        const tmx = col('tmax'), tmn = col('tmin'), tmd = col('tmed');
+        d.tmax = tmx.length ? Math.max(...tmx) : (tAll.length ? Math.max(...tAll) : NaN);
+        d.tmin = tmn.length ? Math.min(...tmn) : (tAll.length ? Math.min(...tAll) : NaN);
+        d.tmed = tAll.length ? E.mean(tAll) : (tmd.length ? E.mean(tmd) : NaN);
+        d.hr = col('hr').length ? E.mean(col('hr')) : NaN; d.rs = rsv; d.u2 = uv;
+        d.pp = col('pp').length ? (horario ? E.sum(col('pp')) : col('pp')[0]) : NaN;
+        d.eto = col('eto').length ? (horario ? E.sum(col('eto')) : col('eto')[0]) : NaN;
+        if (horario && rs.length < 18) { d.eto = NaN; } // día incompleto: recalcula
+        Object.keys(d).forEach(k => { if (typeof d[k] === 'number') { if (!isFinite(d[k])) delete d[k]; else d[k] = +d[k].toFixed(2); } });
+        if (d.tmax != null || d.eto != null) dias.push(d);
+      });
+      if (!dias.length) return toast('No se reconocieron fechas válidas en el archivo', 'error');
+      dias.sort((a, b) => a.fecha.localeCompare(b.fecha));
+      fusionarClima(dias, (fuente ? fuente + ': ' : 'Estación: ') + f.name);
+      A.procesarSondas(); A.cambio(); this.salidas($('#view'));
+      toast(`${dias.length} días importados (${dias[0].fecha} a ${dias[dias.length - 1].fecha})`);
+    },
+    salidas(el) {
+      const o = $('[data-out="resumen"]', el); if (!o) return;
+      const P = A.P, R = A.R, dias = P.clima.dias || [];
+      const cl = R.clima, real = cl.filter(d => d.origen.startsWith('real')).length;
+      let gdd = 0; const gddAc = cl.map(d => { if (d.fecha >= S.fechaEnTemporada((P.demanda.fenologia._todas || {}).brotacion || '09-15', P.finca.inicio)) gdd += d.gdd || 0; return gdd; });
+      const meses = mesesTemp();
+      o.innerHTML = `<div class="kpis">
+        <div class="kpi eto">${ico('clima')}<div><small>ETo de la temporada</small><b>${n0(E.sum(cl.map(d => d.eto)))} mm</b><span>${real} días con datos reales · ${cl.length - real} proyectados</span></div></div>
+        <div class="kpi sol">${ico('demanda')}<div><small>Grados-día acumulados (base 10)</small><b>${n0(gdd)} °C·d</b><span>desde brotación</span></div></div>
+        <div class="kpi agua">${ico('agua')}<div><small>Precipitación temporada</small><b>${n0(E.sum(cl.map(d => d.pp || 0)))} mm</b><span>incluye eventos atípicos</span></div></div>
+        <div class="kpi">${ico('historico')}<div><small>Datos cargados</small><b>${n0(dias.length)} días</b><span>${dias.length ? dias[0].fecha + ' → ' + dias[dias.length - 1].fecha : 'sin datos'}${P.clima.fuente ? ' · ' + esc(P.clima.fuente) : ''}</span></div></div></div>
+        ${dias.length ? '' : '<div class="aviso sol">Aún no hay datos de clima: la demanda se está calculando con una curva típica del Limarí. Descarga la estación virtual o importa tu estación.</div>'}
+        ${card('ETo diaria y grados-día de la temporada', '<div id="ch-eto"></div>')}
+        ${card('Resumen mensual', `<div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Mes</th><th>ETo (mm)</th><th>ETo media (mm/d)</th><th>Evap. tranque (mm)</th><th>Precip. (mm)</th><th>T media (°C)</th><th>GDD</th><th>Días reales</th></tr></thead><tbody>${meses.map(m => { const ds = cl.filter(d => E.month(d.fecha) === m); return `<tr><td>${E.MESES[m]}</td><td>${n0(E.sum(ds.map(d => d.eto)))}</td><td>${n0(E.mean(ds.map(d => d.eto)), 2)}</td><td>${n0(E.sum(ds.map(d => d.evap)))}</td><td>${n0(E.sum(ds.map(d => d.pp || 0)), 1)}</td><td>${n0(E.mean(ds.map(d => d.tmed)), 1)}</td><td>${n0(E.sum(ds.map(d => d.gdd || 0)))}</td><td>${ds.filter(d => d.origen.startsWith('real')).length}</td></tr>`; }).join('')}</tbody></table></div>`)}
+        <div class="row"><button class="btn sm" id="b-climcsv">${ico('bajar')} Descargar clima (CSV)</button>${dias.length ? `<button class="btn sm ghost" id="b-climdel">${ico('basura')} Borrar datos de clima</button>` : ''}</div>`;
+      C.chart($('#ch-eto'), { x: cl.map(d => E.fmtCorta(d.fecha)), xFull: cl.map(d => d.fecha + ' · ' + (d.pron ? 'pronóstico' : d.origen)), height: 280, yLabel: 'mm/día', y2Label: 'GDD acumulados',
+        series: [{ name: 'ETo real', type: 'bar', color: COL.eto, values: cl.map(d => d.origen.startsWith('real') ? d.eto : NaN) }, { name: 'ETo proyectada (promedio)', type: 'bar', color: '#F8DFA6', values: cl.map(d => d.origen.startsWith('real') ? NaN : d.eto) }, { name: 'Lluvia', type: 'bar', color: COL.agua, values: cl.map(d => d.pp || NaN) }, { name: 'GDD acumulados', type: 'line', axis: 'y2', color: COL.riego, values: gddAc }] });
+      $('#b-climcsv').onclick = () => IO.download('clima_' + (P.finca.nombre || 'finca') + '.csv', '﻿' + IO.toCSV([['fecha', 'tmax', 'tmin', 'tmed', 'hr', 'rs_MJ', 'u2_ms', 'pp_mm', 'eto_mm', 'origen']].concat(cl.map(d => [d.fecha, d.tmax ?? '', d.tmin ?? '', n0(d.tmed, 1), d.hr ?? '', n0(d.rs, 1), d.u2 ?? '', d.pp ?? '', n0(d.eto, 2), d.pron ? 'pronóstico' : d.origen]))), 'text/csv');
+      const bd = $('#b-climdel'); if (bd) bd.onclick = async () => { if (await confirmar('¿Borrar todos los datos de clima cargados?', 'Borrar')) { P.clima = { fuente: '', dias: [] }; A.cambio(); this.salidas(el); } };
+    }
+  };
+  function fusionarClima(dias, fuente) {
+    const P = A.P, map = new Map((P.clima.dias || []).map(d => [d.fecha, d]));
+    dias.forEach(d => { const prev = map.get(d.fecha); if (prev && prev.pron === undefined && d.pron) return; map.set(d.fecha, Object.assign({}, d.pron ? {} : prev, d)); });
+    P.clima.dias = [...map.values()].sort((a, b) => a.fecha.localeCompare(b.fecha));
+    P.clima.fuente = P.clima.fuente && !P.clima.fuente.includes(fuente) ? P.clima.fuente + ' + ' + fuente : fuente;
+  }
+
+  /* ================= SONDAS ================= */
+  A.vistas.sondas = {
+    render(el) {
+      const P = A.P;
+      el.innerHTML = cab('Sondas de humedad (capacitancia)', 'Carga el histórico de tus sondas (DropControl, Wiseconn, Sentek, etc.). La plataforma calcula el consumo diario fuera de riegos, las líneas de gestión (NLL, CCS, PR) y el factor de irrigación FI = ETc sonda / ETo.', `<button class="btn primary" id="b-son">${ico('subir')} Agregar sonda (CSV / Excel)</button>`) +
+        (P.sondas.length ? P.sondas.map((s, i) => `<div data-son="${i}"></div>`).join('') : card('', `<div class="vacio">${ico('sondas', 'xl')}<h3>Sin sondas cargadas</h3><p>Exporta el histórico desde tu plataforma de sondas como CSV o Excel. Debe tener fecha/hora y la humedad de cada profundidad (o la suma del perfil en mm).</p></div>`));
+      $('#b-son').onclick = () => this.importar();
+      this.salidas(el);
+    },
+    async importar() {
+      const P = A.P, f = await pedirArchivo('.csv,.txt,.xlsx,.xls'); if (!f) return;
+      let t; try { t = await IO.readTable(f); } catch (e) { return toast(e.message, 'error'); }
+      const m = await A.mapearColumnas(t, [
+        { k: 'fecha', label: 'Fecha (o fecha y hora)', req: true, regs: [/fecha|date|timestamp|tiempo|time/] },
+        { k: 'hora', label: 'Hora (si viene aparte)', regs: [/^hora$|^time$/] },
+        { k: 'cols', label: 'Columnas de humedad (selecciona varias con Ctrl)', req: true, multi: true, regs: [/hum|vwc|sens|\d+ ?cm|%|suma|sum|total|perfil|swc|moist/] }
+      ], 'Importar sonda', `<div class="fgrid"><label class="fld"><span>Nombre</span><input data-x="nombre" value="${esc(f.name.replace(/\.\w+$/, ''))}"></label><label class="fld"><span>Sector</span><select data-x="sector">${P.sectores.map(s => `<option value="${s.id}">${esc(s.nombre)}</option>`).join('')}<option value="">— sin asignar —</option></select></label><label class="fld"><span>Unidad de las columnas</span><select data-x="unidad"><option value="pct">% volumétrico por sensor</option><option value="mm">mm (ya es suma del perfil)</option></select></label><label class="fld"><span>Espesor que representa cada sensor (cm)</span><input data-x="esp" value="10"><small>Ej.: sensores cada 10 cm → 10. Solo para %.</small></label></div>`);
+      if (!m) return;
+      const esp = (E.num(m.extra.esp) || 10) * 10;
+      const lect = [];
+      t.rows.forEach(r => { const ts = E.parseFecha(m.hora >= 0 ? `${r[m.fecha]} ${r[m.hora]}` : r[m.fecha]); if (!ts) return; const vs = m.cols.map(c => E.num(r[c])); if (vs.some(v => !isFinite(v))) return; const mm = m.extra.unidad === 'mm' ? E.sum(vs) : E.sum(vs.map(v => v / 100 * esp)); lect.push({ t: ts, mm: +mm.toFixed(2) }); });
+      if (lect.length < 48) return toast('Muy pocas lecturas válidas (' + lect.length + '). Revisa las columnas.', 'error');
+      P.sondas.push({ id: S.uid(), nombre: m.extra.nombre || 'Sonda', sectorId: m.extra.sector, archivo: f.name, unidad: 'mm', lecturas: lect.sort((a, b) => a.t - b.t), columnas: m.cols.map(c => t.headers[c]) });
+      A.procesarSondas(); A.cambio(); this.render($('#view')); A.enlazar($('#view'));
+      toast(`${lect.length.toLocaleString('es-CL')} lecturas importadas`);
+    },
+    salidas(el) {
+      const P = A.P, R = A.R, i0 = A.semanaHoy();
+      P.sondas.forEach((s, i) => {
+        const box = $(`[data-son="${i}"]`, el); if (!box) return;
+        const sec = P.sectores.find(x => x.id === s.sectorId);
+        const dsec = R.dem.sectores.find(x => x.id === s.sectorId);
+        const etcDia = dsec ? dsec.semanas[i0].etcAj / 7 : NaN;
+        const fr = s.lineas ? E.frecuenciaSonda(s.lineas, etcDia, sec ? E.ppSistema(sec) : 2.27) : null;
+        const M = mesesTemp();
+        box.innerHTML = card(`${ico('sondas')} ${esc(s.nombre)}`, `
+          <div class="fgrid">${fld('Nombre', 'nombre', { type: 'text', obj: s })}${fld('Sector', 'sectorId', { obj: s, options: [['', '— sin asignar —']].concat(P.sectores.map(x => [x.id, x.nombre])) })}
+          ${fld('Nivel de lleno NLL', 'lineas.nll', { obj: s, unit: 'mm', help: 'Agua máxima sin percolación. Define el tiempo de riego.' })}${fld('Capacidad de campo sonda CCS', 'lineas.ccs', { obj: s, unit: 'mm', help: 'Valor estable tras el drenaje post riego. Agua máxima disponible para la planta.' })}${fld('Punto de recarga PR', 'lineas.pr', { obj: s, unit: 'mm', help: 'Inicio de estrés hídrico. Define la frecuencia de riego.' })}</div>
+          <p class="muted small">${n0(s.nLecturas)} lecturas · ${s.desde} → ${s.hasta}.${s.etoRespaldo ? ` <span class="chip sol sm">${s.etoRespaldo} días sin clima real: FI calculado con ETo promedio</span>` : ''} Sugeridas: NLL ${n0(s.lineasSugeridas && s.lineasSugeridas.nll, 1)} · CCS ${n0(s.lineasSugeridas && s.lineasSugeridas.ccs, 1)} · PR ${n0(s.lineasSugeridas && s.lineasSugeridas.pr, 1)} mm <button class="btn sm ghost" data-sug="${i}">Usar sugeridas</button></p>
+          <div id="ch-son-${i}"></div>
+          <div class="grid2"><div><h4>Consumo diario (ETc sonda) vs ETo</h4><div id="ch-cons-${i}"></div></div>
+          <div><h4>Factor de irrigación mensual (Ec. 11)</h4><table class="tbl compacta"><thead><tr><th>Mes</th><th>FI calculado</th><th>Ajuste manual</th></tr></thead><tbody>${M.map(m => `<tr><td>${E.MESES[m]}</td><td>${s.fiCalculado && s.fiCalculado[m] != null ? n0(s.fiCalculado[m], 3) : '<span class="muted">sin datos</span>'}</td><td><input type="number" step="0.01" data-fia="${i}" data-m="${m}" value="${s.fiAjuste && s.fiAjuste[m] != null ? s.fiAjuste[m] : ''}" placeholder="–"></td></tr>`).join('')}</tbody></table>
+          ${fr ? `<div class="aviso agua small"><b>Con las líneas de gestión, esta semana:</b> lámina NLL−PR = ${n0(fr.lamina, 1)} mm → riegos de ${hm(fr.horasRiego)} h, cada ${n0(fr.diasEntreRiegos, 1)} días (ETc ${n0(etcDia, 2)} mm/d).</div>` : ''}
+          ${sec ? `<p class="small">Para usar el FI en <b>${esc(sec.nombre)}</b>, elige el método "Factor irrigación (sonda)" en Sectores.</p>` : ''}</div></div>
+          <div class="row"><button class="btn sm ghost" data-sdel="${i}">${ico('basura')} Eliminar sonda</button></div>`);
+        A.enlazar(box, s, () => { A.procesarSondas(); A.cambio(); });
+        // gráfico perfil (submuestreado)
+        const L = s.lecturas || [], paso = Math.max(1, Math.ceil(L.length / 1200));
+        const pts = []; for (let k = 0; k < L.length; k += paso) { const sl = L.slice(k, k + paso); pts.push({ t: sl[0].t, mm: E.mean(sl.map(r => r.mm)) }); }
+        C.chart($(`#ch-son-${i}`), { x: pts.map(p => E.fmtCorta(E.iso(p.t))), xFull: pts.map(p => new Date(p.t).toISOString().slice(0, 16).replace('T', ' ')), height: 260, yLabel: 'mm en el perfil', noZero: true, legend: true, fmtDec: 1,
+          series: [{ name: 'Humedad del perfil', type: 'line', color: COL.agua, width: 1.6, values: pts.map(p => p.mm) }],
+          hlines: s.lineas ? [{ y: s.lineas.nll, label: 'NLL', color: '#1F78B4' }, { y: s.lineas.ccs, label: 'CCS', color: COL.riego }, { y: s.lineas.pr, label: 'PR', color: COL.deficit }] : [] });
+        const dd = (s.fiFilas || []).filter(f => isFinite(f.etc));
+        C.chart($(`#ch-cons-${i}`), { x: dd.map(f => E.fmtCorta(f.fecha)), xFull: dd.map(f => f.fecha), height: 220, yLabel: 'mm/día', y2Label: 'FI', fmtDec: 2,
+          series: [{ name: 'Consumo sonda', type: 'bar', color: COL.agua, values: dd.map(f => f.etc) }, { name: 'ETo', type: 'line', color: COL.eto, values: dd.map(f => f.eto) }, { name: 'FI', type: 'line', axis: 'y2', color: COL.riego, dash: '4 3', values: dd.map(f => f.fi) }] });
+      });
+      $$('[data-sug]', el).forEach(b => b.onclick = () => { const s = P.sondas[+b.dataset.sug], l = s.lineasSugeridas; s.lineas = { nll: +l.nll.toFixed(1), ccs: +l.ccs.toFixed(1), pr: +l.pr.toFixed(1) }; A.procesarSondas(); A.cambio(); });
+      $$('[data-fia]', el).forEach(inp => inp.onchange = () => { const s = P.sondas[+inp.dataset.fia]; s.fiAjuste = s.fiAjuste || {}; if (inp.value === '') delete s.fiAjuste[inp.dataset.m]; else s.fiAjuste[inp.dataset.m] = E.num(inp.value); A.procesarSondas(); A.cambio(); });
+      $$('[data-sdel]', el).forEach(b => b.onclick = async () => { if (!await confirmar('¿Eliminar esta sonda y sus lecturas?', 'Eliminar')) return; P.sondas.splice(+b.dataset.sdel, 1); A.cambio(); this.render(el); A.enlazar(el); });
+    }
+  };
+
+  /* ================= AGUA DISPONIBLE (OFERTA) ================= */
+  A.vistas.agua = {
+    render(el) {
+      const P = A.P, o = P.oferta, M = mesesTemp();
+      P._aguaRevisada = true;
+      el.innerHTML = cab('Agua disponible (oferta)', 'Oferta neta = canal (acciones × l/s × desmarque × eficiencia de conducción × horas de turno) + pozo − evaporación del tranque. Usa los botones + / − o los valores rápidos; todo se recalcula al instante.') +
+        `<div data-out="kpis" class="kpis"></div>
+        <div class="grid2">
+        ${card(`${ico('agua')} Canal · acciones de agua`, `
+          <div class="seg">${[['turnos', 'Desmarque y turnos'], ['ls', 'Caudal continuo + prorrata'], ['m3', 'Volumen por acción (m³)']].map(([k, t]) => `<label class="${(o.modoCanal || 'turnos') === k ? 'on' : ''}"><input type="radio" name="modo" value="${k}" ${(o.modoCanal || 'turnos') === k ? 'checked' : ''}>${t}</label>`).join('')}</div>
+          <div class="fgrid">${fld('Acciones de agua', 'oferta.acciones', { stepper: true, step: 1, min: 0, presets: [10, 20, 34, 50, 70, 100], unitPre: '', help: 'Acciones inscritas en el Registro Público de la DGA o en la comunidad de aguas. Si cambian en algún mes (arriendos), edítalo en la tabla de abajo.' })}
+          ${(o.modoCanal || 'turnos') !== 'm3' ? fld('Caudal por acción', 'oferta.lsPorAccion', { stepper: true, step: 0.1, min: 0, unit: 'l/s', presets: [0.5, 1, 1.5, 2], unitPre: '', help: 'En la zona la acción equivale a 1 l/s (0,001 m³/s).' }) : fld('Volumen por acción en la temporada', 'oferta.m3PorAccion', { stepper: true, step: 100, min: 0, unit: 'm³', help: 'Volumen asignado por acción para la temporada (acta de la Junta de Vigilancia).' })}
+          ${(o.modoCanal || 'turnos') === 'turnos' ? fld('Desmarque', 'oferta.desmarque', { stepper: true, step: 0.5, min: 0, max: 100, unit: '%', presets: [5, 10, 12.5, 15, 20, 25, 50, 100], help: 'Porcentaje del derecho que entrega la Junta de Vigilancia (en la planilla 12,5%).' }) + fld('Horas de cada turno', 'oferta.horasTurno', { stepper: true, step: 1, min: 0, max: 24, unit: 'h', presets: [6, 8, 10, 12, 24], unitPre: ' h' }) + fld('Turnos por mes', 'oferta.turnosMes', { stepper: true, step: 1, min: 0, max: 31, ph: 'todos los días', presets: [4, 8, 15, 30], unitPre: '', help: 'Cuántas veces al mes llega el turno. Vacío = todos los días.' }) : ''}
+          ${fld('Eficiencia de conducción', 'oferta.efConduccion', { stepper: true, step: 5, min: 1, max: 100, unit: '%', presets: [45, 55, 60, 75, 89], help: 'Fracción del agua de bocatoma que llega al predio. Canales sin revestir en Chile: 55–60%.' })}</div>
+          ${(o.modoCanal || 'turnos') === 'turnos' ? `<div class="formula-box"><code>Q (m³/h) = acciones × l/s por acción × desmarque × Ef. conducción × 3,6</code><br><code>Volumen del mes = Q × horas de turno × turnos del mes</code> <span data-out="qturno"></span></div>` : ''}
+          <h4>${(o.modoCanal || 'turnos') === 'turnos' ? 'Ajustes por mes (vacío = valor general)' : o.modoCanal === 'ls' ? 'Prorrata y turnos por mes' : 'Distribución mensual del volumen'}</h4>
+          <div class="tabla-wrap"><table class="tbl compacta meses"><thead><tr><th></th>${M.map(m => `<th>${E.MESES[m]}</th>`).join('')}</tr></thead><tbody>
+          ${(o.modoCanal || 'turnos') === 'turnos' ? [['acciones', 'Acciones', 1, o.acciones], ['desmarque', 'Desmarque %', 0.5, o.desmarque], ['horas', 'Horas turno', 1, o.horasTurno], ['turnos', 'Turnos/mes', 1, o.turnosMes === '' || o.turnosMes == null ? 'todos' : o.turnosMes]].map(([k, t, st, ph]) => `<tr><td>${t}</td>${M.map(m => `<td>${A.miniSt(`oferta.turnos.${m}.${k}`, ((o.turnos || {})[m] || {})[k], st, ph)}</td>`).join('')}</tr>`).join('') + `<tr class="tot"><td>m³ al predio</td>${M.map(m => `<td data-mes-m3="${m}"></td>`).join('')}</tr>`
+          : o.modoCanal === 'ls' ? `<tr><td>Prorrata %</td>${M.map(m => `<td>${A.miniSt(`oferta.prorrataMensual.${m}`, o.prorrataMensual[m] ?? 100, 5, 100)}</td>`).join('')}</tr>
+          <tr><td>Días con turno</td>${M.map(m => `<td>${A.miniSt(`oferta.diasTurnoMes.${m}`, o.diasTurnoMes[m] ?? '', 1, 'todos')}</td>`).join('')}</tr><tr class="tot"><td>m³ al predio</td>${M.map(m => `<td data-mes-m3="${m}"></td>`).join('')}</tr>`
+          : `<tr><td>% del volumen</td>${M.map(m => `<td>${A.miniSt(`oferta.distribMensual.${m}`, o.distribMensual[m] ?? 0, 1, 0)}</td>`).join('')}</tr><tr class="tot"><td>m³ al predio</td>${M.map(m => `<td data-mes-m3="${m}"></td>`).join('')}</tr>`}
+          </tbody></table></div>${o.modoCanal === 'm3' ? '<p class="small">Suma de la distribución: <span data-out="sumdist"></span></p>' : ''}
+          <div class="row wrap"><button class="btn sm" data-todos="1">Aplicar el valor general a todos los meses</button></div>
+          <h4>Compras, arriendos o entregas extra</h4><div id="extras"></div><button class="btn sm" id="b-extra">${ico('mas')} Agregar entrega</button>`, { cls: 'span2' })}
+        ${card(`${ico('sondas')} Pozo profundo`, `<div class="fgrid">${fld('Usar pozo', 'oferta.pozo.activo', { type: 'checkbox' })}${fld('Caudal', 'oferta.pozo.ls', { unit: 'l/s' })}${fld('Horas de bombeo por día', 'oferta.pozo.horasDia', { unit: 'h' })}${fld('Días por semana', 'oferta.pozo.diasSemana', { unit: 'd' })}
+          ${fld('Cuándo usarlo', 'oferta.pozo.uso', { options: [['necesidad', 'Solo cuando falta agua'], ['siempre', 'Siempre (a plena capacidad)']] })}${fld('Máximo de la temporada', 'oferta.pozo.maxTemporada', { unit: 'm³', help: 'Derecho inscrito o límite para no sobreexplotar el acuífero. Vacío = sin límite.' })}${fld('Energía', 'oferta.pozo.kwhM3', { unit: 'kWh/m³' })}${fld('Costo energía', 'oferta.pozo.costoKwh', { unit: '$/kWh' })}</div>`)}
+        ${card(`${ico('agua')} Tranque intrapredial`, `<div class="fgrid">${fld('Hay tranque', 'oferta.tranque.activo', { type: 'checkbox' })}${fld('Área del espejo de agua', 'oferta.tranque.area', { unit: 'm²', help: 'A en la Ec. 1. Se usa para la evaporación.' })}${fld('Volumen máximo', 'oferta.tranque.volMax', { unit: 'm³' })}${fld('Volumen al inicio de temporada', 'oferta.tranque.volIni', { unit: 'm³' })}</div>
+          <p class="muted small">Evaporación (Ec. 1): V = A · E · D / 1000, con E de Penman simplificada de Valiantzas (2006) usando T, HR y radiación del clima cargado.</p>`)}
+        </div>
+        ${card('Oferta semanal y nivel del tranque', '<div data-out="ch"></div>')}`;
+      $$('input[name=modo]', el).forEach(r => r.onchange = () => { o.modoCanal = r.value; A.cambio(); this.render(el); A.enlazar(el); });
+      const bt = $('[data-todos]', el); if (bt) bt.onclick = () => { if ((o.modoCanal || 'turnos') === 'turnos') o.turnos = {}; else if (o.modoCanal === 'ls') { M.forEach(m => { o.prorrataMensual[m] = o.prorrataMensual[M[0]] ?? 100; o.diasTurnoMes[m] = ''; }); } A.cambio(); this.render(el); A.enlazar(el); toast('Meses igualados al valor general'); };
+      $('#b-extra').onclick = () => { o.entregasExtra.push({ fecha: P.finca.inicio, m3: 1000, nota: 'Arriendo' }); this.extras(); A.cambio(); };
+      this.extras(); this.salidas(el);
+    },
+    extras() {
+      const o = A.P.oferta, box = $('#extras'); if (!box) return;
+      box.innerHTML = o.entregasExtra.length ? `<table class="tbl compacta"><thead><tr><th>Fecha</th><th>m³ en bocatoma</th><th>Nota</th><th></th></tr></thead><tbody>${o.entregasExtra.map((e, i) => `<tr><td><input type="date" data-b="oferta.entregasExtra.${i}.fecha" value="${e.fecha}"></td><td><input type="number" data-b="oferta.entregasExtra.${i}.m3" value="${e.m3}"></td><td><input data-b="oferta.entregasExtra.${i}.nota" value="${esc(e.nota)}"></td><td><button class="icon-btn" data-xdel="${i}">${ico('basura')}</button></td></tr>`).join('')}</tbody></table>` : '<p class="muted small">Ninguna.</p>';
+      A.enlazar(box); $$('[data-xdel]', box).forEach(b => b.onclick = () => { o.entregasExtra.splice(+b.dataset.xdel, 1); this.extras(); A.cambio(); });
+    },
+    salidas(el) {
+      const P = A.P, R = A.R, o = P.oferta, sim = R.sim;
+      const canal = E.sum(R.of.map(w => w.canal)), pozoPot = E.sum(R.of.map(w => w.pozo));
+      const ef = (o.efConduccion ?? 60) / 100;
+      const k = $('[data-out="kpis"]', el);
+      if (k) k.innerHTML = `
+        <div class="kpi agua">${ico('agua')}<div><small>Entregado en bocatoma</small><b>${n0(canal / ef)} m³</b><span>${n0(o.acciones)} acciones${(o.modoCanal || 'turnos') === 'turnos' ? ' · desmarque ' + n0(o.desmarque, 1) + '%' : ''}</span></div></div>
+        <div class="kpi agua">${ico('agua')}<div><small>Llega al predio (canal)</small><b>${n0(canal)} m³</b><span>pierde ${n0(canal / ef - canal)} m³ en conducción</span></div></div>
+        <div class="kpi lila">${ico('sondas')}<div><small>Pozo usado / potencial</small><b>${n0(sim.pozo)} m³</b><span>de ${n0(Math.min(pozoPot, +o.pozo.maxTemporada || Infinity))} m³ posibles${o.pozo.kwhM3 && o.pozo.costoKwh ? ' · $' + n0(sim.pozo * o.pozo.kwhM3 * o.pozo.costoKwh) : ''}</span></div></div>
+        <div class="kpi coral">${ico('clima')}<div><small>Evaporación del tranque</small><b>${n0(sim.evap)} m³</b><span>${canal ? n0(sim.evap / canal * 100, 1) : 0}% del agua de canal</span></div></div>`;
+      const porMes = {}; R.clima.forEach(d => { const m = E.month(d.fecha); porMes[m] = (porMes[m] || 0) + E.ofertaCanalDia(d.fecha, o); });
+      $$('[data-mes-m3]', el).forEach(td => td.innerHTML = `<b>${n0(porMes[td.dataset.mesM3] || 0)}</b>`);
+      const qt = $('[data-out="qturno"]', el); if (qt) { const q = (+o.acciones || 0) * (+o.lsPorAccion || 1) * (+o.desmarque || 0) / 100 * ef * 3.6; qt.innerHTML = `<br>Con los valores generales: <b>Q = ${n0(q, 2)} m³/h</b> → <b>${n0(q * (+o.horasTurno || 0))} m³ por turno</b>`; }
+      const sd = $('[data-out="sumdist"]', el); if (sd) { const t = E.sum(mesesTemp().map(m => +o.distribMensual[m] || 0)); sd.innerHTML = `<b class="${Math.abs(t - 100) < 0.5 ? 'ok-t' : 'mal-t'}">${n0(t, 1)}%</b>`; }
+      const ch = $('[data-out="ch"]', el);
+      if (ch) C.chart(ch, { x: R.semanas.map(w => w.corta), xFull: R.semanas.map(w => `${w.label} · ${w.inicio}`), height: 280, yLabel: 'm³/semana', y2Label: 'm³ en tranque', stacked: true, unit: 'm³',
+        series: [{ name: 'Canal (llega al predio)', type: 'bar', color: COL.agua, values: sim.rows.map(r => r.canal) }, { name: 'Pozo usado', type: 'bar', color: COL.pozo, values: sim.rows.map(r => r.pozo) }, { name: 'Evaporación', type: 'bar', color: COL.demanda, opacity: 0.6, values: sim.rows.map(r => -r.evap) }, { name: 'Demanda', type: 'line', color: COL.deficit, dash: '5 4', values: sim.rows.map(r => r.demanda) }, ...(o.tranque.activo ? [{ name: 'Agua en tranque', type: 'area', axis: 'y2', color: COL.tranque, values: sim.rows.map(r => r.almacen) }] : [])] });
+    }
+  };
+
+  /* ================= DEMANDA Y KC ================= */
+  A.vistas.demanda = {
+    render(el) {
+      const P = A.P, d = P.demanda;
+      const vars = [...new Set(P.sectores.map(s => s.variedad).filter(Boolean))];
+      d.reglas.personalizada = d.reglas.personalizada || { '_todas': { S1: 100, S2: 90, S3: 70, S4: 50 } };
+      el.innerHTML = cab('Demanda y coeficientes de cultivo', 'ETc = Kc · ETo (FAO-56). El Kc puede venir de tabla por grados-día, del índice de área foliar, del NDVI o del factor de irrigación de la sonda. Luego se aplica la estrategia de riego (100%, RDC o RDS).') +
+        card('Estrategia de riego', `<div class="estr" data-out="estr"></div>`) +
+        `<div class="grid2">
+        ${card('Tiempo térmico (grados-día)', `<div class="fgrid">${fld('Método de cálculo', 'demanda.gdd.metodo', { options: Object.entries(E.GDD_METODOS) })}${fld('Temperatura base Tb', 'demanda.gdd.tb', { stepper: true, step: 0.5, unit: '°C', presets: [7, 10], unitPre: '°' })}${fld('Umbral superior Tsup', 'demanda.gdd.tsup', { stepper: true, step: 1, unit: '°C', presets: [30, 35], unitPre: '°', help: 'Solo para los métodos modificado, seno y triángulo (corte horizontal).' })}</div>
+          <div class="formula-box" data-out="gddform"></div>
+          <div class="fgrid">${fld('Etapas fenológicas según', 'demanda.fenoModo', { options: [['gdd', 'Grados-día acumulados (planilla)'], ['fechas', 'Fechas por variedad']] })}${fld('Considerar postcosecha (fecha de cosecha)', 'demanda.usarCosecha', { type: 'checkbox' })}</div>
+          ${(d.fenoModo || 'gdd') === 'gdd' ? `<h4>Umbrales de GDD acumulados desde el inicio de temporada (${S.fechaEnTemporada('08-01', P.finca.inicio) === P.finca.inicio ? '1 de agosto' : E.fmtCorta(P.finca.inicio)})</h4><div class="mes-grid">${['Brotación', 'Floración', 'Cuaje', 'Envero', 'Madurez'].map(k => `<label><span>${k}</span>${A.miniSt('demanda.umbralesGDD.' + k, (d.umbralesGDD || {})[k] ?? E.UMBRALES_GDD[k], 10, E.UMBRALES_GDD[k])}</label>`).join('')}</div>` : ''}
+          <div data-out="ch-gdd"></div>`)}
+        ${card('Kc tabulado y factor de irrigación por etapa', `<div class="fgrid">${fld('Kc tabulado', 'demanda.kcModo', { options: [['curva', 'Curva vs grados-día (Anexo 2, Fidelibus 2022)'], ['etapa', 'Valor por etapa fenológica (planilla)']] })}${fld('NDVI entre fechas', 'demanda.ndviEscalon', { options: [['true', 'Último valor disponible (planilla)'], ['false', 'Interpolar entre fechas']] })}</div>
+          <div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Etapa</th>${E.FENO.map(f => `<th>${f}</th>`).join('')}</tr></thead><tbody>
+          <tr><td>Kc por etapa</td>${E.FENO.map(f => `<td>${A.miniSt('demanda.kcEtapa.' + f, (d.kcEtapa || {})[f], 0.05, '')}</td>`).join('')}</tr>
+          <tr><td>FI por etapa</td>${E.FENO.map(f => `<td>${A.miniSt('demanda.fiEtapa.' + f, (d.fiEtapa || {})[f], 0.05, '')}</td>`).join('')}</tr></tbody></table></div>
+          <p class="muted small">El FI por etapa se usa en los sectores con método "factor de irrigación" que no tienen sonda asignada. Los valores de la planilla (0,15 · 0,3 · 0,6 · 0,8 · 1,0 · 0,85) parecen provisorios: reemplázalos por los FI que obtengas de las sondas.</p>`)}
+        </div>
+        <div class="grid2">
+        ${card('Fenología por variedad (fechas)', `<p class="muted small">${(d.fenoModo || 'gdd') === 'gdd' ? 'Ahora las etapas se calculan por grados-día. Estas fechas se usan solo si eliges "Fechas por variedad" o para la postcosecha.' : 'Define las etapas para el riego deficitario y el inicio de los grados-día (brotación).'}</p><div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Variedad</th><th>Brotación</th><th>Cuaja</th><th>Envero</th><th>Cosecha</th></tr></thead><tbody>${vars.concat(['_todas']).map(v => { const f = d.fenologia[v] = d.fenologia[v] || Object.assign({}, d.fenologia._todas); return `<tr><td>${v === '_todas' ? 'Otras variedades' : esc(v)}</td>${['brotacion', 'cuaja', 'envero', 'cosecha'].map(k => `<td><input type="date" data-fen="${esc(v)}" data-k="${k}" value="${S.fechaEnTemporada(f[k], P.finca.inicio) || ''}"></td>`).join('')}</tr>`; }).join('')}</tbody></table></div>`)}
+        ${card('Riego deficitario: % de la ETc por etapa', `<div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Estrategia · variedad</th>${Object.values(E.ETAPAS).map(t => `<th>${t}</th>`).join('')}</tr></thead><tbody>
+          ${vars.filter(v => d.reglas.rdc[v]).concat(['_otra']).map(v => `<tr><td>RDC · ${v === '_otra' ? 'otras' : esc(v)}</td>${['S1', 'S2', 'S3', 'S4'].map(s => `<td><input type="number" data-b="demanda.reglas.rdc.${v}.${s}" value="${(d.reglas.rdc[v] || {})[s] ?? 100}"></td>`).join('')}</tr>`).join('')}
+          <tr><td>RDS · todas</td>${['S1', 'S2', 'S3', 'S4'].map(s => `<td><input type="number" data-b="demanda.reglas.rds._todas.${s}" value="${d.reglas.rds._todas[s]}"></td>`).join('')}</tr>
+          <tr><td>Personalizada · todas</td>${['S1', 'S2', 'S3', 'S4'].map(s => `<td><input type="number" data-b="demanda.reglas.personalizada._todas.${s}" value="${d.reglas.personalizada._todas[s]}"></td>`).join('')}</tr>
+          </tbody></table></div><p class="muted small">Proyecto: Malbec 100% pre / 70% post-envero (Shellie, 2019); Pinot Noir 100% / 75% (Kar et al., 2025); Chardonnay 50% de cuaja a envero (Basile et al., 2012); RDS 70% pre / 35% post-envero.</p>`)}
+        </div>
+        <div class="grid2">
+        ${card('Curva Kc vs grados-día (Anexo 2)', `<p class="muted small">Kc estacional vs GDD acumulados desde brotación, espaldera 2,13 m (Fidelibus et al., 2022). Valores leídos del gráfico del Anexo 2; ajústalos si tienes la tabla original.</p><div class="kc-tab"><table class="tbl compacta"><thead><tr><th>GDD</th><th>Kc</th><th></th></tr></thead><tbody>${d.kcTabla.map((p, i) => `<tr><td><input type="number" data-b="demanda.kcTabla.${i}.0" value="${p[0]}"></td><td><input type="number" step="0.01" data-b="demanda.kcTabla.${i}.1" value="${p[1]}"></td><td><button class="icon-btn" data-kcdel="${i}">${ico('basura')}</button></td></tr>`).join('')}</tbody></table><button class="btn sm" id="b-kcadd">${ico('mas')} Fila</button></div><div id="ch-kc"></div>`)}
+        ${card('Coeficientes de las ecuaciones', `<div class="fgrid">
+          ${fld('Ec. 3 Costanza: a', 'demanda.costanza.a', { help: 'AF por brote (cm²) = a · LBP (cm) + b; luego × brotes por planta.' })}${fld('Ec. 3 Costanza: b', 'demanda.costanza.b')}
+          ${fld('Ec. 5 Munitz: a', 'demanda.munitz.a')}${fld('Ec. 5 Munitz: b', 'demanda.munitz.b')}
+          ${fld('Ec. 6 Al-Bakri: a', 'demanda.ndviKc.a')}${fld('Ec. 6 Al-Bakri: b', 'demanda.ndviKc.b')}${fld('Kc máximo permitido', 'demanda.kcMax', { help: 'Tope de seguridad para valores de Kc calculados por IAF o NDVI.' })}
+          ${fld('Kc en reposo (antes de brotación)', 'demanda.kcReposo')}</div>
+          <div class="formula-box"><code>Ec. 5 · Kc = ${n0(d.munitz.a, 3)}·IAF + ${n0(d.munitz.b, 3)}</code> (Munitz et al., 2019)<br><code>Ec. 6 · Kc = ${n0(d.ndviKc.a, 3)}·NDVI ${d.ndviKc.b < 0 ? '−' : '+'} ${n0(Math.abs(d.ndviKc.b), 3)}</code> (Al-Bakri et al., 2022)</div>
+          <h4>Eficiencias y precipitación efectiva</h4><div class="fgrid">${fld('Eficiencia de aplicación Ea', 'demanda.ea', { help: 'Goteo: hasta 0,90.' })}${fld('Coeficiente de uniformidad CU', 'demanda.cu', { help: 'Óptimo 0,80–0,90; deficiente bajo 0,70.' })}${fld('Eficiencia de almacenamiento Es', 'demanda.es', { help: 'Normalmente 1. Bájala si hay islas secas entre goteros o líneas.' })}${fld('Lluvia efectiva: umbral', 'demanda.pef.umbral', { unit: 'mm' })}${fld('Lluvia efectiva: fracción', 'demanda.pef.factor')}</div>`)}
+        </div>
+        ${card('Distribución de la demanda en la temporada', `<div class="row wrap"><div class="seg sm">${[['sem', 'Por semana'], ['gdd', 'Por grados-día'], ['mm', 'mm por sector']].map(([k, t]) => `<label class="${(A.temp.ejeDem || 'sem') === k ? 'on' : ''}"><input type="radio" name="eje" value="${k}" ${(A.temp.ejeDem || 'sem') === k ? 'checked' : ''}>${t}</label>`).join('')}</div></div><div data-out="ch-dem"></div><div data-out="tab-dem"></div>`)}
+        ${card('Kc de cada sector durante la temporada', '<div data-out="ch-kcs"></div>')}
+        ${card('Comparación de los 4 métodos de demanda', `<div class="row wrap"><label class="fld inline"><span>Sector</span><select id="cmp-sec">${P.sectores.map(x => `<option value="${x.id}" ${A.temp.cmpSec === x.id ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select></label><span class="muted small">Misma estrategia y clima; cambia solo el origen del Kc.</span></div><div data-out="cmp"></div>`)}`;
+      $$('[data-fen]', el).forEach(i => i.onchange = () => { d.fenologia[i.dataset.fen][i.dataset.k] = i.value ? i.value.slice(5) : ''; A.cambio(); });
+      $$('[data-kcdel]', el).forEach(b => b.onclick = () => { d.kcTabla.splice(+b.dataset.kcdel, 1); A.cambio(); this.render(el); A.enlazar(el); });
+      $('#b-kcadd').onclick = () => { const l = d.kcTabla[d.kcTabla.length - 1] || [0, 0.3]; d.kcTabla.push([l[0] + 200, l[1]]); A.cambio(); this.render(el); A.enlazar(el); };
+      const cs = $('#cmp-sec', el); if (cs) cs.onchange = () => { A.temp.cmpSec = cs.value; this.salidas(el); };
+      $$('input[name=eje]', el).forEach(r => r.onchange = () => { A.temp.ejeDem = r.value; $$('input[name=eje]').forEach(x => x.parentElement.classList.toggle('on', x.checked)); this.salidas(el); });
+      A.enlazar(el, null, i => { d.kcTabla.sort((a, b) => a[0] - b[0]); if (i.dataset.b === 'demanda.ndviEscalon') d.ndviEscalon = i.value === 'true'; A.cambio(); if (['demanda.fenoModo', 'demanda.kcModo'].includes(i.dataset.b)) setTimeout(() => { this.render(el); A.enlazar(el); }, 150); });
+      this.salidas(el);
+    },
+    salidas(el) {
+      const P = A.P, R = A.R, est = R.estrategias, act = P.demanda.estrategia;
+      const e = $('[data-out="estr"]', el);
+      if (e) {
+        const pers = act === 'personalizada' ? R.dem : null;
+        e.innerHTML = ['completo', 'rdc', 'rds', 'personalizada'].map(k => { const x = k === 'personalizada' ? (pers ? { dem: pers, sim: R.sim } : null) : est[k]; const desc = { completo: 'Reponer toda la ETc.', rdc: 'Recortes por variedad en etapas no críticas.', rds: 'Fracción fija: 70% pre y 35% post-envero.', personalizada: 'Tus propios % por etapa.' }[k]; return `<button class="estr-op ${act === k ? 'on' : ''}" data-estr="${k}"><b>${ESTR[k]}</b><small>${desc}</small>${x ? `<div class="estr-n"><span>${n0(x.dem.total)} m³</span><span class="${x.sim.cobertura >= 0.995 ? 'ok-t' : 'mal-t'}">cubre ${Math.round(x.sim.cobertura * 100)}%</span></div>` : '<div class="estr-n"><span class="muted">elige para calcular</span></div>'}</button>`; }).join('');
+        $$('[data-estr]', e).forEach(b => b.onclick = () => { P.demanda.estrategia = b.dataset.estr; A.recalc(); this.salidas(el); A.guardarLuego(); });
+      }
+      const gf = $('[data-out="gddform"]', el);
+      if (gf) { const g = P.demanda.gdd || {}; const F = { promedio: 'GDD = máx(0, (Tmáx + Tmín)/2 − Tb)', modificado: 'GDD = máx(0, (mín(Tmáx, Tsup) + máx(Tmín, Tb))/2 − Tb)', seno: 'Curva seno entre Tmín y Tmáx; área sobre Tb menos área sobre Tsup', triangulo: 'Triángulo entre Tmín y Tmáx; GDD = (Tmáx − Tb)²/(2(Tmáx − Tmín)) si Tmín < Tb, con corte en Tsup' }; gf.innerHTML = `<code>${F[g.metodo || 'promedio']}</code><br><small>Ejemplo con Tmáx 28 °C y Tmín 9 °C: promedio ${n0(E.gddDia(28, 9, Object.assign({}, g, { metodo: 'promedio' })), 2)} · modificado ${n0(E.gddDia(28, 9, Object.assign({}, g, { metodo: 'modificado' })), 2)} · seno ${n0(E.gddDia(28, 9, Object.assign({}, g, { metodo: 'seno' })), 2)} · triángulo ${n0(E.gddDia(28, 9, Object.assign({}, g, { metodo: 'triangulo' })), 2)} °C·día</small>`; }
+      const cg = $('[data-out="ch-gdd"]', el);
+      if (cg && R.dem.sectores[0]) { const ds = R.dem.sectores[0].dias; const cols = { 'Dormancia': '#EEF2F0', 'Brotación': '#E3F6EA', 'Floración': '#FFF4D9', 'Cuaje': '#DDF3FA', 'Envero': '#ECE9FB', 'Madurez': '#FDE8E0', 'Postcosecha': '#F4F4F4' }; const bands = []; ds.forEach((d, i) => { const l = bands[bands.length - 1]; if (l && l.label === d.etapaFeno) l.to = i; else bands.push({ from: i, to: i, label: d.etapaFeno, color: cols[d.etapaFeno] }); }); C.chart(cg, { x: ds.map(d => E.fmtCorta(d.fecha)), xFull: ds.map(d => `${d.fecha} · ${d.etapaFeno}`), height: 220, yLabel: 'GDD acumulados', legend: true, fmtDec: 0, vbands: bands, series: [{ name: 'GDD acumulados (' + (R.dem.sectores[0].variedad || '') + ')', type: 'line', color: COL.riego, values: ds.map(d => d.gdd) }] }); }
+      const cm = $('[data-out="cmp"]', el);
+      if (cm && P.sectores.length) {
+        const sid = A.temp.cmpSec && P.sectores.find(x => x.id === A.temp.cmpSec) ? A.temp.cmpSec : P.sectores[0].id;
+        const Q = S.paraMotor(P); const est = P.demanda.estrategia || 'completo';
+        const MET = [['tabla', 'Kc tabulado', COL.demanda], ['iaf', 'Kc por IAF', COL.riego], ['ndvi', 'Kc por NDVI', COL.agua], ['fi', 'Factor de irrigación', COL.pozo]];
+        const res = MET.map(([m, t, c]) => { const D = E.demanda(Q, R.clima, est, { metodoForzado: m }); return { m, t, c, s: D.sectores.find(x => x.id === sid) }; });
+        cm.innerHTML = `<div class="grid2"><div id="ch-cmp"></div><div><div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Método</th><th>ETc temporada</th><th>Lámina bruta</th><th>Volumen</th><th>Kc máx.</th></tr></thead><tbody>${res.map(r => `<tr><td><i class="dot" style="background:${r.c}"></i>${r.t}</td><td>${n0(E.sum(r.s.semanas.map(w => w.etcAj)))} mm</td><td>${n0(r.s.totalMm)} mm</td><td>${n0(r.s.totalM3)} m³</td><td>${n0(Math.max(...r.s.semanas.map(w => w.kc)), 2)}</td></tr>`).join('')}</tbody></table></div><p class="muted small">IAF usa las mediciones de brotes del sector (o el largo de brote por etapa de la planilla); NDVI, el cluster de mayor superficie; FI, la sonda asignada o el FI por etapa.</p></div></div>`;
+        C.chart($('#ch-cmp', cm), { x: R.semanas.map(w => w.corta), height: 240, yLabel: 'mm brutos/semana', unit: 'mm', fmtDec: 1, series: res.map(r => ({ name: r.t, type: 'line', color: r.c, values: r.s.semanas.map(w => w.db) })) });
+      }
+      const kc = $('#ch-kc', el); if (kc) C.chart(kc, { x: P.demanda.kcTabla.map(p => String(p[0])), height: 200, legend: false, yLabel: 'Kc', fmtDec: 2, series: [{ name: 'Kc', type: 'line', dots: true, color: COL.riego, values: P.demanda.kcTabla.map(p => p[1]) }] });
+      const eje = A.temp.ejeDem || 'sem', D = R.dem;
+      const cd = $('[data-out="ch-dem"]', el);
+      if (cd) {
+        if (eje === 'mm') C.chart(cd, { x: D.sectores.map(s => s.nombre), height: 280, yLabel: 'mm brutos temporada', legend: false, series: [{ name: 'Demanda bruta', type: 'bar', color: COL.demanda, values: D.sectores.map(s => s.totalMm) }] });
+        else { const x = eje === 'gdd' ? D.semanas.map((w, i) => n0(D.sectores[0] ? D.sectores[0].semanas[i].gdd : 0)) : D.semanas.map(w => w.corta); C.chart(cd, { x, xFull: D.semanas.map((w, i) => `${w.label} · ${w.inicio} · ${n0(D.sectores[0] ? D.sectores[0].semanas[i].gdd : 0)} GDD`), height: 300, stacked: true, yLabel: 'm³/semana', unit: 'm³', series: D.sectores.map((s, i) => ({ name: s.nombre, type: 'bar', color: shade(Geo.colorVariedad(s.variedad), i), values: s.semanas.map(w => w.m3) })) }); }
+      }
+      const td = $('[data-out="tab-dem"]', el);
+      if (td) td.innerHTML = `<div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Sector</th><th>Variedad</th><th>Método Kc</th><th>Kc máx.</th><th>ETc (mm)</th><th>ETc con estrategia</th><th>Lámina bruta (mm)</th><th>Volumen (m³)</th><th>m³/ha</th></tr></thead><tbody>${D.sectores.map(s => `<tr><td>${esc(s.nombre)}</td><td>${esc(s.variedad)}</td><td>${esc(s.semanas.find(w => w.kcFuente && w.kcFuente !== 'reposo')?.kcFuente || 'tabla')}</td><td>${n0(Math.max(...s.semanas.map(w => w.kc)), 2)}</td><td>${n0(E.sum(s.semanas.map(w => w.etc)))}</td><td>${n0(E.sum(s.semanas.map(w => w.etcAj)))}</td><td>${n0(s.totalMm)}</td><td>${n0(s.totalM3)}</td><td>${n0(s.area ? s.totalM3 / s.area : 0)}</td></tr>`).join('')}<tr class="tot"><td colspan="7">Total</td><td>${n0(D.total)}</td><td>${n0(D.total / Math.max(1e-9, E.sum(D.sectores.map(s => s.area))))}</td></tr></tbody></table></div><p class="muted small">Lámina bruta = (ETc ajustada − lluvia efectiva) / (Ea · CU · Es) = ÷ ${n0(D.efTotal, 3)}.</p>`;
+      const ck = $('[data-out="ch-kcs"]', el);
+      if (ck) C.chart(ck, { x: D.semanas.map(w => w.corta), height: 260, yLabel: 'Kc', fmtDec: 2, series: D.sectores.map((s, i) => ({ name: s.nombre, type: 'line', color: shade(Geo.colorVariedad(s.variedad), i), dash: ['', '6 3', '2 3', '8 3 2 3'][Math.floor(i / 3) % 4], values: s.semanas.map(w => w.kc) })) });
+    }
+  };
+  function shade(hex, i) { const k = [0, -22, 22, -40, 40][i % 5]; const n = parseInt(hex.slice(1), 16); const f = c => Math.max(0, Math.min(255, c + k)); return '#' + [f(n >> 16), f((n >> 8) & 255), f(n & 255)].map(v => v.toString(16).padStart(2, '0')).join(''); }
+  A.shade = shade;
+})(window);

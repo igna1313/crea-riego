@@ -1,0 +1,206 @@
+/* CREA RIEGO · Estado por defecto del proyecto y datos de ejemplo */
+(function (root) {
+  'use strict';
+  const E = (typeof module !== 'undefined' && module.exports) ? require('./engine.js') : root.Engine;
+
+  function uid() { return Math.random().toString(36).slice(2, 10); }
+
+  const VARIEDADES = ['Chardonnay', 'Pinot Noir', 'Malbec', 'Cabernet Sauvignon', 'Syrah', 'Carménère', 'Sauvignon Blanc', 'Merlot', 'Otra'];
+
+  /** Temporada siguiente a la fecha actual (sep → abr) */
+  function temporadaActual(hoy) {
+    const d = hoy || new Date().toISOString().slice(0, 10);
+    const y = +d.slice(0, 4), m = +d.slice(5, 7);
+    const y0 = m >= 6 ? y : y - 1;
+    return { inicio: `${y0}-08-01`, fin: `${y0 + 1}-05-31` };
+  }
+
+  function proyectoVacio(nombre) {
+    const t = temporadaActual();
+    return {
+      version: 1,
+      id: uid(),
+      creado: new Date().toISOString(),
+      finca: { nombre: nombre || 'Mi viñedo', ubicacion: '', lat: -30.7145, lon: -71.3546, elev: 220, inicio: t.inicio, fin: t.fin, region: 'Valle del Limarí' },
+      sectores: [],
+      clima: { fuente: '', dias: [] },
+      ndvi: { proveedor: 'earth-search', ultimaFecha: null, escenas: [], porSector: {}, mapa: null },
+      cem: { puntos: [], campo: '', unidad: 'mS/m' },
+      sondas: [],
+      zonas: null,
+      oferta: {
+        // Modo de la planilla: acciones × l/s por acción × desmarque × eficiencia × horas de turno × turnos
+        modoCanal: 'turnos', acciones: 34, lsPorAccion: 1, desmarque: 12.5, horasTurno: 10, turnosMes: '',
+        turnos: { 1: { acciones: 70 } }, m3PorAccion: 4000, efConduccion: 60,
+        prorrataMensual: { 9: 40, 10: 40, 11: 40, 12: 40, 1: 40, 2: 40, 3: 40, 4: 40, 5: 40, 6: 0, 7: 0, 8: 40 },
+        diasTurnoMes: {},
+        distribMensual: { 8: 4, 9: 7, 10: 10, 11: 13, 12: 16, 1: 17, 2: 14, 3: 10, 4: 6, 5: 3 },
+        entregasExtra: [],
+        pozo: { activo: false, ls: 8, horasDia: 12, diasSemana: 6, eficiencia: 100, uso: 'necesidad', maxTemporada: 40000, kwhM3: 0.6, costoKwh: 160 },
+        tranque: { activo: true, area: 1500, volMax: 6000, volIni: 3000 },
+        lluviasAtipicas: []
+      },
+      demanda: {
+        estrategia: 'completo',
+        // Tiempo térmico (grados-día). La planilla usa promedio simple, base 10 °C, desde el 1 de agosto.
+        gdd: { metodo: 'promedio', tb: 10, tsup: 30 },
+        fenoModo: 'gdd', usarCosecha: false,
+        umbralesGDD: { 'Brotación': 80, 'Floración': 350, 'Cuaje': 450, 'Envero': 850, 'Madurez': 1200 },
+        // Kc tabulado: 'curva' = Anexo 2 (Fidelibus et al., 2022, espaldera 2,13 m) vs GDD desde brotación; 'etapa' = tabla por etapa (planilla)
+        kcModo: 'curva',
+        kcTabla: [[0, 0.13], [100, 0.15], [200, 0.19], [300, 0.235], [400, 0.285], [500, 0.34], [600, 0.40], [700, 0.46], [800, 0.52], [900, 0.57], [1000, 0.61], [1100, 0.645], [1200, 0.67], [1300, 0.69], [1400, 0.70], [1500, 0.71], [1600, 0.72], [1750, 0.725], [1900, 0.73]],
+        kcEtapa: { 'Dormancia': 0.15, 'Brotación': 0.3, 'Floración': 0.6, 'Cuaje': 0.8, 'Envero': 1.0, 'Madurez': 0.85, 'Postcosecha': 0.6 },
+        fiEtapa: { 'Dormancia': 0.15, 'Brotación': 0.3, 'Floración': 0.6, 'Cuaje': 0.8, 'Envero': 1.0, 'Madurez': 0.85, 'Postcosecha': 0.6 },
+        kcReposo: 0.15, kcMax: 1.6, ndviEscalon: true,
+        costanza: { a: 17.184, b: -325.03 },
+        munitz: { a: 0.54, b: 0.16, verificado: true },
+        ndviKc: { a: 1.048, b: -0.080, verificado: true },
+        sueloDef: { cc: 28, pmp: 14, da: 1.35, prof: 400, mad: 0.3 },
+        pef: { umbral: 5, factor: 0.8 },
+        ea: 0.9, cu: 0.85, es: 1.0,
+        fenologia: {
+          'Chardonnay': { brotacion: '09-05', cuaja: '11-10', envero: '01-10', cosecha: '02-25' },
+          'Pinot Noir': { brotacion: '09-10', cuaja: '11-15', envero: '01-12', cosecha: '03-01' },
+          'Malbec': { brotacion: '09-20', cuaja: '11-25', envero: '01-25', cosecha: '03-25' },
+          '_todas': { brotacion: '09-15', cuaja: '11-20', envero: '01-20', cosecha: '03-15' }
+        },
+        reglas: E.reglasDefecto()
+      },
+      programa: { modoFrecuencia: 'suelo', lamMaxRiego: 8, maxRiegosSemana: 7, minRiegosSemana: 1, horasDia: 20, sectoresSimultaneos: 3, aplicarOptimizacion: true },
+      historico: []
+    };
+  }
+
+  /** Convierte 'MM-DD' de fenología a fecha ISO dentro de la temporada */
+  function fechaEnTemporada(mmdd, inicio) {
+    if (!mmdd) return null;
+    if (mmdd.length === 10) return mmdd;
+    const y0 = +inicio.slice(0, 4), m0 = +inicio.slice(5, 7), m = +mmdd.slice(0, 2);
+    return `${m >= m0 ? y0 : y0 + 1}-${mmdd}`;
+  }
+  /** Proyecto listo para el motor (fenología en fechas ISO) */
+  function paraMotor(P) {
+    const Q = JSON.parse(JSON.stringify(P));
+    const fen = {};
+    Object.entries(Q.demanda.fenologia || {}).forEach(([v, f]) => { fen[v] = {}; Object.entries(f).forEach(([k, x]) => fen[v][k] = fechaEnTemporada(x, Q.finca.inicio)); });
+    Q.demanda.fenologia = fen;
+    // NDVI de entrada a la ecuación: media del cluster de mayor superficie en cada fecha
+    Q.sectores.forEach(s => {
+      const reg = (P.ndvi.porSector || {})[s.id];
+      if (reg && reg.serie) s.ndviSerie = reg.serie.filter(r => !r.nubosa && isFinite(r.ndviDom)).map(r => ({ fecha: r.fecha, ndvi: r.ndviDom }));
+      const son = (P.sondas || []).find(x => x.sectorId === s.id && x.fiMensual);
+      if (son && !s.fiMensualManual) s.fiMensual = son.fiMensual;
+      if (son && son.lineas && !s.lamMaxRiego) s.lamMaxRiego = Math.max(2, son.lineas.nll - son.lineas.pr);
+    });
+    return Q;
+  }
+
+  /* ------------------------------------------------------------
+     Datos de ejemplo (sintéticos) · Ovalle, Valle del Limarí
+     ------------------------------------------------------------ */
+  function demo() {
+    const P = proyectoVacio('Viña ejemplo · Limarí');
+    P.finca.ubicacion = 'Ovalle, Región de Coquimbo';
+    P.finca.lat = -30.7144609; P.finca.lon = -71.3545646;
+    Object.assign(P.oferta, { modoCanal: 'ls', acciones: 30, lsPorAccion: 1, efConduccion: 60 });
+    P.oferta.pozo.activo = true; P.oferta.tranque = { activo: true, area: 4000, volMax: 12000, volIni: 8000 };
+    P.demanda.cu = 0.9;
+    const R = rngSeed(2026);
+    // 12 sectores, ≈33 ha, cuadrícula 4×3 de ~166 m
+    const lat0 = P.finca.lat + 0.0025, lon0 = P.finca.lon - 0.0034;
+    const dLat = 166 / 111320, dLon = 166 / (111320 * Math.cos(P.finca.lat * Math.PI / 180));
+    const vars = ['Chardonnay', 'Chardonnay', 'Pinot Noir', 'Pinot Noir', 'Malbec', 'Malbec', 'Chardonnay', 'Pinot Noir', 'Malbec', 'Chardonnay', 'Pinot Noir', 'Malbec'];
+    let n = 0;
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) {
+      n++;
+      const la = lat0 - r * dLat, lo = lon0 + c * dLon;
+      const ring = [[lo, la], [lo + dLon * 0.97, la], [lo + dLon * 0.97, la - dLat * 0.97], [lo, la - dLat * 0.97], [lo, la]];
+      P.sectores.push(sectorNuevo({
+        nombre: 'Sector ' + n, variedad: vars[n - 1], geom: { type: 'Polygon', coordinates: [ring] }, areaHa: 2.6 + R() * 0.3,
+        prioridad: vars[n - 1] === 'Pinot Noir' ? 1 : 2, metodoKc: n <= 4 ? 'ndvi' : (n <= 8 ? 'tabla' : (n === 9 ? 'fi' : 'iaf')),
+        iafMediciones: n >= 10 ? [{ fecha: P.finca.inicio.slice(0, 4) + '-11-15', lbp: [62, 70, 58, 66, 71], brotes: 14 }, { fecha: (+P.finca.inicio.slice(0, 4) + 1) + '-01-05', lbp: [118, 125, 110, 122, 130], brotes: 14 }] : []
+      }));
+    }
+    // clima sintético 3 temporadas
+    const y0 = +P.finca.inicio.slice(0, 4);
+    const ini = `${y0 - 3}-07-01`, hoy = new Date().toISOString().slice(0, 10);
+    P.clima.fuente = 'Ejemplo sintético';
+    P.clima.dias = E.rangeDays(ini, hoy < P.finca.fin ? E.addDays(hoy, -1) : P.finca.fin).map(f => {
+      const j = E.doy(f), x = Math.cos(2 * Math.PI * (j - 15) / 365);
+      const tmax = 22 + 6 * x + (R() - 0.5) * 3, tmin = 8 + 5 * x + (R() - 0.5) * 2.5;
+      const rs = 17 + 10 * x + (R() - 0.5) * 3;
+      const pp = (j > 140 && j < 230 && R() < 0.06) ? R() * 25 : 0;
+      return { fecha: f, tmax: +tmax.toFixed(1), tmin: +tmin.toFixed(1), hr: +(68 - 8 * x + (R() - 0.5) * 10).toFixed(0), rs: +rs.toFixed(1), u2: +(1.8 + R() * 0.8).toFixed(2), pp: +pp.toFixed(1) };
+    }).map(d => Object.assign(d, { eto: +E.etoPM(d, P.finca.lat, P.finca.elev, E.doy(d.fecha)).toFixed(2) }));
+    // CEM sintético: gradiente + mancha
+    const pts = [];
+    for (let i = 0; i < 260; i++) {
+      const la = lat0 - R() * 3 * dLat, lo = lon0 + R() * 4 * dLon;
+      const v = 18 + 25 * ((lo - lon0) / (4 * dLon)) + 20 * Math.exp(-(((la - (lat0 - 2.2 * dLat)) / dLat) ** 2 + ((lo - (lon0 + 1 * dLon)) / dLon) ** 2)) + (R() - 0.5) * 6;
+      pts.push({ lat: la, lon: lo, v: +v.toFixed(1) });
+    }
+    P.cem = { puntos: pts, campo: 'CEa 0–75 cm', unidad: 'mS/m' };
+    // NDVI sintético por sector: dos o tres poblaciones de vigor (para mostrar clustering)
+    const fechas = [`${y0}-10-20`, `${y0}-11-25`, `${y0}-12-20`, `${y0 + 1}-01-15`];
+    P.sectores.forEach((s, k) => {
+      const base = 0.48 + 0.12 * Math.sin(k * 1.7);
+      const serie = fechas.map((f, t) => {
+        const crec = [0.55, 0.8, 0.95, 1.0][t];
+        const vals = [];
+        const fr = 0.35 + 0.4 * R();
+        for (let i = 0; i < 260; i++) { const alto = R() < fr; vals.push(Math.min(0.92, Math.max(0.1, (alto ? base + 0.14 : base - 0.05) * crec + (R() - 0.5) * 0.05))); }
+        const cl = E.clusterAuto(vals.map(v => [v]), { kMax: 5, pixelHa: 0.01 });
+        return { fecha: f, n: vals.length, nubesPct: 0, silueta: cl.silueta, k: cl.k, silScores: cl.silScores, clusters: cl.clusters, dominante: cl.dominante, ndviDom: cl.clusters[cl.dominante].media, ndviMedio: E.mean(vals), fuente: 'ejemplo' };
+      });
+      P.ndvi.porSector[s.id] = { serie };
+    });
+    P.ndvi.ultimaFecha = fechas[fechas.length - 1];
+    // sonda sintética (Sector 9), temporada anterior, horaria
+    const son = { id: uid(), nombre: 'Sonda S9 (ejemplo)', sectorId: P.sectores[8].id, archivo: 'ejemplo', unidad: 'mm' };
+    const lect = []; let mm = 120; let t0 = Date.UTC(y0 - 1, 9, 1);
+    for (let h = 0; h < 24 * 150; h++) {
+      const t = t0 + h * 3600000, f = E.iso(t), j = E.doy(f), x = Math.cos(2 * Math.PI * (j - 15) / 365);
+      const hr = new Date(t).getUTCHours();
+      const etHora = (3.4 + 2.1 * x) * 0.62 * Math.max(0, Math.sin(Math.PI * (hr - 6) / 14)) / 8.9;
+      mm -= etHora;
+      if (hr === 22 && Math.floor(h / 24) % 3 === 0) mm += 9;
+      if (mm > 128) mm -= (mm - 128) * 0.25;
+      lect.push({ t, mm: +(mm + (R() - 0.5) * 0.15).toFixed(2) });
+    }
+    son.lecturas = lect;
+    P.sondas.push(son);
+    return P;
+  }
+  function rngSeed(s) { let x = s; return () => { x = (x * 1664525 + 1013904223) % 4294967296; return x / 4294967296; }; }
+
+  function sectorNuevo(o) {
+    return Object.assign({
+      id: uid(), nombre: 'Sector', variedad: 'Chardonnay', portainjerto: '1103 Paulsen', anioPlantacion: '', geom: null, areaHa: 0, areaManual: false,
+      entreHilera: 2.2, sobreHilera: 0.8, distGotero: 0.8, caudalGotero: 4, lineasPorHilera: 1, brotesPlanta: 14,
+      lbpEtapa: { 'Brotación': 25, 'Floración': 45, 'Cuaje': 75, 'Envero': 140, 'Madurez': 150 }, suelo: {}, ea: '', cu: '', es: '',
+      metodoKc: 'tabla', prioridad: 2, kcMensual: {}, fiMensual: {}, fiMensualManual: false, iafMediciones: [], lamMaxRiego: '', notas: ''
+    }, o || {});
+  }
+
+  /** Proyecto con los datos reales de la planilla TESIS_EXCEL (clima 2022–2025, 13 sectores, NDVI, oferta) */
+  function prototipo() {
+    const X = root.PROTOTIPO; if (!X) return null;
+    const P = proyectoVacio('Viña Limarí · datos de la planilla');
+    P.finca.ubicacion = 'Ovalle, Valle del Limarí'; P.finca.lat = -30.7144609; P.finca.lon = -71.3545646;
+    P.finca.inicio = '2024-08-01'; P.finca.fin = '2025-05-31';
+    P.clima = { fuente: 'Planilla TESIS_EXCEL (estación del predio / Agromet)', dias: X.dias.map(d => Object.assign({}, d)) };
+    P.oferta.acciones = 34; P.oferta.desmarque = X.oferta.desmarque; P.oferta.horasTurno = X.oferta.horas; P.oferta.efConduccion = X.oferta.ef;
+    P.oferta.turnos = {}; Object.entries(X.oferta.acciones).forEach(([m, a]) => { if (+a !== 34) P.oferta.turnos[m] = { acciones: a }; });
+    P.oferta.tranque.area = X.oferta.area;
+    X.sectores.forEach((x, i) => {
+      const s = sectorNuevo({ nombre: x.nombre, variedad: x.variedad, areaHa: x.areaHa, areaManual: true, distGotero: x.distGotero, sobreHilera: x.sobreHilera, entreHilera: x.entreHilera, caudalGotero: x.caudalGotero, lineasPorHilera: x.lineasPorHilera, ea: x.ea, cu: x.cu, es: x.es, suelo: x.suelo, lbpEtapa: x.lbpEtapa, metodoKc: 'tabla', notas: x.clusters ? `Planilla NDVI-DATOS: ${x.clusters.k} clusters; el de mayor área cubre ${Math.round(x.clusters.pctMayor * 100)}% del sector.` : '' });
+      P.sectores.push(s);
+      P.ndvi.porSector[s.id] = { serie: x.ndvi.map(([f, v]) => ({ fecha: f, k: 1, silScores: [], clusters: [{ id: 0, n: 1, areaHa: s.areaHa, media: v, min: v, max: v, sd: 0 }], dominante: 0, ndviDom: v, ndviMedio: v, fuente: 'planilla' })) };
+    });
+    P._aguaRevisada = true;
+    return P;
+  }
+
+  const API = { uid, prototipo, VARIEDADES, proyectoVacio, demo, sectorNuevo, paraMotor, fechaEnTemporada, temporadaActual };
+  if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Estado = API;
+})(typeof window !== 'undefined' ? window : globalThis);

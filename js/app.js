@@ -1,0 +1,304 @@
+/* CREA RIEGO · Núcleo de la aplicación */
+(function (root) {
+  'use strict';
+  const E = root.Engine, S = root.Estado;
+  const A = root.APP = { P: null, R: null, user: null, vista: 'inicio', vistas: {}, temp: {} };
+
+  /* ---------- Utilidades DOM ---------- */
+  const $ = (s, el) => (el || document).querySelector(s);
+  const $$ = (s, el) => [...(el || document).querySelectorAll(s)];
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const n0 = (v, d) => (v == null || !isFinite(v)) ? '–' : (+v).toLocaleString('es-CL', { maximumFractionDigits: d ?? 0, minimumFractionDigits: d && d > 0 ? Math.min(d, 1) : 0 });
+  const hm = h => { if (!isFinite(h) || h <= 0) return '–'; const t = Math.round(h * 60); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+  Object.assign(A, { $, $$, esc, n0, hm });
+
+  const ICON = {
+    inicio: 'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z',
+    campo: 'M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14',
+    sectores: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+    satelite: 'M13 7l4-4 4 4-4 4zM3 17l4-4 4 4-4 4zM8 12l4-4 4 4-4 4zM15 15a3 3 0 0 1-3 3M18.5 15a6.5 6.5 0 0 1-6.5 6.5',
+    suelo: 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5M3 17.5l9 4.5 9-4.5',
+    clima: 'M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4M12 7.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9z',
+    sondas: 'M12 2v13M8 5h8M8.5 8.5h7M9.5 12h5M12 15l-3.5 7h7z',
+    agua: 'M12 2.8c4.2 5 6.4 8.4 6.4 11.4a6.4 6.4 0 0 1-12.8 0c0-3 2.2-6.4 6.4-11.4z',
+    demanda: 'M5 20c0-9.5 6-15 15-15 0 9.5-5.5 15-15 15zM5 20l8-8',
+    programa: 'M4 6h16v14H4zM4 10.5h16M8.5 3v5M15.5 3v5M8 14h3M13 14h3M8 17h3',
+    balance: 'M12 3v18M5 7h14M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0zM8 21h8',
+    historico: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3.5 2',
+    ayuda: 'M5 4.5A1.5 1.5 0 0 1 6.5 3H19v16H6.5A1.5 1.5 0 0 0 5 20.5zM5 4.5v16M9 7h6',
+    perfil: 'M12 12a4.2 4.2 0 1 0 0-8.4 4.2 4.2 0 0 0 0 8.4zM4 21a8 8 0 0 1 16 0',
+    mas: 'M12 5v14M5 12h14', subir: 'M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3', bajar: 'M12 4v12M7 11l5 5 5-5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3',
+    basura: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', lupa: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM20 20l-4.8-4.8', menu: 'M4 7h16M4 12h16M4 17h16', ok: 'M5 12.5l4.5 4.5L19 7.5', x: 'M6 6l12 12M18 6L6 18', foco: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3'
+  };
+  const ico = (k, cls) => `<svg class="ico ${cls || ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="${ICON[k] || ''}"/></svg>`;
+  A.ico = ico;
+
+  const NAV = [
+    { g: 'Resumen', items: [['inicio', 'Inicio']] },
+    { g: 'Mi campo', items: [['campo', 'Mapa y polígonos'], ['sectores', 'Sectores de riego'], ['satelite', 'Satélite · NDVI'], ['suelo', 'Suelo · CEM y zonas']] },
+    { g: 'Datos', items: [['clima', 'Clima y ETo'], ['sondas', 'Sondas de humedad']] },
+    { g: 'Agua', items: [['agua', 'Agua disponible'], ['demanda', 'Demanda y Kc'], ['programa', 'Programa de riego'], ['balance', 'Balance y recomendaciones'], ['historico', 'Comparar con histórico']] },
+    { g: 'Ayuda', items: [['ayuda', 'Fórmulas y glosario'], ['perfil', 'Mi cuenta y fincas']] }
+  ];
+
+  /* ---------- Avisos y modales ---------- */
+  function toast(msg, tipo) {
+    const t = document.createElement('div'); t.className = 'toast ' + (tipo || ''); t.innerHTML = msg;
+    $('#toasts').appendChild(t); setTimeout(() => t.classList.add('out'), tipo === 'error' ? 6500 : 3200); setTimeout(() => t.remove(), tipo === 'error' ? 7000 : 3700);
+  }
+  function modal(o) {
+    return new Promise(res => {
+      const w = document.createElement('div'); w.className = 'modal-bg';
+      w.innerHTML = `<div class="modal ${o.ancho ? 'ancho' : ''}" role="dialog"><div class="modal-h"><h3>${o.titulo || ''}</h3><button class="icon-btn" data-v="__x">${ico('x')}</button></div><div class="modal-b">${o.html || ''}</div><div class="modal-f">${(o.botones || [{ txt: 'Cerrar', v: null }]).map(b => `<button class="btn ${b.cls || ''}" data-v="${b.v}">${b.txt}</button>`).join('')}</div></div>`;
+      document.body.appendChild(w);
+      const close = v => { w.remove(); res(v === '__x' ? null : v); };
+      w.addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b && b.closest('.modal-h,.modal-f')) { const v = b.dataset.v; if (o.validar && v !== '__x' && v !== 'null' && o.validar(v, w) === false) return; close(v === 'null' ? null : v); } else if (e.target === w && !o.fijo) close(null); });
+      if (o.onOpen) o.onOpen(w);
+      const f = w.querySelector('input,select'); if (f) setTimeout(() => f.focus(), 30);
+      A.temp.modal = w;
+    });
+  }
+  function confirmar(texto, txtOk) { return modal({ titulo: 'Confirmar', html: `<p>${texto}</p>`, botones: [{ txt: 'Cancelar', v: 'null', cls: 'ghost' }, { txt: txtOk || 'Sí, continuar', v: 'ok', cls: 'danger' }] }).then(v => v === 'ok'); }
+  function pedirArchivo(accept, multiple) {
+    return new Promise(res => { const i = document.createElement('input'); i.type = 'file'; i.accept = accept || ''; i.multiple = !!multiple; i.style.display = 'none'; document.body.appendChild(i); i.onchange = () => { res(multiple ? [...i.files] : i.files[0]); i.remove(); }; i.click(); });
+  }
+  Object.assign(A, { toast, modal, confirmar, pedirArchivo });
+
+  /** Diálogo para asignar columnas de un archivo a campos. fields: [{k, label, req, regs:[RegExp], multi}] */
+  async function mapearColumnas(tabla, fields, titulo, extraHtml, onOpen) {
+    const opts = (sel, multi) => (multi ? '' : '<option value="-1">— no usar —</option>') + tabla.headers.map((h, i) => `<option value="${i}" ${(multi ? sel.includes(i) : sel === i) ? 'selected' : ''}>${esc(h)}</option>`).join('');
+    const prev = tabla.rows.slice(0, 5);
+    const html = `<p class="muted">Archivo <b>${esc(tabla.nombre || '')}</b> · ${tabla.rows.length.toLocaleString('es-CL')} filas. Revisa que cada dato apunte a la columna correcta.</p>
+      <div class="map-grid">${fields.map(f => { const g = f.multi ? tabla.headers.map((h, i) => i).filter(i => f.regs.some(r => r.test(tabla.headers[i].toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')))) : IO.guess(tabla.headers, f.regs); return `<label class="fld"><span>${f.label}${f.req ? ' *' : ''}</span><select data-k="${f.k}" ${f.multi ? 'multiple size="6"' : ''}>${opts(g, f.multi)}</select>${f.help ? `<small>${f.help}</small>` : ''}</label>`; }).join('')}</div>
+      ${extraHtml || ''}
+      <div class="tabla-wrap prev"><table class="tbl"><thead><tr>${tabla.headers.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${prev.map(r => `<tr>${tabla.headers.map((_, i) => `<td>${esc(r[i])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+    let out = null;
+    const v = await modal({
+      titulo: titulo || 'Asignar columnas', html, ancho: true, onOpen,
+      botones: [{ txt: 'Cancelar', v: 'null', cls: 'ghost' }, { txt: 'Importar', v: 'ok', cls: 'primary' }],
+      validar: (val, w) => {
+        out = { extra: {} };
+        for (const f of fields) { const s = w.querySelector(`[data-k="${f.k}"]`); out[f.k] = f.multi ? [...s.selectedOptions].map(o => +o.value) : +s.value; if (f.req && (f.multi ? !out[f.k].length : out[f.k] < 0)) { toast('Falta indicar: ' + f.label, 'error'); return false; } }
+        w.querySelectorAll('[data-x]').forEach(i => out.extra[i.dataset.x] = i.type === 'checkbox' ? i.checked : i.value);
+      }
+    });
+    return v === 'ok' ? out : null;
+  }
+  A.mapearColumnas = mapearColumnas;
+
+  /* ---------- Acceso a rutas del proyecto ---------- */
+  function getP(path, obj) { return path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj || A.P); }
+  function setP(path, v, obj) { const ks = path.split('.'); let o = obj || A.P; ks.slice(0, -1).forEach(k => { if (o[k] == null || typeof o[k] !== 'object') o[k] = {}; o = o[k]; }); o[ks[ks.length - 1]] = v; }
+  A.getP = getP; A.setP = setP;
+  function leerInput(i) {
+    if (i.type === 'checkbox') return i.checked;
+    if (i.type === 'number' || i.dataset.num !== undefined) { if (i.value === '') return ''; const v = E.num(i.value); return isFinite(v) ? v : ''; }
+    return i.value;
+  }
+  /** Campo de formulario enlazado a una ruta del proyecto */
+  function fld(label, path, o) {
+    o = o || {};
+    const v = getP(path, o.obj);
+    const tip = o.help ? `<i class="q" tabindex="0" data-tip="${esc(o.help)}">?</i>` : '';
+    const attrs = `data-b="${path}" ${o.min != null ? `min="${o.min}"` : ''} ${o.max != null ? `max="${o.max}"` : ''} ${o.step ? `step="${o.step}"` : 'step="any"'} ${o.ph ? `placeholder="${esc(o.ph)}"` : ''}`;
+    let inp;
+    if (o.options) inp = `<select data-b="${path}" ${o.numSel ? 'data-num' : ''}>${o.options.map(op => { const [val, txt] = Array.isArray(op) ? op : [op, op]; return `<option value="${esc(val)}" ${String(val) === String(v) ? 'selected' : ''}>${esc(txt)}</option>`; }).join('')}</select>`;
+    else if (o.type === 'checkbox') return `<label class="chk"><input type="checkbox" data-b="${path}" ${v ? 'checked' : ''}><span>${label}</span>${tip}</label>`;
+    else if (o.stepper) {
+      inp = `<input type="number" ${attrs.replace(/step="[^"]*"/, '')} step="${o.step || 1}" data-paso="${o.step || 1}" value="${esc(v ?? '')}">`;
+      const pres = o.presets ? `<div class="presets">${o.presets.map(x => `<button type="button" class="pre ${String(x) === String(v) ? 'on' : ''}" data-pre="${x}">${String(x).replace('.', ',')}${o.unitPre ?? (o.unit && o.unit.length <= 3 ? o.unit : '')}</button>`).join('')}</div>` : '';
+      return `<label class="fld ${o.cls || ''}"><span>${label}${tip}</span><div class="stepper"><button type="button" class="st" data-st="-1" aria-label="Restar">−</button><div class="inp">${inp}${o.unit ? `<em>${o.unit}</em>` : ''}</div><button type="button" class="st" data-st="1" aria-label="Sumar">+</button></div>${pres}${o.small ? `<small>${o.small}</small>` : ''}</label>`;
+    }
+    else inp = `<input type="${o.type || 'number'}" ${attrs} value="${esc(v ?? '')}">`;
+    return `<label class="fld ${o.cls || ''}"><span>${label}${tip}</span><div class="inp">${inp}${o.unit ? `<em>${o.unit}</em>` : ''}</div>${o.small ? `<small>${o.small}</small>` : ''}</label>`;
+  }
+  A.fld = fld;
+  /** Botonera compacta para tablas */
+  A.miniSt = (path, v, paso, ph) => `<div class="mini-st"><button type="button" class="st" data-st="-1">−</button><input type="number" step="${paso}" data-paso="${paso}" data-b="${path}" value="${esc(v ?? '')}" placeholder="${esc(ph ?? '')}"><button type="button" class="st" data-st="1">+</button></div>`;
+  function enlazar(root, obj, onCh) {
+    $$('[data-b]', root).forEach(i => {
+      if (i._b) return; i._b = true;
+      i.addEventListener('change', () => { setP(i.dataset.b, leerInput(i), obj); (onCh || cambio)(i); });
+    });
+  }
+  A.enlazar = enlazar;
+
+  /* ---------- Recalcular y guardar ---------- */
+  let tCalc = null, tSave = null;
+  function recalc() {
+    try { A.R = E.calcular(S.paraMotor(A.P)); A.errorCalc = null; }
+    catch (e) { console.error(e); A.errorCalc = e; }
+    actualizarCabecera();
+    return A.R;
+  }
+  function cambio() {
+    clearTimeout(tCalc);
+    tCalc = setTimeout(() => { recalc(); const v = A.vistas[A.vista]; if (v && v.salidas) v.salidas($('#view')); }, 120);
+    guardarLuego();
+  }
+  function guardarLuego() {
+    clearTimeout(tSave); setEstadoGuardado('pendiente');
+    tSave = setTimeout(guardarYa, 1200);
+  }
+  async function guardarYa() {
+    clearTimeout(tSave);
+    try { await Auth.guardar(A.P); setEstadoGuardado('ok'); }
+    catch (e) { console.error(e); setEstadoGuardado('error'); toast('No se pudo guardar: ' + e.message, 'error'); }
+  }
+  function setEstadoGuardado(s) { const e = $('#save-state'); if (!e) return; e.className = 'save ' + s; e.textContent = s === 'ok' ? (Auth.user && Auth.user.nube ? 'Guardado en la nube' : 'Guardado en este equipo') : s === 'error' ? 'Error al guardar' : 'Guardando…'; }
+  Object.assign(A, { recalc, cambio, guardarLuego, guardarYa });
+
+  /* ---------- Navegación ---------- */
+  function renderNav() {
+    $('#nav').innerHTML = NAV.map(g => `<div class="nav-g"><div class="nav-gt">${g.g}</div>${g.items.map(([k, t]) => `<a href="#${k}" data-k="${k}" class="${A.vista === k ? 'on' : ''}">${ico(k)}<span>${t}</span></a>`).join('')}</div>`).join('');
+  }
+  function ir(v) {
+    if (!A.vistas[v]) v = 'inicio';
+    A.vista = v;
+    $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.k === v));
+    const el = $('#view'); el.innerHTML = ''; el.scrollTop = 0; window.scrollTo(0, 0);
+    document.body.classList.remove('nav-open');
+    try { A.vistas[v].render(el); enlazar(el); }
+    catch (e) { console.error(e); el.innerHTML = `<div class="card alerta"><h3>Ocurrió un error al mostrar esta sección</h3><pre>${esc(e.stack || e.message)}</pre></div>`; }
+  }
+  A.ir = ir;
+  function actualizarCabecera() {
+    if (!A.P) return;
+    $('#hdr-finca').textContent = A.P.finca.nombre || 'Mi viñedo';
+    const t = A.P.finca; $('#hdr-temp').textContent = `Temporada ${t.inicio.slice(0, 4)}–${t.fin.slice(2, 4)}`;
+    const R = A.R; const chip = $('#hdr-cob');
+    if (R && R.dem.total > 0) { const c = R.sim.cobertura; chip.className = 'chip ' + (c >= 0.995 ? 'verde' : c >= 0.85 ? 'sol' : 'coral'); chip.innerHTML = `${ico('agua')} Cobertura ${Math.round(c * 100)}%`; chip.style.display = ''; }
+    else chip.style.display = 'none';
+    const u = A.user; $('#hdr-user').innerHTML = u ? `${u.foto ? `<img src="${esc(u.foto)}" alt="">` : `<span class="av">${esc((A.P.usuario && A.P.usuario.nombre || u.nombre || '?').slice(0, 1).toUpperCase())}</span>`}<span class="nm">${esc((A.P.usuario && A.P.usuario.nombre) || u.nombre || '')}</span>` : '';
+  }
+
+  /* ---------- Proyecto ---------- */
+  function normalizar(P) {
+    const base = S.proyectoVacio();
+    const merge = (a, b) => { Object.keys(b).forEach(k => { if (a[k] === undefined) a[k] = b[k]; else if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) && a[k] && typeof a[k] === 'object' && !Array.isArray(a[k])) merge(a[k], b[k]); }); return a; };
+    merge(P, base);
+    P.sectores = (P.sectores || []).map(s => S.sectorNuevo(s));
+    if (!P.usuario) P.usuario = { nombre: A.user ? A.user.nombre : '', rol: 'Agricultor', empresa: '' };
+    return P;
+  }
+  async function abrirProyecto(P, guardar) {
+    A.P = normalizar(P);
+    procesarSondas();
+    recalc();
+    if (guardar) await guardarYa();
+    renderNav(); ir(location.hash.slice(1) || 'inicio');
+  }
+  A.abrirProyecto = abrirProyecto; A.normalizar = normalizar;
+
+  /** Procesa lecturas de sondas → consumo diario, líneas de gestión y FI mensual */
+  function procesarSondas() {
+    const P = A.P; if (!P.sondas || !P.sondas.length) return;
+    P.sondas.forEach(s => {
+      if (!s.lecturas || !s.lecturas.length) return;
+      const pr = E.procesarSonda(s.lecturas, s.opciones);
+      // ETo del día: dato real si existe; si no, promedio histórico del mismo día del año
+      const clim = new Map(E.serieTemporada(P.clima.dias, pr.desde, pr.hasta, +P.finca.lat, +P.finca.elev).map(d => [d.fecha, d]));
+      s.etoRespaldo = [...clim.values()].filter(d => !d.origen.startsWith('real')).length;
+      s.diario = pr.dias; s.desde = pr.desde; s.hasta = pr.hasta; s.nLecturas = pr.nLecturas;
+      s.lineasSugeridas = pr.lineas;
+      if (!s.lineas) s.lineas = { nll: +pr.lineas.nll.toFixed(1), ccs: +pr.lineas.ccs.toFixed(1), pr: +pr.lineas.pr.toFixed(1) };
+      const fi = E.factorIrrigacion(pr.dias, clim);
+      s.fiFilas = fi.filas.map(f => ({ fecha: f.fecha, etc: f.etc, eto: f.eto, fi: f.fi }));
+      s.fiCalculado = fi.mensual;
+      s.fiMensual = Object.assign({}, fi.mensual, s.fiAjuste || {});
+    });
+  }
+  A.procesarSondas = procesarSondas;
+
+  /* ---------- Ingreso ---------- */
+  function pantallaLogin(msg) {
+    const fbOk = Auth.configurado();
+    const w = $('#login'); w.style.display = 'flex'; $('#shell').style.display = 'none';
+    w.innerHTML = `<div class="login-card">
+      <div class="login-brand">${logo(56)}<div><h1>CREA RIEGO</h1><p>Plataforma de soporte para la gestión del riego</p></div></div>
+      <p class="login-lead">Planifica tus riegos con el agua que <b>realmente</b> tienes: oferta, demanda, NDVI satelital, suelo y sondas en un solo lugar.</p>
+      ${msg ? `<div class="aviso coral">${esc(msg)}</div>` : ''}
+      ${fbOk ? `<button class="btn google" id="lg-google"><svg viewBox="0 0 48 48" width="20" height="20"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>Continuar con Google</button>
+      <div class="sep"><span>o con tu correo</span></div>
+      <form id="lg-form" class="lg-form">
+        <input type="text" id="lg-nombre" placeholder="Tu nombre (solo para cuenta nueva)" autocomplete="name">
+        <input type="email" id="lg-email" placeholder="correo@ejemplo.cl" required autocomplete="email">
+        <input type="password" id="lg-pass" placeholder="Contraseña (mín. 6 caracteres)" required autocomplete="current-password">
+        <div class="row2"><button class="btn primary" type="submit" data-m="entrar">Entrar</button><button class="btn" type="submit" data-m="crear">Crear cuenta</button></div>
+        <a href="#" id="lg-reset" class="link">¿Olvidaste tu contraseña?</a>
+      </form>
+      <div class="sep"><span>o</span></div>
+      <button class="btn ghost w100" id="lg-local">Usar sin cuenta en este equipo</button>`
+      : `<form id="lg-localform" class="lg-form">
+        <input type="text" id="lg-nombre" placeholder="Tu nombre" required autocomplete="name">
+        <input type="email" id="lg-email" placeholder="Correo (opcional)" autocomplete="email">
+        <select id="lg-rol"><option>Agricultor</option><option>Empresario / administrador</option><option>Asesor de riego</option><option>Estudiante / investigador</option></select>
+        <button class="btn primary w100" type="submit">Entrar</button>
+      </form>
+      <p class="muted small">Modo local: tus datos se guardan en este navegador. Para entrar con cuenta Google y guardar en la nube, configura Firebase en <code>config.js</code> (instrucciones en README).</p>`}
+    </div>`;
+    if (fbOk) {
+      $('#lg-google').onclick = async () => { try { await Auth.google(); } catch (e) { toast(e.message, 'error'); } };
+      let modo = 'entrar';
+      $$('#lg-form [data-m]').forEach(b => b.onclick = () => modo = b.dataset.m);
+      $('#lg-form').onsubmit = async ev => { ev.preventDefault(); try { await Auth.correo($('#lg-email').value.trim(), $('#lg-pass').value, modo === 'crear', $('#lg-nombre').value.trim()); } catch (e) { toast(e.message, 'error'); } };
+      $('#lg-reset').onclick = async ev => { ev.preventDefault(); const em = $('#lg-email').value.trim(); if (!em) return toast('Escribe tu correo primero', 'error'); try { await Auth.recuperar(em); toast('Te enviamos un correo para restablecer la contraseña.'); } catch (e) { toast(e.message, 'error'); } };
+      $('#lg-local').onclick = () => modal({ titulo: 'Usar sin cuenta', html: `<form class="lg-form" onsubmit="return false"><input id="lg2-n" placeholder="Tu nombre"><input id="lg2-e" placeholder="Correo (opcional)"></form><p class="muted small">Los datos quedan solo en este navegador.</p>`, botones: [{ txt: 'Cancelar', v: 'null', cls: 'ghost' }, { txt: 'Entrar', v: 'ok', cls: 'primary' }], validar: (v, w) => { A.temp.lg = { nombre: w.querySelector('#lg2-n').value.trim() || 'Usuario', email: w.querySelector('#lg2-e').value.trim() }; } }).then(v => { if (v === 'ok') entrarLocal(A.temp.lg); });
+    } else {
+      $('#lg-localform').onsubmit = ev => { ev.preventDefault(); entrarLocal({ nombre: $('#lg-nombre').value.trim(), email: $('#lg-email').value.trim(), rol: $('#lg-rol').value }); };
+    }
+  }
+  async function entrarLocal(p) { const u = { uid: 'local', nombre: p.nombre || 'Usuario', email: p.email || '', rol: p.rol, nube: false }; await Auth.perfilLocal(u); await iniciarSesion(u); }
+  async function iniciarSesion(u) {
+    A.user = u; Auth.setUser(u);
+    $('#login').style.display = 'none'; $('#shell').style.display = '';
+    let P = null;
+    try { const id = await Auth.ultimo(); if (id) P = await Auth.cargar(id); } catch (e) { console.warn(e); }
+    if (!P) { const lst = await Auth.listar().catch(() => []); if (lst.length) P = await Auth.cargar(lst[0].id); }
+    if (!P) { P = S.proyectoVacio('Mi viñedo'); P.usuario = { nombre: u.nombre, rol: u.rol || 'Agricultor', empresa: '' }; }
+    if (!P.usuario || !P.usuario.nombre) P.usuario = Object.assign(P.usuario || {}, { nombre: u.nombre });
+    await abrirProyecto(P, true);
+  }
+  A.salir = async () => { await Auth.salir(); A.user = null; location.hash = ''; pantallaLogin(); };
+
+  function logo(sz) {
+    const u = 'g' + Math.random().toString(36).slice(2, 7);
+    return `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" class="logo"><defs><linearGradient id="${u}a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3CC6E0"/><stop offset="1" stop-color="#1F8FB8"/></linearGradient><linearGradient id="${u}b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7DDB9A"/><stop offset="1" stop-color="#2E9E6B"/></linearGradient></defs><rect width="64" height="64" rx="18" fill="#EAF8F0"/><path d="M32 9c8 9.5 12.5 16 12.5 22a12.5 12.5 0 0 1-25 0C19.5 25 24 18.5 32 9z" fill="url(#${u}a)"/><path d="M22 53c0-10 6.5-16 17-16 0 10-6 16-17 16z" fill="url(#${u}b)"/><path d="M22 53l9-9" stroke="#fff" stroke-width="2" stroke-linecap="round"/><circle cx="28" cy="27" r="3" fill="#fff" opacity=".7"/></svg>`;
+  }
+  A.logo = logo;
+
+  /* ---------- Arranque ---------- */
+  async function arrancar() {
+    $('#brand').innerHTML = `${logo(36)}<div><b>CREA RIEGO</b><small>gestión del riego</small></div>`;
+    $('#menu-btn').innerHTML = ico('menu');
+    $('#menu-btn').onclick = () => document.body.classList.toggle('nav-open');
+    $('#scrim').onclick = () => document.body.classList.remove('nav-open');
+    $('#hdr-user').onclick = () => ir('perfil');
+    window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (A.P && v && v !== A.vista) ir(v); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && A.temp.modal && document.body.contains(A.temp.modal)) A.temp.modal.querySelector('[data-v="__x"]').click(); });
+    // botoneras: + / − y valores rápidos
+    document.addEventListener('click', e => {
+      const b = e.target.closest('[data-st],[data-pre]'); if (!b) return;
+      e.preventDefault();
+      const cont = b.closest('.fld, .mini-st'); const i = cont && cont.querySelector('input'); if (!i) return;
+      if (b.dataset.pre !== undefined) { i.value = b.dataset.pre; cont.querySelectorAll('.pre').forEach(x => x.classList.toggle('on', x === b)); }
+      else { const paso = +(i.dataset.paso || i.step || 1) || 1; const base = i.value === '' ? (E.num(i.placeholder) || 0) : E.num(i.value); let nv = Math.round(((base || 0) + paso * +b.dataset.st) * 1000) / 1000; if (i.min !== '' && nv < +i.min) nv = +i.min; if (i.max !== '' && nv > +i.max) nv = +i.max; i.value = nv; }
+      i.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    // tooltips de ayuda
+    document.addEventListener('mouseover', e => { const q = e.target.closest('[data-tip]'); if (q) mostrarTip(q); });
+    document.addEventListener('focusin', e => { const q = e.target.closest('[data-tip]'); if (q) mostrarTip(q); });
+    document.addEventListener('mouseout', e => { if (e.target.closest('[data-tip]')) $('#tip').style.display = 'none'; });
+    let fbOk = false;
+    try { fbOk = await Auth.initFirebase(); } catch (e) { console.warn(e); toast('No se pudo conectar con el servicio de cuentas. Puedes usar el modo local.', 'error'); }
+    if (fbOk) {
+      Auth.onUser(async u => { if (u) { if (!A.user || A.user.uid !== u.uid) await iniciarSesion(u); } else { const pl = await Auth.perfilLocal(); if (pl) await iniciarSesion(pl); else pantallaLogin(); } });
+    } else {
+      const pl = await Auth.perfilLocal().catch(() => null);
+      if (pl) await iniciarSesion(pl); else pantallaLogin();
+    }
+  }
+  function mostrarTip(q) { const t = $('#tip'); t.textContent = q.dataset.tip; t.style.display = 'block'; const r = q.getBoundingClientRect(); const w = Math.min(300, window.innerWidth - 20); t.style.maxWidth = w + 'px'; let x = r.left + r.width / 2 - t.offsetWidth / 2; x = Math.max(10, Math.min(window.innerWidth - t.offsetWidth - 10, x)); t.style.left = x + 'px'; t.style.top = (r.bottom + 8 + window.scrollY) + 'px'; }
+  A.arrancar = arrancar;
+  document.addEventListener('DOMContentLoaded', arrancar);
+})(window);
