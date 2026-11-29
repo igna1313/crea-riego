@@ -378,3 +378,4 @@ details.det[open] summary::after { transform: rotate(180deg); }
 .modal-bg { z-index: 3000; }
 .toasts { z-index: 3100; }
 .tip { z-index: 3200; }
+.est-lista .tbl td { vertical-align: top; }

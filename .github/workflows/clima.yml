@@ -1,0 +1,46 @@
+# CREA RIEGO · actualiza cada día los datos de las estaciones del Limarí
+# (CEAZA-Met, incluye la red INIA de Agrometeorología). No necesita claves.
+name: Actualizar clima de estaciones
+
+on:
+  schedule:
+    - cron: "37 9 * * *"   # todos los días ~06:37 hora de Chile (09:37 UTC)
+  workflow_dispatch: {}     # permite ejecutarla a mano desde la pestaña Actions
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: clima
+  cancel-in-progress: false
+
+jobs:
+  actualizar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Descargar datos diarios
+        run: python3 scripts/actualizar_clima.py
+      - name: Guardar cambios
+        run: |
+          git config user.name "crea-riego-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/clima
+          if git diff --cached --quiet; then
+            echo "Sin datos nuevos"
+          else
+            git commit -m "Clima: datos de estaciones al $(date -u +%Y-%m-%d)"
+            git push
+            echo "publicar=si" >> "$GITHUB_OUTPUT"
+          fi
+        id: guardar
+      - name: Volver a publicar la página
+        if: steps.guardar.outputs.publicar == 'si'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/pages/builds" || echo "La página se actualizará en la próxima publicación"

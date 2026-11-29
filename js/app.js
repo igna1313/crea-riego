@@ -196,6 +196,7 @@
     recalc();
     if (guardar) await guardarYa();
     renderNav(); ir(location.hash.slice(1) || 'inicio');
+    if (A.actualizarEstacionAuto) A.actualizarEstacionAuto();
   }
   A.abrirProyecto = abrirProyecto; A.normalizar = normalizar;
 

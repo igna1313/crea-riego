@@ -10,9 +10,11 @@
       const P = A.P;
       el.innerHTML = cab('Clima y evapotranspiración', 'La ETo (FAO-56 Penman-Monteith) y los grados-día (base 10 °C) mueven toda la demanda. Para los días futuros se usa el promedio histórico de los datos cargados.') +
         `<div class="grid2">
-        ${card(`${ico('clima')} Agrometeorología INIA (recomendado)`, `<ol class="pasos-lista"><li>Entra a <a href="https://agrometeorologia.cl" target="_blank" rel="noopener">agrometeorologia.cl</a> y elige la estación más cercana a tu campo (en el Limarí, las de Ovalle o el valle).</li><li>Descarga los datos <b>diarios</b> de los últimos 3 años (temperatura mínima y máxima, humedad relativa, radiación, viento, precipitación y evapotranspiración) en Excel o CSV.</li><li>Impórtalos aquí. La plataforma reconoce las columnas y calcula la ETo si no viene.</li></ol>
-          <button class="btn primary" id="b-agro">${ico('subir')} Importar archivo de Agromet</button>
-          <details class="mt"><summary class="link">Conexión automática por API (opcional)</summary><p class="small">INIA entrega una API key a quien la solicita (formulario "Solicitud de API agrometeorología" en <a href="https://curso-agrometeorologia.inia.cl/curso/" target="_blank" rel="noopener">curso-agrometeorologia.inia.cl</a>). Cuando la tengas, guárdala aquí junto al código de la estación y se activará la descarga automática.</p><div class="fgrid">${fld('Código de estación Agromet', 'clima.agromet.estacion', { type: 'text', ph: 'ej. 123' })}${fld('API key INIA', 'clima.agromet.apiKey', { type: 'password', ph: 'pendiente' })}</div></details>`)}
+        ${card(`${ico('clima')} Estaciones INIA y CEAZA (conexión automática)`, `<p class="small">La plataforma descarga cada día los datos de las estaciones del Limarí (red INIA de Agrometeorología y CEAZA-Met). Elige la más cercana a tu campo y se cargará sola; cada vez que abras la plataforma se agregan los días nuevos.</p>
+          <div id="est-lista" class="est-lista"><p class="muted small">Buscando estaciones…</p></div>
+          <label class="chk"><input type="checkbox" id="est-reemplazar"><span>Reemplazar el clima que ya tengo cargado</span></label>
+          <p class="muted small">Fuente: <a href="https://www.ceazamet.cl" target="_blank" rel="noopener">CEAZA-Met</a> · red <a href="https://agrometeorologia.cl" target="_blank" rel="noopener">Agrometeorología INIA</a>. Radiación diaria desde W/m² promedio; viento a 2 m; ETo calculada por la estación.</p>
+          <details class="mt"><summary class="link">¿Tienes un archivo descargado de agrometeorologia.cl?</summary><p class="small">También puedes importarlo (Excel o CSV, datos diarios u horarios).</p><button class="btn sm" id="b-agro">${ico('subir')} Importar archivo de Agromet</button></details>`)}
         ${card('Otras fuentes', `<p class="muted small"><b>Tu estación del predio</b> (Davis Vantage Pro2 / WeatherLink), CEAZA-Met o DMC: CSV o Excel, diario u horario.</p><button class="btn" id="b-est">${ico('subir')} Importar archivo de estación</button>
           <p class="muted small mt"><b>Respaldo:</b> estación virtual Open-Meteo (modelo, no estación) para completar vacíos o pronosticar 16 días en (${n0(P.finca.lat, 4)}, ${n0(P.finca.lon, 4)}).</p><button class="btn ghost" id="b-om">${ico('bajar')} Descargar estación virtual</button><div id="om-prog" class="small muted"></div>`)}
         </div>
@@ -21,9 +23,27 @@
       $('#b-om').onclick = () => this.openMeteo();
       $('#b-est').onclick = () => this.importar();
       $('#b-agro').onclick = () => this.importar('Agromet INIA');
-      P.clima.agromet = P.clima.agromet || {};
+      this.estaciones();
       $('#b-ev').onclick = () => { P.oferta.lluviasAtipicas.push({ fecha: P.finca.inicio, mm: 10, nota: '' }); this.eventos(); A.cambio(); };
       this.eventos(); this.salidas(el);
+    },
+    async estaciones() {
+      const P = A.P, box = $('#est-lista'); if (!box) return;
+      let idx;
+      try { idx = await cargarIndiceEstaciones(); }
+      catch (e) { box.innerHTML = `<p class="aviso sol small">No se pudo leer la lista de estaciones (${esc(e.message)}). Si abriste la plataforma como archivo en tu computador, usa la dirección web.</p>`; return; }
+      const lat = +P.finca.lat, lon = +P.finca.lon;
+      const est = idx.estaciones.filter(e => e.n > 30).map(e => Object.assign({}, e, { km: distKm(lat, lon, e.lat, e.lon), inactiva: !e.hasta || (Date.now() - Date.parse(e.hasta)) > 45 * 864e5 })).sort((a, b) => (a.inactiva - b.inactiva) || (a.km - b.km));
+      const actual = P.clima.estacionAuto;
+      box.innerHTML = `<div class="tabla-wrap alto"><table class="tbl compacta clickable"><thead><tr><th></th><th>Estación</th><th>Distancia</th><th>Datos</th><th>ETo</th></tr></thead><tbody>${est.map((e, i) => `<tr data-est="${esc(e.cod)}" class="${e.cod === actual ? 'sel' : ''}"><td><input type="radio" name="est" value="${esc(e.cod)}" ${e.cod === actual || (!actual && i === 0) ? 'checked' : ''}></td><td><b>${esc(e.nombre)}</b><br><small class="muted">${esc(e.cod)} · ${n0(e.alt)} m s.n.m.</small></td><td>${n0(e.km, 1)} km</td><td><small>${esc(e.desde || '')} →<br>${esc(e.hasta || '')}</small>${e.inactiva ? '<br><span class="chip sol sm">sin datos recientes</span>' : ''}</td><td>${e.conEto ? '<span class="chip verde sm">sí</span>' : '<span class="chip sol sm">se calcula</span>'}</td></tr>`).join('')}</tbody></table></div>
+        <div class="row wrap"><button class="btn primary" id="b-est-usar">${ico('bajar')} Usar estación seleccionada</button>${actual ? `<span class="chip verde">Conectada: ${esc((est.find(e => e.cod === actual) || {}).nombre || actual)}</span>` : ''}</div><p class="muted small">Lista actualizada: ${esc((idx.actualizado || '').replace('T', ' ').replace('Z', ' UTC'))}</p>`;
+      $$('[data-est]', box).forEach(tr => tr.onclick = ev => { if (ev.target.type !== 'radio') tr.querySelector('input').checked = true; });
+      $('#b-est-usar').onclick = async () => {
+        const cod = (box.querySelector('input[name=est]:checked') || {}).value; if (!cod) return;
+        const b = $('#b-est-usar'); b.disabled = true; b.textContent = 'Descargando…';
+        try { const n = await A.usarEstacion(cod, { reemplazar: $('#est-reemplazar').checked }); toast(`Estación conectada: ${n} días de clima cargados`); this.render($('#view')); A.enlazar($('#view')); }
+        catch (e) { toast('No se pudo cargar la estación: ' + e.message, 'error'); b.disabled = false; b.textContent = 'Usar estación seleccionada'; }
+      };
     },
     eventos() {
       const P = A.P, box = $('#eventos'); if (!box) return;
@@ -126,6 +146,48 @@
       const bd = $('#b-climdel'); if (bd) bd.onclick = async () => { if (await confirmar('¿Borrar todos los datos de clima cargados?', 'Borrar')) { P.clima = { fuente: '', dias: [] }; A.cambio(); this.salidas(el); } };
     }
   };
+  /* ---- Estaciones automáticas (archivos data/clima generados a diario por GitHub Actions) ---- */
+  let indiceEst = null;
+  async function cargarIndiceEstaciones() {
+    if (indiceEst) return indiceEst;
+    const r = await fetch('data/clima/estaciones.json', { cache: 'no-cache' });
+    if (!r.ok) throw new Error('respuesta ' + r.status);
+    const j = await r.json(); if (!j || !Array.isArray(j.estaciones)) throw new Error('formato inesperado');
+    indiceEst = j; return j;
+  }
+  function distKm(a, b, c, d) { const R = 6371, t = Math.PI / 180, x = Math.sin((c - a) * t / 2) ** 2 + Math.cos(a * t) * Math.cos(c * t) * Math.sin((d - b) * t / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); }
+  async function descargarEstacion(cod) {
+    if (!/^[A-Za-z0-9_-]{1,20}$/.test(cod)) throw new Error('código de estación no válido');
+    const r = await fetch(`data/clima/${encodeURIComponent(cod)}.json`, { cache: 'no-cache' });
+    if (!r.ok) throw new Error('respuesta ' + r.status);
+    const j = await r.json(); const col = j.columnas || ['fecha', 'tmin', 'tmax', 'tmed', 'hr', 'rs', 'u2', 'pp', 'eto'];
+    const dias = (j.dias || []).filter(f => Array.isArray(f) && /^\d{4}-\d{2}-\d{2}$/.test(f[0])).map(f => { const d = { fecha: f[0] }; col.forEach((k, i) => { if (i > 0 && typeof f[i] === 'number' && isFinite(f[i])) d[k] = f[i]; }); return d; });
+    return { meta: j, dias };
+  }
+  /** Conecta la finca a una estación: carga sus datos y la recuerda para actualizar sola */
+  A.usarEstacion = async function (cod, op) {
+    op = op || {}; const P = A.P;
+    const { meta, dias } = await descargarEstacion(cod);
+    if (op.reemplazar) P.clima = { fuente: '', dias: [] };
+    const fuente = `Estación ${meta.nombre} (${meta.cod}) · CEAZA-Met/INIA`;
+    fusionarClima(dias, fuente);
+    P.clima.estacionAuto = cod; P.clima.estacionNombre = meta.nombre; P.clima.estacionActualizada = meta.actualizado;
+    if (isFinite(+meta.alt) && meta.alt > 0 && !P.finca._elevManual) P.finca.elev = Math.round(meta.alt);
+    A.procesarSondas(); A.cambio();
+    return dias.length;
+  };
+  /** Al abrir la plataforma: agrega los días nuevos de la estación conectada (una vez por sesión) */
+  A.actualizarEstacionAuto = async function () {
+    const P = A.P; if (!P || !P.clima || !P.clima.estacionAuto || A.temp.estacionRevisada === P.id) return;
+    A.temp.estacionRevisada = P.id;
+    try {
+      const ult = (P.clima.dias || []).reduce((m, d) => d.fecha > m ? d.fecha : m, '');
+      const { meta, dias } = await descargarEstacion(P.clima.estacionAuto);
+      const nuevos = dias.filter(d => d.fecha > E.addDays(ult || '1900-01-01', -5));
+      if (nuevos.length) { fusionarClima(nuevos, `Estación ${meta.nombre} (${meta.cod}) · CEAZA-Met/INIA`); P.clima.estacionActualizada = meta.actualizado; A.procesarSondas(); A.cambio(); }
+    } catch (e) { console.warn('Actualización de estación', e); }
+  };
+
   function fusionarClima(dias, fuente) {
     const P = A.P, map = new Map((P.clima.dias || []).map(d => [d.fecha, d]));
     dias.forEach(d => { const prev = map.get(d.fecha); if (prev && prev.pron === undefined && d.pron) return; map.set(d.fecha, Object.assign({}, d.pron ? {} : prev, d)); });
