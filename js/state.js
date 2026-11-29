@@ -25,8 +25,10 @@
       sectores: [],
       clima: { fuente: '', dias: [] },
       ndvi: { proveedor: 'earth-search', ultimaFecha: null, escenas: [], porSector: {}, mapa: null },
-      cem: { puntos: [], campo: '', unidad: 'mS/m' },
+      cem: { puntos: [], campo: '', unidad: 'mS/m', capas: [] },
       sondas: [],
+      registros: [],
+      bitacora: [],
       zonas: null,
       oferta: {
         // Modo de la planilla: acciones × l/s por acción × desmarque × eficiencia × horas de turno × turnos
@@ -218,6 +220,11 @@
     if (N.clima && !Array.isArray(N.clima.dias)) N.clima.dias = [];
     if (N.sondas && !Array.isArray(N.sondas)) N.sondas = [];
     if (N.historico && !Array.isArray(N.historico)) N.historico = [];
+    // Registro de campo y bitácora: solo objetos con campos de texto acotados
+    N.registros = Array.isArray(N.registros) ? N.registros.filter(r => esObj(r) && fecha(r.fecha) && Array.isArray(r.sectores)).slice(-20000).map(r => { ['nota', 'producto', 'objetivo', 'labor', 'variable', 'unidad', 'via', 'u'].forEach(k => { if (r[k] != null) r[k] = txt(r[k], k === 'nota' ? 500 : 80); }); r.sectores = r.sectores.map(x => txt(x, 20)); return r; }) : [];
+    N.bitacora = Array.isArray(N.bitacora) ? N.bitacora.filter(esObj).slice(-3000).map(b => ({ t: txt(b.t, 30), u: txt(b.u, 80), uid: txt(b.uid, 64), e: txt(b.e, 120), s: txt(b.s, 30), a: txt(b.a, 400) })) : [];
+    if (N.cem && N.cem.capas && !Array.isArray(N.cem.capas)) N.cem.capas = [];
+    if (N.cem && Array.isArray(N.cem.capas)) N.cem.capas = N.cem.capas.filter(esObj).slice(0, 20).map(c => { c.nombre = txt(c.nombre, 40); c.unidad = txt(c.unidad, 12); c.id = txt(c.id, 20); c.puntos = Array.isArray(c.puntos) ? c.puntos.filter(q => esObj(q) && isFinite(+q.lat) && isFinite(+q.lon) && isFinite(+q.v)).slice(0, 60000) : []; return c; });
     ['__proto__', 'constructor', 'prototype'].forEach(k => { delete N[k]; });
     return N;
   }

@@ -27,6 +27,9 @@
     historico: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3.5 2',
     ayuda: 'M5 4.5A1.5 1.5 0 0 1 6.5 3H19v16H6.5A1.5 1.5 0 0 0 5 20.5zM5 4.5v16M9 7h6',
     perfil: 'M12 12a4.2 4.2 0 1 0 0-8.4 4.2 4.2 0 0 0 0 8.4zM4 21a8 8 0 0 1 16 0',
+    cuaderno: 'M6 3h11a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8 7h6M8 11h6M8 15h4M4 17.5A2 2 0 0 1 6 16h12',
+    bitacora: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
+    admin: 'M12 3l7 3v5.5c0 4.3-3 8-7 9.5-4-1.5-7-5.2-7-9.5V6zM9 12l2 2 4-4',
     mas: 'M12 5v14M5 12h14', subir: 'M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3', bajar: 'M12 4v12M7 11l5 5 5-5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3',
     basura: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13', lupa: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM20 20l-4.8-4.8', menu: 'M4 7h16M4 12h16M4 17h16', ok: 'M5 12.5l4.5 4.5L19 7.5', x: 'M6 6l12 12M18 6L6 18', foco: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3'
   };
@@ -35,9 +38,10 @@
 
   const NAV = [
     { g: 'Resumen', items: [['inicio', 'Inicio']] },
-    { g: 'Mi campo', items: [['campo', 'Mapa y polígonos'], ['sectores', 'Sectores de riego'], ['satelite', 'Satélite · NDVI'], ['suelo', 'Suelo · CEM y zonas']] },
+    { g: 'Mi campo', items: [['campo', 'Mapa y polígonos'], ['sectores', 'Sectores de riego'], ['satelite', 'Satélite · índices'], ['suelo', 'Suelo · CEM y zonas']] },
     { g: 'Datos', items: [['clima', 'Clima y ETo'], ['sondas', 'Sondas de humedad']] },
     { g: 'Agua', items: [['agua', 'Agua disponible'], ['demanda', 'Demanda y Kc'], ['programa', 'Programa de riego'], ['balance', 'Balance y recomendaciones'], ['historico', 'Comparar con histórico']] },
+    { g: 'Registro', items: [['cuaderno', 'Cuaderno de campo'], ['bitacora', 'Bitácora de cambios']] },
     { g: 'Ayuda', items: [['ayuda', 'Fórmulas y glosario'], ['perfil', 'Mi cuenta y fincas']] }
   ];
 
@@ -151,7 +155,7 @@
   }
   async function guardarYa() {
     clearTimeout(tSave);
-    try { await Auth.guardar(A.P); setEstadoGuardado('ok'); }
+    try { if (A.registrarCambios) A.registrarCambios(); await Auth.guardar(A.P); setEstadoGuardado('ok'); }
     catch (e) { console.error(e); setEstadoGuardado('error'); toast('No se pudo guardar: ' + e.message, 'error'); }
   }
   function setEstadoGuardado(s) { const e = $('#save-state'); if (!e) return; e.className = 'save ' + s; e.textContent = s === 'ok' ? (Auth.user && Auth.user.nube ? 'Guardado en la nube' : 'Guardado en este equipo') : s === 'error' ? 'Error al guardar' : 'Guardando…'; }
@@ -195,6 +199,7 @@
     A.P = normalizar(P);
     procesarSondas();
     recalc();
+    A.temp.snapBit = null; A.temp.snapBitId = null; if (A.registrarCambios) A.registrarCambios();
     if (guardar) await guardarYa();
     renderNav(); ir(location.hash.slice(1) || 'inicio');
     if (A.actualizarEstacionAuto) A.actualizarEstacionAuto();
