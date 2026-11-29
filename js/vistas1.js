@@ -101,10 +101,10 @@
         });
         if (v !== 'ok') return;
         const s = S.sectorNuevo(Object.assign({}, A.temp.nuevo, { geom: gj, areaHa: +area.toFixed(3) }));
-        A.P.sectores.push(s); Geo.dibujarSectores(A.P.sectores); A.cambio(); refrescarLista(); toast('Sector agregado: ' + esc(s.nombre));
+        A.P.sectores.push(s); Geo.dibujarSectores(A.P.sectores); A.cambio(); refrescarLista(); toast('Sector agregado: ' + s.nombre);
       },
       onEdit: (id, gj) => { const s = A.P.sectores.find(x => x.id === id); if (!s) return; s.geom = gj; if (!s.areaManual) s.areaHa = +Geo.areaHa(gj).toFixed(3); A.cambio(); refrescarLista(); },
-      onRemove: id => { const i = A.P.sectores.findIndex(x => x.id === id); if (i < 0) return; const [s] = A.P.sectores.splice(i, 1); A.cambio(); refrescarLista(); toast('Sector eliminado: ' + esc(s.nombre)); },
+      onRemove: id => { const i = A.P.sectores.findIndex(x => x.id === id); if (i < 0) return; const [s] = A.P.sectores.splice(i, 1); A.cambio(); refrescarLista(); toast('Sector eliminado: ' + s.nombre); },
       onClick: id => { const it = $(`.sec-item[data-id="${id}"]`); if (it) { $$('.sec-item').forEach(x => x.classList.remove('sel')); it.classList.add('sel'); it.scrollIntoView({ block: 'nearest' }); } }
     };
   }
@@ -163,6 +163,7 @@
         const q = $('#q-lugar').value.trim(); if (!q) return;
         try {
           const res = await Geo.buscarLugar(q);
+          if (res.length === 1 && res[0].nombre === 'Coordenadas') { Geo.irA(res[0].lat, res[0].lon, 17); $('#lugares').innerHTML = ''; return; }
           $('#lugares').innerHTML = res.length ? res.map((r, i) => `<button class="lugar" data-i="${i}">${esc(r.nombre)}</button>`).join('') : '<span class="muted">Sin resultados</span>';
           $$('#lugares .lugar').forEach(b => b.onclick = async () => { const r = res[+b.dataset.i]; Geo.irA(r.lat, r.lon, 16); $('#lugares').innerHTML = ''; if (!A.P.sectores.length || await confirmar('¿Usar este punto como ubicación de la finca? (se usa para el clima y la ETo)', 'Usar ubicación')) { A.P.finca.lat = +r.lat.toFixed(6); A.P.finca.lon = +r.lon.toFixed(6); if (!A.P.finca.ubicacion) A.P.finca.ubicacion = r.nombre.split(',').slice(0, 2).join(','); A.cambio(); } });
         } catch (e) { toast(e.message, 'error'); }
@@ -193,12 +194,13 @@
     render(el) {
       const P = A.P;
       el.innerHTML = cab('Sectores de riego', 'Cada sector es una unidad de riego independiente. Completa su variedad, marco de plantación y equipo de riego.', `<button class="btn primary" id="b-add">${ico('mas')} Agregar sector</button>`) +
-        (P.sectores.length ? card('', `<div class="tabla-wrap"><table class="tbl edit"><thead><tr>${COLS.map(c => `<th>${c[1]}</th>`).join('')}<th>Precip. sistema</th><th>Plantas/ha</th><th></th></tr></thead><tbody>${P.sectores.map(s => `<tr data-id="${s.id}">${COLS.map(([k, , t, op]) => `<td>${t === 'sel' ? `<select data-s="${k}" ${k === 'prioridad' ? 'data-num' : ''}>${op.map(o => { const [v, tx] = Array.isArray(o) ? o : [o, o]; return `<option value="${v}" ${String(s[k]) === String(v) ? 'selected' : ''}>${tx}</option>`; }).join('')}</select>` : `<input data-s="${k}" ${t === 'num' ? 'type="number" step="any"' : 'type="text"'} value="${esc(k === 'areaHa' ? (+s[k] || 0).toFixed(3) : s[k])}" ${k === 'lamMaxRiego' ? `placeholder="${P.programa.lamMaxRiego}"` : ''} ${k === 'areaHa' && s.geom && !s.areaManual ? 'title="Calculada desde el polígono"' : ''}>`}</td>`).join('')}<td data-o="pp">${E.ppSistema(s).toFixed(2)} mm/h</td><td data-o="ph">${n0(10000 / ((+s.entreHilera || 2.2) * (+s.sobreHilera || 0.8)))}</td><td><button class="icon-btn" data-dup="${s.id}" title="Duplicar">${ico('mas')}</button><button class="icon-btn" data-del="${s.id}" title="Eliminar">${ico('basura')}</button></td></tr>`).join('')}</tbody></table></div><p class="muted small">Precipitación del sistema = caudal × líneas / (distancia entre goteros × entre hilera). La lámina máxima por riego se toma de la sonda (NLL − PR) si existe; si no, del valor general del programa.</p>`) : sinSectores()) +
+        (P.sectores.length ? card('', `<div class="tabla-wrap"><table class="tbl edit"><thead><tr>${COLS.map(c => `<th>${c[1]}</th>`).join('')}<th>Precip. sistema</th><th>Plantas/ha</th><th>Zona</th><th></th></tr></thead><tbody>${P.sectores.map(s => `<tr data-id="${s.id}">${COLS.map(([k, , t, op]) => `<td>${t === 'sel' ? `<select data-s="${k}" ${k === 'prioridad' ? 'data-num' : ''}>${op.map(o => { const [v, tx] = Array.isArray(o) ? o : [o, o]; return `<option value="${v}" ${String(s[k]) === String(v) ? 'selected' : ''}>${tx}</option>`; }).join('')}</select>` : `<input data-s="${k}" ${t === 'num' ? 'type="number" step="any" min="0"' : 'type="text" maxlength="60"'} value="${esc(k === 'areaHa' ? (+s[k] || 0).toFixed(3) : s[k])}" ${k === 'lamMaxRiego' ? `placeholder="${P.programa.lamMaxRiego}"` : ''} ${k === 'areaHa' && s.geom && !s.areaManual ? 'title="Calculada desde el polígono"' : ''}>`}</td>`).join('')}<td data-o="pp">${E.ppSistema(s).toFixed(2)} mm/h</td><td data-o="ph">${n0(10000 / ((+s.entreHilera || 2.2) * (+s.sobreHilera || 0.8)))}</td><td>${s.zonaManejo ? `<span class="cl dom" style="--c:${C.CLUSTER_COLORS[(s.zonaManejo + 1) % 7]}">Z${s.zonaManejo}</span>` : '–'}</td><td><button class="icon-btn" data-dup="${s.id}" title="Duplicar">${ico('mas')}</button><button class="icon-btn" data-del="${s.id}" title="Eliminar">${ico('basura')}</button></td></tr>`).join('')}</tbody></table></div><p class="muted small">Precipitación del sistema = caudal × líneas / (distancia entre goteros × entre hilera). La lámina máxima por riego se toma de la sonda (NLL − PR) si existe; si no, del valor general del programa.</p>`) : sinSectores()) +
         `<div id="detalles">${P.sectores.map(s => detalleSector(s)).join('')}</div>`;
       $('#b-add').onclick = () => { const s = S.sectorNuevo({ nombre: 'Sector ' + (P.sectores.length + 1), areaHa: 1, areaManual: true }); P.sectores.push(s); A.cambio(); this.render(el); A.enlazar(el); };
       $$('tr[data-id] [data-s]', el).forEach(i => i.addEventListener('change', () => {
         const s = P.sectores.find(x => x.id === i.closest('tr').dataset.id), k = i.dataset.s;
-        let v = i.type === 'number' || i.dataset.num !== undefined ? E.num(i.value) : i.value; if (i.type === 'number' && i.value === '') v = '';
+        let v = i.type === 'number' || i.dataset.num !== undefined ? E.num(i.value) : i.value.slice(0, 60); if (i.type === 'number' && i.value === '') v = '';
+        if (typeof v === 'number') { if (!isFinite(v) || v < 0) { v = isFinite(v) ? 0 : ''; i.value = v; } }
         s[k] = v; if (k === 'areaHa') s.areaManual = true;
         const tr = i.closest('tr'); $('[data-o="pp"]', tr).textContent = E.ppSistema(s).toFixed(2) + ' mm/h'; $('[data-o="ph"]', tr).textContent = n0(10000 / ((+s.entreHilera || 2.2) * (+s.sobreHilera || 0.8)));
         if (k === 'metodoKc' || k === 'nombre' || k === 'variedad') { const d = $(`#det-${s.id}`); if (d) d.outerHTML = detalleSector(s); enlazarDetalles(el); }
@@ -286,7 +288,7 @@
     async buscar() {
       const T = A.temp.sat, b = $('#b-esc'); b.disabled = true; b.textContent = 'Buscando…';
       try { T.escenas = await Geo.buscarEscenas(A.P.sectores, T.desde, T.hasta, +T.nubes, T.prov); A.P.ndvi.proveedor = T.prov; this.listar(T.escenas); if (!T.escenas.length) toast('No hay imágenes con esa nubosidad en el período. Prueba ampliar fechas o nubosidad.'); }
-      catch (e) { console.error(e); toast('No se pudo consultar el catálogo: ' + esc(e.message) + '. Prueba con el otro catálogo o importa un GeoTIFF.', 'error'); }
+      catch (e) { console.error(e); toast('No se pudo consultar el catálogo: ' + e.message + '. Prueba con el otro catálogo o importa un GeoTIFF.', 'error'); }
       b.disabled = false; b.innerHTML = ico('lupa') + ' Buscar imágenes';
     },
     listar(esc_) {
@@ -304,7 +306,7 @@
         const esc_ = lista[i];
         const msg = t => pg.innerHTML = `<div class="bar"><i style="width:${(i / lista.length * 100).toFixed(0)}%"></i></div><small>${esc_.fecha}: ${t}</small>`;
         try { const r = await Geo.ndviEscena(esc_, A.P.sectores, msg); msg('agrupando (k-medias + Silhouette)…'); await new Promise(r => setTimeout(r, 10)); registrarNDVI(r, 'Sentinel-2'); ok++; }
-        catch (e) { console.error(e); toast(`${esc_.fecha}: ${esc(e.message)}`, 'error'); if (/fetch|network|CORS|Failed/i.test(e.message) && i === 0) { toast('El navegador no pudo leer las imágenes. Prueba con el catálogo "Planetary Computer" o importa un GeoTIFF.', 'error'); break; } }
+        catch (e) { console.error(e); toast(`${esc_.fecha}: ${e.message}`, 'error'); if (/fetch|network|CORS|Failed/i.test(e.message) && i === 0) { toast('El navegador no pudo leer las imágenes. Prueba con el catálogo "Planetary Computer" o importa un GeoTIFF.', 'error'); break; } }
       }
       pg.innerHTML = ok ? `<small>Listo: ${ok} imagen(es) procesadas.</small>` : '';
       bc.disabled = false;
@@ -317,7 +319,7 @@
       const v = await modal({ titulo: 'Importar GeoTIFF', html: `<p class="muted">${esc(f.name)}</p><div class="fgrid">${fld('Fecha de la imagen', 'fecha', { type: 'date', obj: A.temp.tif })}${fld('La imagen ya es NDVI (1 banda)', 'esNDVI', { type: 'checkbox', obj: A.temp.tif })}${fld('Banda roja (si no es NDVI)', 'red', { obj: A.temp.tif, step: 1 })}${fld('Banda infrarroja NIR', 'nir', { obj: A.temp.tif, step: 1 })}</div>`, botones: [{ txt: 'Cancelar', v: 'null', cls: 'ghost' }, { txt: 'Procesar', v: 'ok', cls: 'primary' }], onOpen: w => A.enlazar(w, A.temp.tif, () => { }) });
       if (v !== 'ok') return;
       try { toast('Procesando imagen…'); const r = await Geo.ndviDesdeArchivo(f, A.P.sectores, A.temp.tif); registrarNDVI(r, 'GeoTIFF ' + f.name); A.cambio(); this.selFecha(); pintarCapas('ndvi'); this.salidas($('#view')); toast('NDVI importado'); }
-      catch (e) { console.error(e); toast('No se pudo leer el GeoTIFF: ' + esc(e.message), 'error'); }
+      catch (e) { console.error(e); toast('No se pudo leer el GeoTIFF: ' + e.message, 'error'); }
     },
     async importarCSV() {
       const f = await pedirArchivo('.csv,.txt,.xlsx,.xls'); if (!f) return;
@@ -441,11 +443,11 @@
       const tieneNDVI = P.sectores.some(s => ndviDomUltimo(s.id) != null);
       const zr = P.zonas;
       z.innerHTML = card('Zonas de manejo', `<p class="muted">Agrupa automáticamente con k-medias + Silhouette usando <b>variedad</b>, <b>suelo (CEM)</b> y <b>vigor (NDVI)</b>. Si falta la variedad o el CEM, usa lo disponible.</p>
-        <div class="row wrap"><label class="chk"><input type="checkbox" id="z-var" ${A.temp.zVar !== false ? 'checked' : ''}><span>Considerar variedad</span></label><button class="btn primary" id="b-zonas" ${tieneNDVI || pts.length ? '' : 'disabled'}>Clusterizar sectores</button><button class="btn" id="b-zpix" ${A.ultimaFechaMapa() ? '' : 'disabled'}>Mapa de zonas por píxel (vigor × suelo)</button></div>
+        <p class="small"><span class="chip verde sm">automático</span> Las zonas se recalculan solas cada vez que cambian el NDVI, el CEM o la variedad de un sector.</p><div class="row wrap"><label class="chk"><input type="checkbox" id="z-var" ${!(P.zonasCfg && P.zonasCfg.usarVariedad === false) ? 'checked' : ''}><span>Considerar variedad</span></label><button class="btn" id="b-zonas" ${tieneNDVI || pts.length ? '' : 'disabled'}>Recalcular ahora</button><button class="btn" id="b-zpix" ${A.ultimaFechaMapa() ? '' : 'disabled'}>Mapa de zonas por píxel (vigor × suelo)</button></div>
         ${zr && zr.ok ? `<div class="grid2 mt"><div><div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Zona</th><th>Sectores</th><th>Variedades</th><th>NDVI</th><th>CEM</th><th>Superficie</th></tr></thead><tbody>${Array.from({ length: zr.k }, (_, i) => { const ss = zr.asignacion.filter(a => a.zona === i + 1).map(a => P.sectores.find(s => s.id === a.id)).filter(Boolean); return `<tr><td><span class="cl dom" style="--c:${C.CLUSTER_COLORS[(i + 2) % 7]}">Zona ${i + 1}</span></td><td>${ss.map(s => esc(s.nombre)).join(', ')}</td><td>${[...new Set(ss.map(s => s.variedad))].join(', ')}</td><td>${n0(E.mean(ss.map(s => ndviDomUltimo(s.id) ?? NaN)), 2)}</td><td>${n0(E.mean(ss.map(s => s.cemMedia ?? NaN)), 1)}</td><td>${n0(E.sum(ss.map(s => +s.areaHa || 0)), 2)} ha</td></tr>`; }).join('')}</tbody></table></div><p class="muted small">Criterios usados: ${zr.criterios.join(', ')}. k = ${zr.k} (mayor Silhouette).</p></div><div><h4>Silhouette</h4><div id="ch-zsil"></div></div></div>` : (zr && !zr.ok ? `<p class="aviso sol">${esc(zr.msg)}</p>` : '')}
         <div data-out="zpix"></div>`);
-      $('#z-var').onchange = e => A.temp.zVar = e.target.checked;
-      $('#b-zonas').onclick = () => { const r = E.zonasSectores(P.sectores.map(s => ({ id: s.id, variedad: s.variedad, ndviDom: ndviDomUltimo(s.id) ?? NaN, cemMedia: s.cemMedia ?? NaN })), { usarVariedad: A.temp.zVar !== false }); P.zonas = r; if (r.ok) r.asignacion.forEach(a => { const s = P.sectores.find(x => x.id === a.id); if (s) s.zonaManejo = a.zona; }); A.cambio(); this.salidas(el); pintarZonasSector(); };
+      $('#z-var').onchange = e => { P.zonasCfg = Object.assign({}, P.zonasCfg, { usarVariedad: e.target.checked }); A.temp.firmaZonas = null; A.autoZonas(); A.cambio(); this.salidas(el); pintarZonasSector(); };
+      $('#b-zonas').onclick = () => { A.temp.firmaZonas = null; A.autoZonas(); A.cambio(); this.salidas(el); pintarZonasSector(); toast('Zonas recalculadas'); };
       $('#b-zpix').onclick = () => this.zonasPixel();
       if (zr && zr.ok && $('#ch-zsil')) C.chart($('#ch-zsil'), { x: zr.silScores.map(q => 'k=' + q.k), height: 200, legend: false, series: [{ name: 'Silhouette', type: 'bar', color: COL.riego, values: zr.silScores.map(q => q.s) }], fmtDec: 3 });
       const zp = A.temp.zpixRes; if (zp && $('[data-out="zpix"]', el)) $('[data-out="zpix"]', el).innerHTML = `<h4 class="mt">Zonas homogéneas por píxel (${zp.fecha})</h4><div class="chips">${zp.clusters.map((c, i) => `<span class="cl" style="--c:${C.CLUSTER_COLORS[(i + 2) % 7]}">Z${i + 1}: NDVI ${n0(c.centro[0], 2)}${c.centro.length > 1 ? ' · CEM ' + n0(c.centro[1], 1) : ''} · ${n0(c.areaHa, 2)} ha</span>`).join('')}</div><p class="muted small">k = ${zp.k} por Silhouette. Útil para ubicar sondas en sitios representativos.</p>`;
@@ -466,6 +468,17 @@
   };
   function ndviDomUltimo(sid) { const r = (A.P.ndvi.porSector || {})[sid]; if (!r || !r.serie || !r.serie.length) return null; const v = r.serie.filter(x => !x.nubosa); return v.length ? v[v.length - 1].ndviDom : null; }
   A.ndviDomUltimo = ndviDomUltimo;
+  /** Zonas de manejo automáticas: variedad + suelo (CEM) + vigor (NDVI); si falta algo usa lo disponible */
+  A.autoZonas = function () {
+    const P = A.P; if (!P || P.sectores.length < 3) return;
+    const datos = P.sectores.map(s => ({ id: s.id, variedad: s.variedad, ndviDom: ndviDomUltimo(s.id) ?? NaN, cemMedia: s.cemMedia ?? NaN }));
+    if (!datos.some(d => isFinite(d.ndviDom) || isFinite(d.cemMedia))) return;
+    const firma = JSON.stringify([datos, P.zonasCfg]);
+    if (A.temp.firmaZonas === firma) return; A.temp.firmaZonas = firma;
+    const r = E.zonasSectores(datos, { usarVariedad: !(P.zonasCfg && P.zonasCfg.usarVariedad === false) });
+    P.zonas = r;
+    P.sectores.forEach(s => { const a = r.ok && r.asignacion.find(x => x.id === s.id); s.zonaManejo = a ? a.zona : null; });
+  };
   function calcularCEMSectores() {
     const P = A.P, pts = P.cem.puntos || [];
     P.sectores.forEach(s => {

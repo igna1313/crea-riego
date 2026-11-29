@@ -2,10 +2,10 @@
 (function (root) {
   'use strict';
   const LIB = {
-    leafletJS: 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
-    leafletCSS: 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css',
-    pmJS: 'https://unpkg.com/@geoman-io/leaflet-geoman-free@2.17.0/dist/leaflet-geoman.min.js',
-    pmCSS: 'https://unpkg.com/@geoman-io/leaflet-geoman-free@2.17.0/dist/leaflet-geoman.css'
+    leafletJS: 'vendor/leaflet/leaflet.js',
+    leafletCSS: 'vendor/leaflet/leaflet.css',
+    pmJS: 'vendor/geoman/leaflet-geoman.min.js',
+    pmCSS: 'vendor/geoman/leaflet-geoman.css'
   };
   const STAC = {
     'earth-search': { url: 'https://earth-search.aws.element84.com/v1/search', col: 'sentinel-2-l2a', red: 'red', nir: 'nir', scl: 'scl', nombre: 'Element 84 Earth Search (AWS)' },

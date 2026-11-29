@@ -109,5 +109,6 @@
   async function perfilLocal(p) { if (p === undefined) return await lget('meta', 'perfilLocal'); await lput('meta', 'perfilLocal', p); }
   function setUser(u) { user = u; }
 
-  root.Auth = { configurado, initFirebase, onUser, google, correo, recuperar, salir, listar, guardar, cargar, ultimo, borrar, perfilLocal, setUser, get user() { return user; } };
+  async function borrarLocal(id) { await ldel('proyectos', id); }
+  root.Auth = { borrarLocal, configurado, initFirebase, onUser, google, correo, recuperar, salir, listar, guardar, cargar, ultimo, borrar, perfilLocal, setUser, get user() { return user; } };
 })(window);

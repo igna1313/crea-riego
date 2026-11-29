@@ -50,7 +50,7 @@
         fusionarClima(dias, 'Open-Meteo (estación virtual)');
         pg.textContent = `Listo: ${dias.length} días (${dias[0].fecha} a ${dias[dias.length - 1].fecha}).`;
         A.procesarSondas(); A.cambio(); this.salidas($('#view'));
-      } catch (e) { console.error(e); pg.textContent = ''; toast('No se pudo descargar: ' + esc(e.message), 'error'); }
+      } catch (e) { console.error(e); pg.textContent = ''; toast('No se pudo descargar: ' + e.message, 'error'); }
       b.disabled = false;
     },
     async importar(fuente) {

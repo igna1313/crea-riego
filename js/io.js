@@ -2,9 +2,10 @@
 (function (root) {
   'use strict';
   const CDN = {
-    xlsx: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js',
-    geotiff: 'https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js',
-    proj4: 'https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.11.0/proj4.js'
+    // Librerías alojadas en el mismo sitio (vendor/): no dependen de servidores externos
+    xlsx: 'vendor/xlsx.full.min.js',
+    geotiff: 'vendor/geotiff.js',
+    proj4: 'vendor/proj4.js'
   };
   const loaded = {};
   function loadScript(url) {
@@ -58,7 +59,10 @@
     const rows = all.slice(h + 1).filter(r => r.some(c => c !== '' && c != null));
     return { headers, rows };
   }
+  const MAX_MB = 60;
+  function revisarTamano(file, maxMb) { if (file && file.size > (maxMb || MAX_MB) * 1048576) throw new Error(`El archivo pesa ${(file.size / 1048576).toFixed(0)} MB; el máximo es ${maxMb || MAX_MB} MB. Divide el archivo o exporta menos columnas.`); }
   async function readText(file) {
+    revisarTamano(file);
     const buf = await file.arrayBuffer();
     let t = new TextDecoder('utf-8').decode(buf);
     if (t.includes('�')) t = new TextDecoder('windows-1252').decode(buf);
@@ -66,6 +70,7 @@
   }
   /** Lee CSV, TXT o Excel → {headers, rows, nombre} */
   async function readTable(file) {
+    revisarTamano(file);
     const n = file.name.toLowerCase();
     if (/\.(xlsx|xlsm|xls|ods)$/.test(n)) {
       await loadScript(CDN.xlsx);
@@ -100,5 +105,5 @@
       download(nombre.replace(/\.xlsx$/, '.csv'), '﻿' + toCSV(rows), 'text/csv;charset=utf-8');
     }
   }
-  root.IO = { CDN, loadScript, loadCSS, parseCSV, readTable, readText, guess, download, toCSV, exportXLSX };
+  root.IO = { revisarTamano, CDN, loadScript, loadCSS, parseCSV, readTable, readText, guess, download, toCSV, exportXLSX };
 })(window);

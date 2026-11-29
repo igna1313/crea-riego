@@ -43,7 +43,7 @@
 
   /* ---------- Avisos y modales ---------- */
   function toast(msg, tipo) {
-    const t = document.createElement('div'); t.className = 'toast ' + (tipo || ''); t.innerHTML = msg;
+    const t = document.createElement('div'); t.className = 'toast ' + (tipo || ''); t.textContent = String(msg ?? '');
     $('#toasts').appendChild(t); setTimeout(() => t.classList.add('out'), tipo === 'error' ? 6500 : 3200); setTimeout(() => t.remove(), tipo === 'error' ? 7000 : 3700);
   }
   function modal(o) {
@@ -92,15 +92,23 @@
   A.getP = getP; A.setP = setP;
   function leerInput(i) {
     if (i.type === 'checkbox') return i.checked;
-    if (i.type === 'number' || i.dataset.num !== undefined) { if (i.value === '') return ''; const v = E.num(i.value); return isFinite(v) ? v : ''; }
-    return i.value;
+    if (i.type === 'number' || i.dataset.num !== undefined) {
+      if (i.value === '') return '';
+      let v = E.num(i.value); if (!isFinite(v)) { i.value = ''; return ''; }
+      if (i.min !== '' && i.min != null && v < +i.min) v = +i.min;
+      if (i.max !== '' && i.max != null && v > +i.max) v = +i.max;
+      if (String(v) !== i.value && i.type === 'number') i.value = v;
+      return v;
+    }
+    return i.type === 'text' || i.tagName === 'TEXTAREA' ? i.value.slice(0, 500) : i.value;
   }
   /** Campo de formulario enlazado a una ruta del proyecto */
   function fld(label, path, o) {
     o = o || {};
     const v = getP(path, o.obj);
     const tip = o.help ? `<i class="q" tabindex="0" data-tip="${esc(o.help)}">?</i>` : '';
-    const attrs = `data-b="${path}" ${o.min != null ? `min="${o.min}"` : ''} ${o.max != null ? `max="${o.max}"` : ''} ${o.step ? `step="${o.step}"` : 'step="any"'} ${o.ph ? `placeholder="${esc(o.ph)}"` : ''}`;
+    const minDef = o.min != null ? o.min : (o.negativo || /\.(lat|lon|b|tb|tsup)$|^(lat|lon)$/.test(path) ? null : 0);
+    const attrs = `data-b="${path}" ${minDef != null ? `min="${minDef}"` : ''} ${o.max != null ? `max="${o.max}"` : ''} ${o.step ? `step="${o.step}"` : 'step="any"'} ${o.ph ? `placeholder="${esc(o.ph)}"` : ''}`;
     let inp;
     if (o.options) inp = `<select data-b="${path}" ${o.numSel ? 'data-num' : ''}>${o.options.map(op => { const [val, txt] = Array.isArray(op) ? op : [op, op]; return `<option value="${esc(val)}" ${String(val) === String(v) ? 'selected' : ''}>${esc(txt)}</option>`; }).join('')}</select>`;
     else if (o.type === 'checkbox') return `<label class="chk"><input type="checkbox" data-b="${path}" ${v ? 'checked' : ''}><span>${label}</span>${tip}</label>`;
@@ -114,7 +122,7 @@
   }
   A.fld = fld;
   /** Botonera compacta para tablas */
-  A.miniSt = (path, v, paso, ph) => `<div class="mini-st"><button type="button" class="st" data-st="-1">−</button><input type="number" step="${paso}" data-paso="${paso}" data-b="${path}" value="${esc(v ?? '')}" placeholder="${esc(ph ?? '')}"><button type="button" class="st" data-st="1">+</button></div>`;
+  A.miniSt = (path, v, paso, ph, min) => `<div class="mini-st"><button type="button" class="st" data-st="-1">−</button><input type="number" min="${min ?? 0}" step="${paso}" data-paso="${paso}" data-b="${path}" value="${esc(v ?? '')}" placeholder="${esc(ph ?? '')}"><button type="button" class="st" data-st="1">+</button></div>`;
   function enlazar(root, obj, onCh) {
     $$('[data-b]', root).forEach(i => {
       if (i._b) return; i._b = true;
@@ -126,6 +134,7 @@
   /* ---------- Recalcular y guardar ---------- */
   let tCalc = null, tSave = null;
   function recalc() {
+    try { if (A.autoZonas) A.autoZonas(); } catch (e) { console.warn('zonas', e); }
     try { A.R = E.calcular(S.paraMotor(A.P)); A.errorCalc = null; }
     catch (e) { console.error(e); A.errorCalc = e; }
     actualizarCabecera();
@@ -230,7 +239,7 @@
       <div class="sep"><span>o</span></div>
       <button class="btn ghost w100" id="lg-local">Usar sin cuenta en este equipo</button>`
       : `<form id="lg-localform" class="lg-form">
-        <input type="text" id="lg-nombre" placeholder="Tu nombre" required autocomplete="name">
+        <input type="text" id="lg-nombre" placeholder="Tu nombre" required maxlength="80" autocomplete="name">
         <input type="email" id="lg-email" placeholder="Correo (opcional)" autocomplete="email">
         <select id="lg-rol"><option>Agricultor</option><option>Empresario / administrador</option><option>Asesor de riego</option><option>Estudiante / investigador</option></select>
         <button class="btn primary w100" type="submit">Entrar</button>
@@ -243,7 +252,7 @@
       $$('#lg-form [data-m]').forEach(b => b.onclick = () => modo = b.dataset.m);
       $('#lg-form').onsubmit = async ev => { ev.preventDefault(); try { await Auth.correo($('#lg-email').value.trim(), $('#lg-pass').value, modo === 'crear', $('#lg-nombre').value.trim()); } catch (e) { toast(e.message, 'error'); } };
       $('#lg-reset').onclick = async ev => { ev.preventDefault(); const em = $('#lg-email').value.trim(); if (!em) return toast('Escribe tu correo primero', 'error'); try { await Auth.recuperar(em); toast('Te enviamos un correo para restablecer la contraseña.'); } catch (e) { toast(e.message, 'error'); } };
-      $('#lg-local').onclick = () => modal({ titulo: 'Usar sin cuenta', html: `<form class="lg-form" onsubmit="return false"><input id="lg2-n" placeholder="Tu nombre"><input id="lg2-e" placeholder="Correo (opcional)"></form><p class="muted small">Los datos quedan solo en este navegador.</p>`, botones: [{ txt: 'Cancelar', v: 'null', cls: 'ghost' }, { txt: 'Entrar', v: 'ok', cls: 'primary' }], validar: (v, w) => { A.temp.lg = { nombre: w.querySelector('#lg2-n').value.trim() || 'Usuario', email: w.querySelector('#lg2-e').value.trim() }; } }).then(v => { if (v === 'ok') entrarLocal(A.temp.lg); });
+      $('#lg-local').onclick = () => modal({ titulo: 'Usar sin cuenta', html: `<div class="lg-form"><input id="lg2-n" placeholder="Tu nombre" maxlength="80"><input id="lg2-e" placeholder="Correo (opcional)" maxlength="120"></div><p class="muted small">Los datos quedan solo en este navegador.</p>`, botones: [{ txt: 'Cancelar', v: 'null', cls: 'ghost' }, { txt: 'Entrar', v: 'ok', cls: 'primary' }], validar: (v, w) => { A.temp.lg = { nombre: w.querySelector('#lg2-n').value.trim() || 'Usuario', email: w.querySelector('#lg2-e').value.trim() }; } }).then(v => { if (v === 'ok') entrarLocal(A.temp.lg); });
     } else {
       $('#lg-localform').onsubmit = ev => { ev.preventDefault(); entrarLocal({ nombre: $('#lg-nombre').value.trim(), email: $('#lg-email').value.trim(), rol: $('#lg-rol').value }); };
     }

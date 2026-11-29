@@ -243,14 +243,25 @@
           <button class="btn ghost" id="b-salir">Cerrar sesión</button>`)}
         ${card('Finca y temporada', `<div class="fgrid">${fld('Nombre de la finca', 'finca.nombre', { type: 'text' })}${fld('Ubicación', 'finca.ubicacion', { type: 'text' })}${fld('Latitud', 'finca.lat', { help: 'Se usa para la radiación extraterrestre, la ETo y el clima virtual.' })}${fld('Longitud', 'finca.lon')}${fld('Altitud', 'finca.elev', { unit: 'm' })}${fld('Inicio de temporada', 'finca.inicio', { type: 'date' })}${fld('Fin de temporada', 'finca.fin', { type: 'date' })}</div>`)}
         </div>
-        ${card('Mis fincas', `<div id="fincas" class="fincas"><p class="muted">Cargando…</p></div><div class="row wrap"><button class="btn primary" id="b-nueva">${ico('mas')} Nueva finca</button><button class="btn" id="b-dup">Duplicar esta finca</button><button class="btn" id="b-exp">${ico('bajar')} Exportar respaldo (JSON)</button><button class="btn" id="b-imp">${ico('subir')} Importar respaldo</button><button class="btn" id="b-demo2">Cargar ejemplo del Limarí</button><button class="btn" id="b-proto">Cargar datos de mi planilla (TESIS_EXCEL)</button></div>`)}`;
+        ${card('Mis fincas', `<div id="fincas" class="fincas"><p class="muted">Cargando…</p></div><div class="row wrap"><button class="btn primary" id="b-nueva">${ico('mas')} Nueva finca</button><button class="btn" id="b-dup">Duplicar esta finca</button><button class="btn" id="b-exp">${ico('bajar')} Exportar respaldo (JSON)</button><button class="btn" id="b-imp">${ico('subir')} Importar respaldo</button><button class="btn" id="b-demo2">Cargar ejemplo del Limarí</button><button class="btn" id="b-proto">Cargar datos de mi planilla (TESIS_EXCEL)</button></div>`)}
+        ${card('Privacidad y datos', `<p class="small">En modo local tus fincas se guardan solo en este navegador; nadie más las ve. Con cuenta Google o correo se guardan además en tu espacio privado de la nube, al que solo tú tienes acceso. La plataforma no usa cookies de seguimiento ni publicidad.</p><div class="row wrap"><button class="btn ghost" id="b-borrar-todo">${ico('basura')} Borrar todos mis datos de este navegador</button></div>`)}`;
       $('#b-salir').onclick = () => A.salir();
       $('#b-nueva').onclick = async () => { await A.guardarYa(); const N = S.proyectoVacio('Finca ' + new Date().toLocaleDateString('es-CL')); N.usuario = P.usuario; await A.abrirProyecto(N, true); location.hash = 'perfil'; A.ir('perfil'); toast('Finca nueva creada'); };
       $('#b-dup').onclick = async () => { await A.guardarYa(); const N = JSON.parse(JSON.stringify(P)); N.id = S.uid(); N.finca.nombre += ' (copia)'; await A.abrirProyecto(N, true); A.ir('perfil'); toast('Finca duplicada'); };
       $('#b-exp').onclick = () => IO.download(`crea-riego_${(P.finca.nombre || 'finca').replace(/\W+/g, '_')}.json`, JSON.stringify(P), 'application/json');
-      $('#b-imp').onclick = async () => { const f = await pedirArchivo('.json'); if (!f) return; try { const N = JSON.parse(await IO.readText(f)); if (!N.finca || !N.sectores) throw new Error('No es un respaldo de CREA RIEGO'); if (await confirmar('¿Importar como finca nueva?', 'Importar')) { N.id = S.uid(); await A.abrirProyecto(N, true); A.ir('perfil'); } } catch (e) { toast(e.message, 'error'); } };
+      $('#b-imp').onclick = async () => { const f = await pedirArchivo('.json'); if (!f) return; try { const N = S.validarProyecto(JSON.parse(await IO.readText(f))); if (await confirmar('¿Importar como finca nueva?', 'Importar')) { N.id = S.uid(); await A.abrirProyecto(N, true); A.ir('perfil'); } } catch (e) { toast(e.message, 'error'); } };
       $('#b-demo2').onclick = async () => { await A.guardarYa(); await A.cargarDemo(); };
       $('#b-proto').onclick = async () => { await A.guardarYa(); await A.cargarPrototipo(); };
+      $('#b-borrar-todo').onclick = async () => {
+        if (!await confirmar('Se borrarán <b>todas las fincas guardadas en este navegador</b> y tu perfil local. No se puede deshacer. Si quieres conservarlas, primero descarga un respaldo (JSON).', 'Borrar todo')) return;
+        try { const l = await Auth.listar(); for (const f of l) await Auth.borrarLocal(f.id); await Auth.perfilLocal(null); } catch (e) { console.warn(e); }
+        location.hash = ''; location.reload();
+      };
+      $('#b-borrar-todo').onclick = async () => {
+        if (!await confirmar('Se borrarán <b>todas las fincas guardadas en este navegador</b> y tu perfil local. No se puede deshacer. Si quieres conservarlas, primero descarga un respaldo (JSON).', 'Borrar todo')) return;
+        try { const l = await Auth.listar(); for (const f of l) await Auth.borrarLocal(f.id); await Auth.perfilLocal(null); } catch (e) { console.warn(e); }
+        location.hash = ''; location.reload();
+      };
       A.enlazar(el, null, i => { if (i.dataset.b === 'finca.inicio' || i.dataset.b === 'finca.fin') { if (P.finca.fin <= P.finca.inicio) { toast('El fin debe ser posterior al inicio', 'error'); return; } } A.cambio(); });
       const lst = await Auth.listar().catch(() => []);
       const box = $('#fincas'); if (!box) return;

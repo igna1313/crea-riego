@@ -201,6 +201,27 @@
     return P;
   }
 
-  const API = { uid, prototipo, VARIEDADES, proyectoVacio, demo, sectorNuevo, paraMotor, fechaEnTemporada, temporadaActual };
+  /**
+   * Valida un respaldo importado (JSON). Lanza un error si no tiene la forma de un proyecto CREA RIEGO.
+   * Fuerza tipos básicos para que datos extraños no rompan la app.
+   */
+  function validarProyecto(N) {
+    const esObj = x => x && typeof x === 'object' && !Array.isArray(x);
+    const fecha = x => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x);
+    if (!esObj(N) || !esObj(N.finca) || !Array.isArray(N.sectores)) throw new Error('El archivo no es un respaldo de CREA RIEGO.');
+    if (!fecha(N.finca.inicio) || !fecha(N.finca.fin) || N.finca.fin <= N.finca.inicio) throw new Error('Las fechas de la temporada del respaldo no son válidas.');
+    if (N.sectores.length > 500) throw new Error('El respaldo tiene demasiados sectores (máximo 500).');
+    const txt = (x, n) => String(x ?? '').slice(0, n || 120);
+    N.finca.nombre = txt(N.finca.nombre, 120); N.finca.ubicacion = txt(N.finca.ubicacion, 200);
+    ['lat', 'lon', 'elev'].forEach(k => { const v = +N.finca[k]; N.finca[k] = isFinite(v) ? v : (k === 'elev' ? 200 : null); });
+    N.sectores = N.sectores.filter(esObj).map(s => { s.nombre = txt(s.nombre, 60) || 'Sector'; s.variedad = txt(s.variedad, 40); s.notas = txt(s.notas, 1000); s.id = txt(s.id, 20) || uid(); return s; });
+    if (N.clima && !Array.isArray(N.clima.dias)) N.clima.dias = [];
+    if (N.sondas && !Array.isArray(N.sondas)) N.sondas = [];
+    if (N.historico && !Array.isArray(N.historico)) N.historico = [];
+    ['__proto__', 'constructor', 'prototype'].forEach(k => { delete N[k]; });
+    return N;
+  }
+
+  const API = { uid, prototipo, validarProyecto, VARIEDADES, proyectoVacio, demo, sectorNuevo, paraMotor, fechaEnTemporada, temporadaActual };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Estado = API;
 })(typeof window !== 'undefined' ? window : globalThis);

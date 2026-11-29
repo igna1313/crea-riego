@@ -373,3 +373,8 @@ details.det[open] summary::after { transform: rotate(180deg); }
 .mes-grid:has(.mini-st) { grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); }
 .mes-grid .mini-st input { width: 100% !important; min-width: 0; }
 .tbl.nowrap td { white-space: nowrap; }
+/* el mapa no debe tapar menús ni ventanas */
+.map-holder { isolation: isolate; z-index: 0; }
+.modal-bg { z-index: 3000; }
+.toasts { z-index: 3100; }
+.tip { z-index: 3200; }
