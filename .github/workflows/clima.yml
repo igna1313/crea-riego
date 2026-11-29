@@ -35,7 +35,7 @@ jobs:
             echo "Sin datos nuevos"
           else
             git commit -m "Clima: datos de estaciones al $(date -u +%Y-%m-%d)"
-            git push
+            for i in 1 2 3; do git push && break; sleep 10; git pull --rebase origin main; done
             echo "publicar=si" >> "$GITHUB_OUTPUT"
           fi
         id: guardar
