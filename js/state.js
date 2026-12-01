@@ -225,6 +225,7 @@
     N.bitacora = Array.isArray(N.bitacora) ? N.bitacora.filter(esObj).slice(-3000).map(b => ({ t: txt(b.t, 30), u: txt(b.u, 80), uid: txt(b.uid, 64), e: txt(b.e, 120), s: txt(b.s, 30), a: txt(b.a, 400) })) : [];
     if (N.cem && N.cem.capas && !Array.isArray(N.cem.capas)) N.cem.capas = [];
     if (N.cem && Array.isArray(N.cem.capas)) N.cem.capas = N.cem.capas.filter(esObj).slice(0, 20).map(c => { c.nombre = txt(c.nombre, 40); c.unidad = txt(c.unidad, 12); c.id = txt(c.id, 20); c.puntos = Array.isArray(c.puntos) ? c.puntos.filter(q => esObj(q) && isFinite(+q.lat) && isFinite(+q.lon) && isFinite(+q.v)).slice(0, 60000) : []; return c; });
+    if (N.cem && N.cem.refs != null) N.cem.refs = Array.isArray(N.cem.refs) ? N.cem.refs.filter(r => esObj(r) && Array.isArray(r.bounds) && r.bounds.length === 4 && r.bounds.every(x => isFinite(+x)) && (r.url == null || /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+\/=]+$/.test(r.url))).slice(0, 10).map(r => ({ id: txt(r.id, 20), nombre: txt(r.nombre, 40), bounds: r.bounds.map(Number), op: Math.min(1, Math.max(0.1, +r.op || 0.7)), ver: r.ver !== false, archivo: txt(r.archivo, 80), guardada: !!r.url, url: r.url || undefined })) : [];
     ['__proto__', 'constructor', 'prototype'].forEach(k => { delete N[k]; });
     return N;
   }
