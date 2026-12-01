@@ -119,6 +119,12 @@
     });
     if (mostrar) { Object.keys(capas).forEach(k => { if (['ndvi', 'clusters', 'zonas'].includes(k) && k !== nombre) map.removeLayer(capas[k]); }); lyr.addTo(map); capas.sectores.bringToFront && capas.sectores.bringToFront(); }
   }
+  /** Capa de imágenes ya dibujadas (zonas suaves): imgs = [{url, bounds:[[sur, oeste], [norte, este]]}]. excl: oculta las otras capas de ráster */
+  function capaImagenes(nombre, imgs, mostrar, excl, z) {
+    if (!map) return; const lyr = capas[nombre]; lyr.clearLayers();
+    (imgs || []).forEach(im => L.imageOverlay(im.url, im.bounds, { opacity: 1, interactive: false, className: 'img-zonas', zIndex: z ?? -2 }).addTo(lyr));
+    if (mostrar) { if (excl) Object.keys(capas).forEach(k => { if (['ndvi', 'clusters', 'zonas'].includes(k) && k !== nombre) map.removeLayer(capas[k]); }); lyr.addTo(map); } else map.removeLayer(lyr);
+  }
   /** Líneas finas sobre bordes de píxel (contornos de zonas): segs = [[x1, y1, x2, y2]] en el CRS epsg */
   async function capaLineas(nombre, segs, epsg, mostrar) {
     if (!map) return; await ensureProj4();
@@ -406,5 +412,5 @@
     return { fecha: op.fecha, epsg: epsgOut, res: resM, pix, porSector };
   }
 
-  root.Geo = { LIB, STAC, areaHa, anillos, dentro, dentroGeom, bboxGeoms, centroide, ensureProj4, projector, epsgUTM, initMap, dibujarSectores, encuadrar, irA, capaPixeles, capaLineas, capaPuntos, mostrarCapa, etiquetasSectores, rellenoSectores, buscarLugar, leerPoligonos, buscarEscenas, ndviEscena, indicesEscena, ndviDesdeArchivo, grillaSectores, puntosDesdeRaster, colorVariedad, get map() { return map; } };
+  root.Geo = { LIB, STAC, areaHa, anillos, dentro, dentroGeom, bboxGeoms, centroide, ensureProj4, projector, epsgUTM, initMap, dibujarSectores, encuadrar, irA, capaPixeles, capaImagenes, capaLineas, capaPuntos, mostrarCapa, etiquetasSectores, rellenoSectores, buscarLugar, leerPoligonos, buscarEscenas, ndviEscena, indicesEscena, ndviDesdeArchivo, grillaSectores, puntosDesdeRaster, colorVariedad, get map() { return map; } };
 })(window);

@@ -76,3 +76,24 @@ console.log(E.parseFecha('15/01/2026 13:30'), E.iso(E.parseFecha('15/01/2026 13:
   const b = E.bordesZonas(pix, limpio, 10); assert.equal(b.length, 12 * 4 + 12); // perímetro 48 + 12 lados de la frontera entre zonas
   console.log('zonas continuas ok');
 }
+// --- zonas suaves: gauss normalizado, bilineal, umbrales, sieve ---
+{
+  const w = 6, h = 5, g = new Float32Array(w * h).fill(0.5); g[8] = NaN;
+  const o = E.gaussNorm(g, w, h, 1); assert(o.every(v => Math.abs(v - 0.5) < 1e-5), 'gauss normalizado conserva constante y rellena el hueco');
+  const iso = new Float32Array(w * h).fill(NaN); iso[14] = 1; const o2 = E.gaussNorm(iso, w, h, 1, 0.15);
+  assert(Math.abs(o2[14] - 1) < 1e-6 && isNaN(o2[0]), 'sin dato lejos del píxel real queda NaN');
+  const ramp = new Float32Array(w * h); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) ramp[j * w + i] = i + 10 * j;
+  assert(Math.abs(E.bilineal(ramp, w, h, 2.5, 1.25) - 15) < 1e-5, 'bilineal lineal exacta');
+  assert(isNaN(E.bilineal(iso, w, h, 0, 0)) && E.bilineal(iso, w, h, 2.4, 2.1) === 1, 'bilineal ignora NaN');
+  const f = E.remuestrearBilineal(ramp, w, h, 3, 2, [2, 0, 0, 0, 2, 0]); assert.equal(f[1 * 3 + 2], 4 + 20);
+  assert.deepEqual(E.umbralesMedias([0.2, 0.4, 0.8]).map(v => +v.toFixed(2)), [0.3, 0.6]);
+  assert.deepEqual([...E.clasificarUmbrales([0.1, 0.35, 0.7, NaN], [0.3, 0.6])], [0, 1, 2, -1]);
+  // sieve: una isla de 2 celdas dentro de una clase se absorbe; una región grande se conserva; -1 se respeta
+  const W = 20, H = 20, L = new Int8Array(W * H); for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) L[j * W + i] = i < 10 ? 0 : 1;
+  L[5 * W + 3] = 1; L[5 * W + 4] = 1; L[0] = -1;
+  const S = E.sieve(L, W, H, { radio: 0, minCeldas: 5 });
+  assert.equal(S[5 * W + 3], 0); assert.equal(S[5 * W + 4], 0); assert.equal(S[10 * W + 15], 1); assert.equal(S[0], -1); assert.equal(L[5 * W + 3], 1, 'no modifica la entrada');
+  const M = E.sieve(L, W, H, { radio: 1, minCeldas: 1 }); assert.equal(M[5 * W + 3], 0, 'mayoría quita celdas sueltas');
+  const pi = E.puntoInteriorGrilla(S, W, H, 0); assert(pi[0] >= 3 && pi[0] <= 6, 'punto interior lejos del borde');
+  console.log('zonas suaves ok');
+}

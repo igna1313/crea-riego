@@ -939,12 +939,120 @@
     return seg;
   }
 
+  /* ---------- Mapa de zonas suave (cadena tipo QGIS): gauss normalizado → bilineal → umbrales → mayoría + islas ---------- */
+  /** Filtro gaussiano separable sobre una grilla w×h (índice j*w+i); NaN = sin dato. Convolución normalizada: promedia solo los vecinos con dato.
+   *  Devuelve NaN donde el peso del núcleo con dato es < minPeso (así no se inventa valor lejos de los píxeles reales). sigma en píxeles. */
+  function gaussNorm(g, w, h, sigma, minPeso) {
+    const out = new Float32Array(w * h), mp = minPeso ?? 0.15;
+    if (!(sigma > 0)) { out.set(g); return out; }
+    const r = Math.max(1, Math.ceil(3 * sigma)), ker = new Float32Array(2 * r + 1); let ks = 0;
+    for (let d = -r; d <= r; d++) { ker[d + r] = Math.exp(-d * d / (2 * sigma * sigma)); ks += ker[d + r]; }
+    for (let d = 0; d < ker.length; d++) ker[d] /= ks;
+    const a = new Float32Array(w * h), b = new Float32Array(w * h), a2 = new Float32Array(w * h), b2 = new Float32Array(w * h);
+    for (let i = 0; i < g.length; i++) { const ok = g[i] != null && isFinite(g[i]); a[i] = ok ? g[i] : 0; b[i] = ok ? 1 : 0; }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let sv = 0, sw = 0; for (let d = -r; d <= r; d++) { const xx = x + d; if (xx < 0 || xx >= w) continue; const k = ker[d + r], q = y * w + xx; sv += k * a[q]; sw += k * b[q]; }
+      a2[y * w + x] = sv; b2[y * w + x] = sw;
+    }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let sv = 0, sw = 0; for (let d = -r; d <= r; d++) { const yy = y + d; if (yy < 0 || yy >= h) continue; const k = ker[d + r], q = yy * w + x; sv += k * a2[q]; sw += k * b2[q]; }
+      out[y * w + x] = sw >= mp ? sv / sw : NaN;
+    }
+    return out;
+  }
+  /** Interpolación bilineal en (x, y) (en unidades de celda; el centro de la celda i,j está en x=i, y=j). Ignora vecinos NaN (renormaliza); NaN si no hay ninguno */
+  function bilineal(g, w, h, x, y) {
+    const i0 = Math.floor(x), j0 = Math.floor(y), fx = x - i0, fy = y - j0; let sv = 0, sw = 0;
+    for (let dj = 0; dj < 2; dj++) for (let di = 0; di < 2; di++) {
+      const i = i0 + di, j = j0 + dj; if (i < 0 || j < 0 || i >= w || j >= h) continue;
+      const v = g[j * w + i]; if (v == null || !isFinite(v)) continue;
+      const k = (di ? fx : 1 - fx) * (dj ? fy : 1 - fy); sv += k * v; sw += k;
+    }
+    return sw > 1e-6 ? sv / sw : NaN;
+  }
+  /** Remuestrea la grilla w×h a otra W×H: cada celda (u, v) de salida toma la posición (aff[0]*u + aff[1]*v + aff[2], aff[3]*u + aff[4]*v + aff[5]) de la grilla de origen */
+  function remuestrearBilineal(g, w, h, W, H, aff) {
+    const out = new Float32Array(W * H);
+    for (let v = 0; v < H; v++) for (let u = 0; u < W; u++) out[v * W + u] = bilineal(g, w, h, aff[0] * u + aff[1] * v + aff[2], aff[3] * u + aff[4] * v + aff[5]);
+    return out;
+  }
+  /** Umbrales de k-medias 1D = puntos medios entre medias consecutivas (medias ordenadas de menor a mayor) */
+  function umbralesMedias(medias) { const u = []; for (let i = 1; i < medias.length; i++) u.push((medias[i - 1] + medias[i]) / 2); return u; }
+  /** Clase 0..k-1 de cada valor según los umbrales (-1 si NaN) */
+  function clasificarUmbrales(g, umbrales) {
+    const out = new Int8Array(g.length);
+    for (let i = 0; i < g.length; i++) { const v = g[i]; if (!isFinite(v)) { out[i] = -1; continue; } let c = 0; while (c < umbrales.length && v >= umbrales[c]) c++; out[i] = c; }
+    return out;
+  }
+  /** Filtro de mayoría en ventana cuadrada de radio r (celdas) con suma separable por clase; -1 = fuera (no cambia). Empate: conserva la clase actual */
+  function mayoriaGrilla(lab, w, h, k, r) {
+    const n = w * h, cnt = new Float32Array(k * n), tmp = new Float32Array(n);
+    for (let c = 0; c < k; c++) {
+      const base = c * n;
+      for (let y = 0; y < h; y++) { let s = 0; for (let x = -r; x < w; x++) { const xa = x + r, xr = x - r - 1; if (xa < w && lab[y * w + xa] === c) s++; if (xr >= 0 && lab[y * w + xr] === c) s--; if (x >= 0) tmp[y * w + x] = s; } }
+      for (let x = 0; x < w; x++) { let s = 0; for (let y = -r; y < h; y++) { const ya = y + r, yr = y - r - 1; if (ya < h) s += tmp[ya * w + x]; if (yr >= 0) s -= tmp[yr * w + x]; if (y >= 0) cnt[base + y * w + x] = s; } }
+    }
+    const out = new Int8Array(lab);
+    for (let i = 0; i < n; i++) { if (lab[i] < 0) continue; let best = lab[i], bn = cnt[lab[i] * n + i]; for (let c = 0; c < k; c++) { const q = cnt[c * n + i]; if (q > bn) { best = c; bn = q; } } out[i] = best; }
+    return out;
+  }
+  /**
+   * Equivalente a gdal_sieve: filtro de mayoría (radio radio celdas, pasadas veces) y luego las islas (componentes 4-conexos) de menos de
+   * minCeldas celdas se funden con la clase vecina más frecuente. lab: Int8Array con -1 = fuera. No modifica la entrada.
+   */
+  function sieve(lab, w, h, op) {
+    op = op || {}; const radio = op.radio ?? 1, pasadas = op.pasadas ?? 1, minC = op.minCeldas ?? 4, n = w * h;
+    let k = 0; for (let i = 0; i < n; i++) if (lab[i] + 1 > k) k = lab[i] + 1;
+    let L = new Int8Array(lab);
+    if (k > 1 && radio > 0) for (let t = 0; t < pasadas; t++) L = mayoriaGrilla(L, w, h, k, radio);
+    const comp = new Int32Array(n), cola = new Int32Array(n);
+    for (let vuelta = 0; vuelta < 8; vuelta++) {
+      comp.fill(-1); let cambio = false, nc = 0;
+      for (let s = 0; s < n; s++) {
+        if (L[s] < 0 || comp[s] >= 0) continue;
+        let qi = 0, qf = 0; cola[qf++] = s; comp[s] = nc;
+        while (qi < qf) {
+          const i = cola[qi++], x = i % w, c = L[i];
+          if (x > 0 && comp[i - 1] < 0 && L[i - 1] === c) { comp[i - 1] = nc; cola[qf++] = i - 1; }
+          if (x < w - 1 && comp[i + 1] < 0 && L[i + 1] === c) { comp[i + 1] = nc; cola[qf++] = i + 1; }
+          if (i >= w && comp[i - w] < 0 && L[i - w] === c) { comp[i - w] = nc; cola[qf++] = i - w; }
+          if (i + w < n && comp[i + w] < 0 && L[i + w] === c) { comp[i + w] = nc; cola[qf++] = i + w; }
+        }
+        if (qf < minC) {
+          const cn = new Map();
+          for (let q = 0; q < qf; q++) { const i = cola[q], x = i % w; [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w].forEach(j => { if (j >= 0 && j < n && L[j] >= 0 && L[j] !== L[s]) cn.set(L[j], (cn.get(L[j]) || 0) + 1); }); }
+          if (cn.size) { let best = -1, bn = 0; cn.forEach((m, c) => { if (m > bn || (m === bn && c < best)) { best = c; bn = m; } }); for (let q = 0; q < qf; q++) L[cola[q]] = best; cambio = true; }
+        }
+        nc++;
+      }
+      if (!cambio) break;
+    }
+    return L;
+  }
+  /** Punto interior de una clase en una grilla de etiquetas: el más alejado del borde (distancia chamfer) dentro de su pieza 4-conexa más grande. Devuelve [i, j] o null */
+  function puntoInteriorGrilla(lab, w, h, c) {
+    const n = w * h, comp = new Int32Array(n).fill(-1), cola = new Int32Array(n); let mejor = null, mejorN = 0, nc = 0;
+    for (let s = 0; s < n; s++) {
+      if (lab[s] !== c || comp[s] >= 0) continue;
+      let qi = 0, qf = 0; cola[qf++] = s; comp[s] = nc;
+      while (qi < qf) { const i = cola[qi++], x = i % w; [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w].forEach(j => { if (j >= 0 && j < n && comp[j] < 0 && lab[j] === c) { comp[j] = nc; cola[qf++] = j; } }); }
+      if (qf > mejorN) { mejorN = qf; mejor = { id: nc, ini: s, n: qf }; }
+      nc++;
+    }
+    if (!mejor) return null;
+    const d = new Float32Array(n), BIG = 1e9, en = i => comp[i] === mejor.id;
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const q = j * w + i; if (!en(q)) { d[q] = 0; continue; } d[q] = BIG; const a = i > 0 && en(q - 1) ? d[q - 1] : 0, b = j > 0 && en(q - w) ? d[q - w] : 0; d[q] = Math.min(a, b) + 1; if (i === 0 || j === 0) d[q] = 1; }
+    let bd = -1, bi = 0, bj = 0;
+    for (let j = h - 1; j >= 0; j--) for (let i = w - 1; i >= 0; i--) { const q = j * w + i; if (!en(q)) continue; const a = i < w - 1 && en(q + 1) ? d[q + 1] + 1 : 1, b = j < h - 1 && en(q + w) ? d[q + w] + 1 : 1; d[q] = Math.min(d[q], a, b); if (d[q] > bd) { bd = d[q]; bi = i; bj = j; } }
+    return [bi, bj];
+  }
+
   const API = {
     iso, ms, addDays, diffDays, doy, month, daysInMonth, rangeDays, fmtCorta, MESES, parseFecha, num, clamp, sum, mean, sd, quantile, interp,
     Ra, etoPM, u2From, evapValiantzas, evapVolumen, completarDia, serieTemporada, pef,
     afBrote, iaf, kcIAF, kcNDVI, INDICES, INDICES_CLAVES, bandasIndices, calcIndices, statsIndice, interpolarIDW, etapa, ETAPAS, FENO, FENO_S, UMBRALES_GDD, GDD_METODOS, gddDia, fenologiaDia, kcTabulado, sueloSector, balanceSuelo, turnoMes, reglasDefecto, pctEstrategia, kcDia, ppSistema, semanas, demanda,
     ofertaCanalDia, ofertaPozoDia, oferta, ofertaResumen, simular, optimizar, programa, capacidad,
-    kmeans, silhouette, estandarizar, clusterAuto, idw, zonasSectores, suavizarZonas, resumenZonas, bordesZonas,
+    kmeans, silhouette, estandarizar, clusterAuto, idw, zonasSectores, suavizarZonas, resumenZonas, bordesZonas, gaussNorm, bilineal, remuestrearBilineal, umbralesMedias, clasificarUmbrales, sieve, puntoInteriorGrilla,
     procesarSonda, factorIrrigacion, frecuenciaSonda, tPareada, compararHistorico, recomendaciones, calcular
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Engine = API;
