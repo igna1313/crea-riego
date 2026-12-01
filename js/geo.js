@@ -89,6 +89,8 @@
     return map;
   }
   function colorVariedad(v) { const C = { 'Chardonnay': '#FFD166', 'Pinot Noir': '#C77DFF', 'Malbec': '#FF7B9C', 'Cabernet Sauvignon': '#FF9F1C', 'Syrah': '#E76F51', 'Carménère': '#F28482', 'Sauvignon Blanc': '#B5E48C', 'Merlot': '#9D4EDD' }; return C[v] || '#5EEAD4'; }
+  /** true mientras se dibuja, edita o borra con Geoman (el clic en un polígono no abre el panel del sector) */
+  function pmActivo() { const pm = map && map.pm; return !!(pm && ((pm.globalDrawModeEnabled && pm.globalDrawModeEnabled()) || (pm.globalEditModeEnabled && pm.globalEditModeEnabled()) || (pm.globalRemovalModeEnabled && pm.globalRemovalModeEnabled()))); }
   function dibujarSectores(sectores, opts) {
     if (!map) return; opts = opts || {};
     capas.sectores.clearLayers();
@@ -99,7 +101,7 @@
         l.bindTooltip(`<b>${esc(s.nombre)}</b><br>${esc(s.variedad || '')} · ${(+s.areaHa || 0).toFixed(2)} ha`, { sticky: true });
         l.on('pm:edit', () => { cb.onEdit && cb.onEdit(s.id, l.toGeoJSON().geometry); });
         l.on('pm:remove', () => { cb.onRemove && cb.onRemove(s.id); });
-        l.on('click', () => cb.onClick && cb.onClick(s.id));
+        l.on('click', e => { if (!cb.onClick || pmActivo()) return; if (root.L && e) L.DomEvent.stopPropagation(e); cb.onClick(s.id, e); });
         capas.sectores.addLayer(l);
       });
     });
@@ -412,5 +414,5 @@
     return { fecha: op.fecha, epsg: epsgOut, res: resM, pix, porSector };
   }
 
-  root.Geo = { LIB, STAC, areaHa, anillos, dentro, dentroGeom, bboxGeoms, centroide, ensureProj4, projector, epsgUTM, initMap, dibujarSectores, encuadrar, irA, capaPixeles, capaImagenes, capaLineas, capaPuntos, mostrarCapa, etiquetasSectores, rellenoSectores, buscarLugar, leerPoligonos, buscarEscenas, ndviEscena, indicesEscena, ndviDesdeArchivo, grillaSectores, puntosDesdeRaster, colorVariedad, get map() { return map; } };
+  root.Geo = { LIB, STAC, areaHa, anillos, dentro, dentroGeom, bboxGeoms, centroide, ensureProj4, projector, epsgUTM, ensureLeaflet, pmActivo, initMap, dibujarSectores, encuadrar, irA, capaPixeles, capaImagenes, capaLineas, capaPuntos, mostrarCapa, etiquetasSectores, rellenoSectores, buscarLugar, leerPoligonos, buscarEscenas, ndviEscena, indicesEscena, ndviDesdeArchivo, grillaSectores, puntosDesdeRaster, colorVariedad, get map() { return map; } };
 })(window);

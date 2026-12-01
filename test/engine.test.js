@@ -97,3 +97,37 @@ console.log(E.parseFecha('15/01/2026 13:30'), E.iso(E.parseFecha('15/01/2026 13:
   const pi = E.puntoInteriorGrilla(S, W, H, 0); assert(pi[0] >= 3 && pi[0] <= 6, 'punto interior lejos del borde');
   console.log('zonas suaves ok');
 }
+// --- agrupamiento 1D óptimo (ckmeans) y silueta exacta ---
+{
+  const rnd = (() => { let s = 12345; return () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296; })();
+  // ckmeans = óptimo: compara con fuerza bruta (todas las particiones contiguas) en n pequeño
+  const sse = (a, i, j) => { const s = a.slice(i, j), m = s.reduce((p, q) => p + q, 0) / s.length; return s.reduce((p, q) => p + (q - m) ** 2, 0); };
+  const brute = (a, k, ini = 0) => { if (k === 1) return sse(a, ini, a.length); let b = Infinity; for (let j = ini + 1; j <= a.length - (k - 1); j++) b = Math.min(b, sse(a, ini, j) + brute(a, k - 1, j)); return b; };
+  for (let t = 0; t < 30; t++) {
+    const n = 8 + Math.floor(rnd() * 8), a = Array.from({ length: n }, () => Math.round(rnd() * 20) / 10 + (rnd() < 0.4 ? 3 : 0)).sort((p, q) => p - q), ck = E.ckmeans1d(a, 5);
+    for (let k = 1; k <= 5; k++) { assert(Math.abs(ck.sse[k] - brute(a, k)) < 1e-9, `ckmeans óptimo k=${k} n=${n}`); const ini = ck.cortes(k); assert.equal(ini.length, k); assert.equal(ini[0], 0); }
+  }
+  // silueta 1D exacta == referencia O(n²) con todos los puntos
+  const sil2 = (v, l) => { const k = Math.max(...l) + 1; let tot = 0; for (let i = 0; i < v.length; i++) { const ds = new Array(k).fill(0), c = new Array(k).fill(0); for (let j = 0; j < v.length; j++) { if (i === j) continue; ds[l[j]] += Math.abs(v[i] - v[j]); c[l[j]]++; } if (!c[l[i]]) continue; const a = ds[l[i]] / c[l[i]]; let b = Infinity; for (let q = 0; q < k; q++) if (q !== l[i] && c[q]) b = Math.min(b, ds[q] / c[q]); tot += Math.max(a, b) > 0 ? (b - a) / Math.max(a, b) : 0; } return tot / v.length; };
+  const v = Array.from({ length: 300 }, () => rnd() < 0.5 ? 0.3 + rnd() * 0.1 : rnd() < 0.5 ? 0.6 + rnd() * 0.1 : 0.85 + rnd() * 0.05), lab = v.map(x => x < 0.5 ? 0 : x < 0.78 ? 1 : 2);
+  assert(Math.abs(E.silueta1D(v, lab) - sil2(v, lab)) < 1e-9, 'silueta 1D exacta igual a la referencia');
+  const lab2 = v.map((x, i) => i % 3); assert(Math.abs(E.silueta1D(v, lab2) - sil2(v, lab2)) < 1e-9, 'silueta 1D con etiquetas no contiguas');
+  // clusterAuto: decide k por silueta (no 5 fijo), determinista, y descarta zonas < 5 % de superficie
+  const dos = [].concat(Array.from({ length: 200 }, () => 0.3 + rnd() * 0.05), Array.from({ length: 200 }, () => 0.8 + rnd() * 0.05)).map(x => [x]);
+  const r1 = E.clusterAuto(dos, { pixelHa: 0.01 }), r2 = E.clusterAuto(dos, { pixelHa: 0.01 });
+  assert.equal(r1.k, 2); assert.deepStrictEqual(r1.labels, r2.labels); assert.deepStrictEqual(r1.silScores, r2.silScores); assert(r1.silScores.length === 7 && r1.silScores[0].k === 2 && r1.silScores.at(-1).k === 8, 'curva k=2..8');
+  const tres = [].concat(dos.map(x => x[0]), Array.from({ length: 200 }, () => 0.55 + rnd() * 0.03)).map(x => [x]); assert.equal(E.clusterAuto(tres, { pixelHa: 0.01 }).k, 3);
+  const raro = dos.map(x => x).concat(Array.from({ length: 10 }, () => [0.05 + rnd() * 0.01])); // 10 de 410 px = 2,4 % → zona descartada
+  const rr = E.clusterAuto(raro, { pixelHa: 0.01 }); assert(rr.silScores.find(q => q.k === 3).ok === false, 'k=3 con zona < 5 % no es válido'); assert.equal(rr.k, 2);
+  const chica = E.clusterAuto(dos.slice(0, 30).concat(dos.slice(-30)), { pixelHa: 0.001 }); assert(chica.homogeneo && chica.k === 1, 'sector < 0,05 ha por zona → k = 1');
+  assert.equal(E.clusterAuto(dos, { kFijo: 4, pixelHa: 0.01 }).k, 4); assert.equal(E.clusterAuto(dos, { kFijo: 4, pixelHa: 0.01 }).kAuto, 2);
+  assert.equal(E.clusterAuto(dos.map(() => [0.5]), {}).k, 1);
+  // se agrupa sobre X pero las medias salen de los valores originales
+  const orig = dos.map(x => x[0] + 0.1), ro = E.clusterAuto(dos, { pixelHa: 0.01, valsOrig: orig }); assert(Math.abs(ro.clusters[0].media - (r1.clusters[0].media + 0.1)) < 1e-9);
+  // multivariable determinista
+  const mv = dos.map((x, i) => [x[0], i % 7 / 10]), m1 = E.clusterAuto(mv, { kMax: 5, muestraSil: 3000 }), m2 = E.clusterAuto(mv, { kMax: 5, muestraSil: 3000 }); assert.deepStrictEqual(m1.labels, m2.labels);
+  // suavizado por píxel conserva constantes y no mezcla sectores
+  const xs = [], ys = [], gs = [], vs = []; for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { xs.push(i * 10); ys.push(j * 10); gs.push(0); vs.push(0.2); xs.push(i * 10); ys.push(j * 10 + 100); gs.push(1); vs.push(0.9); }
+  const sm = E.suavizarPix(xs, ys, gs, vs, 10, 1); assert(sm.every((q, i) => Math.abs(q - vs[i]) < 1e-5), 'suavizado no mezcla sectores');
+  console.log('ckmeans / silueta exacta ok');
+}

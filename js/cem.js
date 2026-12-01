@@ -48,11 +48,11 @@
         if (!pos.length) return;
         const st = E.statsIndice(pos.map(i => vals[i]));
         let grupos = null;
-        if (pos.length >= 4) { const cl = E.clusterAuto(pos.map(i => [vals[i]]), { kMax: 5, pixelHa, muestraSil: 800 }); pos.forEach((i, j) => g.gr[c.id][i] = cl.labels[j]); grupos = resumen(cl); }
+        if (pos.length >= 4) { const cl = E.clusterAuto(pos.map(i => [vals[i]]), Object.assign(A.cfgAgrupar(), { pixelHa })); pos.forEach((i, j) => g.gr[c.id][i] = cl.labels[j]); grupos = resumen(cl); }
         ps[c.id] = { stats: redondear(st), grupos, n: pos.length, cobertura: +(pos.length / g.pix.filter(p => p[2] === si).length * 100).toFixed(1) };
       });
       const todos = []; vals.forEach((v, i) => { if (v != null) todos.push(i); });
-      if (todos.length >= 4) { const cl = E.clusterAuto(todos.map(i => [vals[i]]), { kMax: 6, pixelHa, muestraSil: 1000 }); const lab = vals.map(() => null); todos.forEach((i, j) => lab[i] = cl.labels[j]); P.cem.campoGr[c.id] = Object.assign(resumen(cl), { labels: lab }); }
+      if (todos.length >= 4) { const cl = E.clusterAuto(todos.map(i => [vals[i]]), Object.assign(A.cfgAgrupar(), { pixelHa })); const lab = vals.map(() => null); todos.forEach((i, j) => lab[i] = cl.labels[j]); P.cem.campoGr[c.id] = Object.assign(resumen(cl), { labels: lab }); }
     }
     P.cem.grilla = g;
     const c0 = cs[0];
@@ -62,7 +62,7 @@
   }
   A.construirCEM = construir;
   function resumen(c) {
-    return { k: c.k, silueta: c.silueta != null ? +c.silueta.toFixed(4) : null, silScores: (c.silScores || []).map(q => ({ k: q.k, s: +q.s.toFixed(4) })), dominante: c.dominante, domMedia: +c.clusters[c.dominante].media.toFixed(3),
+    return { k: c.k, silueta: c.silueta != null ? +c.silueta.toFixed(4) : null, silScores: (c.silScores || []).map(q => ({ k: q.k, s: +q.s.toFixed(4), ok: q.ok })), dominante: c.dominante, domMedia: +c.clusters[c.dominante].media.toFixed(3),
       clusters: c.clusters.map(q => ({ id: q.id, n: q.n, areaHa: +q.areaHa.toFixed(3), media: +q.media.toFixed(3), min: +q.min.toFixed(3), max: +q.max.toFixed(3), sd: +q.sd.toFixed(3) })) };
   }
   function redondear(st) { const o = {}; Object.entries(st).forEach(([k, v]) => o[k] = typeof v === 'number' && isFinite(v) ? +v.toFixed(3) : v); return o; }
@@ -103,7 +103,7 @@
     X = base.pix.map((_, i) => cols.map(c => c[i]));
     const ok = X.map(x => x.every(v => v != null && isFinite(v))), Xv = X.filter((_, i) => ok[i]);
     if (Xv.length < 10) throw new Error('Muy pocos píxeles con todas las variables');
-    const cl = E.clusterAuto(Xv, { kMax: 6, pixelHa: base.res * base.res / 10000, estandarizar: true, muestraSil: 1200 });
+    const cl = E.clusterAuto(Xv, { kMax: A.cfgAgrupar().kMax, pixelHa: base.res * base.res / 10000, estandarizar: true, muestraSil: 3000 });
     let j = 0; const labels = ok.map(o => o ? cl.labels[j++] : null);
     const clusters = cl.clusters.map((c, i) => { const idx2 = []; labels.forEach((l, q) => { if (l === i) idx2.push(q); }); return { id: i, n: idx2.length, areaHa: +(idx2.length * base.res * base.res / 10000).toFixed(2), medias: cols.map(col => +E.mean(idx2.map(q => col[q])).toFixed(3)) }; });
     P.zonasPix = Object.assign({}, base, { labels, X: X.map(x => x.map(v => v == null ? null : +(+v).toFixed(3))), k: cl.k, silueta: cl.silueta != null ? +cl.silueta.toFixed(3) : null, silScores: cl.silScores, clusters, vars: nombres, sel: vars, fecha: ivs.length ? f : null, creado: new Date().toISOString() });

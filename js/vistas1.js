@@ -107,7 +107,7 @@
       },
       onEdit: (id, gj) => { const s = A.P.sectores.find(x => x.id === id); if (!s) return; s.geom = gj; if (!s.areaManual) s.areaHa = +Geo.areaHa(gj).toFixed(3); sueloObsoleto(); if (A.bitacora) A.bitacora('sectores', `Editó el polígono de «${s.nombre}» (${s.areaHa} ha)`); A.cambio(); refrescarLista(); },
       onRemove: id => { const i = A.P.sectores.findIndex(x => x.id === id); if (i < 0) return; const [s] = A.P.sectores.splice(i, 1); sueloObsoleto(); if (A.bitacora) A.bitacora('sectores', `Eliminó el sector «${s.nombre}»`); A.cambio(); refrescarLista(); toast('Sector eliminado: ' + s.nombre); },
-      onClick: id => { const it = $(`.sec-item[data-id="${id}"]`); if (it) { $$('.sec-item').forEach(x => x.classList.remove('sel')); it.classList.add('sel'); it.scrollIntoView({ block: 'nearest' }); } }
+      onClick: id => { const it = $(`.sec-item[data-id="${id}"]`); if (it) { $$('.sec-item').forEach(x => x.classList.remove('sel')); it.classList.add('sel'); it.scrollIntoView({ block: 'nearest' }); } if (A.abrirSector) A.abrirSector(id); }
     };
   }
   async function montarMapa(holder) {
@@ -140,11 +140,11 @@
    * Descriptor de la capa elegida (índice satelital de una fecha o capa de CEM): una sola forma de datos para pintar,
    * etiquetar y consultar. pix = [[x, y, iSector]]; vals; labels (grupos por sector); labelsCampo (segmentos del campo).
    */
-  function capaActual() {
-    const P = A.P;
-    if (A.temp.fuenteMapa === 'cem' && A.cemDescriptor) { const d = A.cemDescriptor(); if (d) return d; }
-    const f = ultimaFechaMapa(), m = f && P.ndvi.mapas[f]; if (!m) return null;
-    const ik = A.indiceMapa(m), D = E.INDICES[ik], arr = ik !== 'ndvi' && m.ind && m.ind[ik];
+  function capaActual(op) {
+    const P = A.P; op = op || {};
+    if (!op.fecha && A.temp.fuenteMapa === 'cem' && A.cemDescriptor) { const d = A.cemDescriptor(); if (d) return d; }
+    const f = op.fecha || ultimaFechaMapa(), m = f && P.ndvi.mapas[f]; if (!m) return null;
+    const ik = op.indice && (op.indice === 'ndvi' || (m.ind && m.ind[op.indice])) ? op.indice : A.indiceMapa(m), D = E.INDICES[ik], arr = ik !== 'ndvi' && m.ind && m.ind[ik];
     return {
       tipo: 'indice', clave: ik, D, fecha: f, epsg: m.epsg, res: m.res, sids: m.sids,
       pix: m.pix.map(p => [p[0], p[1], p[4]]), vals: m.pix.map((p, i) => arr ? arr[i] : p[2]),
@@ -244,10 +244,10 @@
     const kCampo = cap.resumenCampo ? cap.resumenCampo.k : 1 + Math.max(0, ...lab.filter(x => x != null));
     const zlab = new Array(cap.pix.length).fill(null), zonas = [], imgs = [], contornos = [];
     let umbCampo = null;
-    if (ver === 'campo') umbCampo = umbralesDeEtiquetas(cap, lab, cap.pix.map((p, i) => i));
+    if (ver === 'campo') umbCampo = umbralesGuardados(cap.resumenCampo, cap) || umbralesDeEtiquetas(cap, lab, cap.pix.map((p, i) => i));
     sup.forEach((sf, si) => {
       if (!sf) return;
-      const ub = ver === 'campo' ? umbCampo : umbralesDeEtiquetas(cap, lab, sf.idx); if (!ub) return;
+      const gx = cap.sector(cap.sids[si]), ub = ver === 'campo' ? umbCampo : (umbralesGuardados(gx && gx.grupos, cap) || umbralesDeEtiquetas(cap, lab, sf.idx)); if (!ub) return;
       const k = ver === 'campo' ? kCampo : kSec[si];
       let L = E.clasificarUmbrales(sf.field, ub.umbrales); if (ub.ids.some((c, j) => c !== j)) L = L.map(v => v < 0 ? -1 : ub.ids[v]);
       L = E.sieve(L, sf.W, sf.H, { radio: Math.max(1, Math.round(SUAVE.mayoriaM / sf.f)), pasadas: 1, minCeldas: Math.round(cfg.islaM2 / (sf.f * sf.f)) });
@@ -256,7 +256,7 @@
       for (let i = 0; i < L.length; i++) if (L[i] >= 0) { const c = cols[L[i]] || cols[0]; rgba[i * 4] = c[0]; rgba[i * 4 + 1] = c[1]; rgba[i * 4 + 2] = c[2]; rgba[i * 4 + 3] = 255; }
       const lin = new Uint8ClampedArray(sf.W * sf.H * 4), W = sf.W, H = sf.H;
       for (let j = 0; j < H - 1; j++) for (let i = 0; i < W - 1; i++) { const q = j * W + i, c = L[q]; if (c < 0) continue; if ((L[q + 1] >= 0 && L[q + 1] !== c) || (L[q + W] >= 0 && L[q + W] !== c)) for (const z of [q, q + 1, q + W]) { lin[z * 4] = 18; lin[z * 4 + 1] = 48; lin[z * 4 + 2] = 42; lin[z * 4 + 3] = 215; } }
-      imgs.push({ url: recortarAUrl(sf, rgba), bounds: sf.bounds }); contornos.push({ url: recortarAUrl(sf, lin), bounds: sf.bounds });
+      imgs.push({ url: recortarAUrl(sf, rgba), bounds: sf.bounds, sid: cap.sids[si] }); contornos.push({ url: recortarAUrl(sf, lin), bounds: sf.bounds, sid: cap.sids[si] });
       // estadística con los píxeles originales
       const mp = new Map();
       (ver === 'campo' ? sf.idx : sf.idx).forEach(i => { const p = cap.pix[i], [u, v] = sf.aUV(p[0], p[1]), ii = Math.floor(u), jj = Math.floor(v); if (ii < 0 || jj < 0 || ii >= W || jj >= H || L[jj * W + ii] < 0) return; const c = L[jj * W + ii]; zlab[i] = c; let z = mp.get(c); if (!z) { z = { c, sector: si, n: 0, suma: 0, min: Infinity, max: -Infinity }; mp.set(c, z); } const x = cap.vals[i]; z.n++; z.suma += x; z.min = Math.min(z.min, x); z.max = Math.max(z.max, x); });
@@ -265,6 +265,11 @@
       zonas[si] = arr.sort((a, b) => a.c - b.c);
     });
     return ch.set(clave, { res: cap.res, n: cap.pix.length, lab: zlab, zonas, segs: [], imgs, contornos, suave: true });
+  }
+  /** Umbrales exactos del agrupamiento (en el espacio de los valores suavizados) cuando se agrupó con el mismo σ que usa el mapa: las zonas dibujadas coinciden con los clusters */
+  function umbralesGuardados(g, cap) {
+    if (!g || cap.tipo !== 'indice' || !g.umb || !(g.sig > 0) || Math.abs(g.sig - suaveCfg().sigma) > 1e-9 || g.umb.length !== Math.max(0, g.k - 1)) return null;
+    return { ids: Array.from({ length: g.k }, (_, j) => j), umbrales: g.umb };
   }
   /** Umbrales (puntos medios entre medias consecutivas de cada grupo, con los valores originales) y los ids de grupo presentes */
   function umbralesDeEtiquetas(cap, lab, idx) {
@@ -276,10 +281,10 @@
   /** Valores en rampa continua suavizada: una imagen por sector con la superficie fina (lo, hi = escala) */
   function imagenesValores(cap, lo, hi) {
     const sup = superficiesDe(cap), lut = lutDe(rampaDe(cap.D)), imgs = [];
-    sup.forEach(sf => {
+    sup.forEach((sf, si) => {
       if (!sf) return; const rgba = new Uint8ClampedArray(sf.W * sf.H * 4);
       for (let i = 0; i < sf.field.length; i++) { const v = sf.field[i]; if (!isFinite(v)) continue; const q = Math.round(Math.max(0, Math.min(1, (v - lo) / (hi - lo))) * 255); rgba[i * 4] = lut[q * 3]; rgba[i * 4 + 1] = lut[q * 3 + 1]; rgba[i * 4 + 2] = lut[q * 3 + 2]; rgba[i * 4 + 3] = 255; }
-      imgs.push({ url: recortarAUrl(sf, rgba), bounds: sf.bounds });
+      imgs.push({ url: recortarAUrl(sf, rgba), bounds: sf.bounds, sid: cap.sids[si] });
     });
     return imgs;
   }
@@ -327,6 +332,7 @@
     return info;
   }
   A.pintarCapas = pintarCapas;
+  Object.assign(A, { zonasSuaves, imagenesValores, zonasDe });
   /** Datos de cada sector escritos sobre el mapa (valor medio, o k y silueta) y, en grupos, una etiqueta por zona ("Z1 · 0,62") */
   async function pintarEtiquetas(info) {
     const P = A.P, cap = info.cap;
@@ -539,6 +545,7 @@
           <div class="mes-grid">${M.map(m => { const v = s.fiMensualManual ? (s.fiMensual || {})[m] : (son && son.fiMensual ? son.fiMensual[m] : (s.fiMensual || {})[m]); return `<label><span>${E.MESES[m]}</span><input type="number" step="0.01" data-fim="${m}" data-sid="${s.id}" value="${v != null ? v : ''}" ${!s.fiMensualManual && son ? 'disabled' : ''} placeholder="–"></label>`; }).join('')}</div>
           <label class="fld"><span>Notas</span><textarea data-notas="${s.id}" rows="2">${esc(s.notas || '')}</textarea></label></div>
       </div>
+      ${A.bloqueZonas ? A.bloqueZonas(s) : ''}
       <div class="det-grid det-suelo" data-sid="${s.id}">
         <div><h4>Suelo y balance de agua (planilla)</h4><div class="fgrid">${(() => { const D = P.demanda.sueloDef || {}; return [['cc', 'Capacidad de campo', '%'], ['pmp', 'Punto de marchitez', '%'], ['da', 'Densidad aparente', 'g/cm³'], ['prof', 'Profundidad de raíces', 'mm'], ['mad', 'Fracción de agotamiento (MAD)', '']].map(([k, t, u]) => fld(t, 'suelo.' + k, { obj: s, unit: u, ph: D[k] })).join(''); })()}</div><div class="det-suelo-out" data-id="${s.id}">${salidaSuelo(s)}</div></div>
         <div><h4>Eficiencias del sector <small class="muted">(vacío = valor general)</small></h4><div class="fgrid">${fld('Ea aplicación', 'ea', { obj: s, ph: P.demanda.ea })}${fld('CU uniformidad', 'cu', { obj: s, ph: P.demanda.cu })}${fld('Es almacenamiento', 'es', { obj: s, ph: P.demanda.es })}${fld('Brotes por planta', 'brotesPlanta', { obj: s, step: 1 })}</div>
@@ -565,6 +572,7 @@
     $$('[data-fim]', el).forEach(i => { if (i._b) return; i._b = true; i.onchange = () => { const s = P.sectores.find(x => x.id === i.dataset.sid); s.fiMensual = s.fiMensual || {}; s.fiMensual[i.dataset.fim] = i.value === '' ? null : E.num(i.value); A.cambio(); }; });
     $$('[data-fiman]', el).forEach(i => { if (i._b) return; i._b = true; i.onchange = () => { const s = P.sectores.find(x => x.id === i.dataset.fiman); s.fiMensualManual = i.checked; A.temp.abierto = s.id; $(`#det-${s.id}`).outerHTML = detalleSector(s); enlazarDetalles(el); A.cambio(); }; });
     $$('.det-suelo', el).forEach(div => { if (div._b) return; div._b = true; const s = P.sectores.find(x => x.id === div.dataset.sid); A.enlazar(div, s, () => { const o = $(`.det-suelo-out[data-id="${s.id}"]`); if (o) o.innerHTML = salidaSuelo(s); A.cambio(); }); });
+    if (A.enlazarK) A.enlazarK(el, sec => { A.temp.abierto = sec.id; const d = $(`#det-${sec.id}`); if (d) { d.outerHTML = detalleSector(sec); enlazarDetalles(el); } });
     $$('[data-notas]', el).forEach(i => { if (i._b) return; i._b = true; i.onchange = () => { P.sectores.find(x => x.id === i.dataset.notas).notas = i.value; A.guardarLuego(); }; });
   }
 
@@ -580,6 +588,12 @@
         `<div class="grid2">
         ${card('1 · Buscar imágenes Sentinel-2', `<div class="fgrid">${fld('Desde', 'desde', { type: 'date', obj: T })}${fld('Hasta', 'hasta', { type: 'date', obj: T })}${fld('Nubosidad máxima', 'nubes', { obj: T, unit: '%', min: 0, max: 100 })}${fld('Catálogo', 'prov', { obj: T, options: [['earth-search', 'Earth Search (AWS)'], ['planetary', 'Planetary Computer (Microsoft)']] })}</div>
           <div class="fld"><span>Índices a calcular</span><div class="chips idx-sel">${E.INDICES_CLAVES.map(k => `<label class="chip-chk" title="${esc(E.INDICES[k].titulo)}"><input type="checkbox" data-idx="${k}" ${P.ndvi.indicesSel.includes(k) || k === 'ndvi' ? 'checked' : ''} ${k === 'ndvi' ? 'disabled' : ''}><span>${E.INDICES[k].nombre}</span></label>`).join('')}</div><small class="muted">Más índices = más bandas por imagen (un poco más lento). El NDVI siempre se calcula.</small></div>
+          <details class="agr" id="agr-cfg"><summary>Agrupamiento por zonas (silueta decide k)</summary><div class="fgrid">
+            <label class="fld"><span>Agrupar sobre</span><select data-agr="agruparSobre"><option value="suave" ${P.ndvi.agruparSobre !== 'orig' ? 'selected' : ''}>Valores suavizados (recomendado)</option><option value="orig" ${P.ndvi.agruparSobre === 'orig' ? 'selected' : ''}>Valores originales</option></select></label>
+            <label class="fld"><span>k máximo a probar</span><input type="number" min="2" max="8" step="1" data-agr="kMax" value="${A.cfgAgrupar().kMax}"></label>
+            <label class="fld"><span>Zona mínima (% del sector)</span><input type="number" min="0" max="30" step="1" data-agr="minFracZona" value="${+(A.cfgAgrupar().minFrac * 100).toFixed(1)}"></label>
+            <label class="fld"><span>Zona mínima (ha)</span><input type="number" min="0" max="2" step="0.01" data-agr="minHaZona" value="${A.cfgAgrupar().minHa}"></label></div>
+            <small class="muted">El número de zonas (k) lo decide la silueta entre 2 y k máximo; se descartan los k con alguna zona bajo la superficie mínima. Las medias y el NDVI del Kc usan siempre los píxeles Sentinel-2 originales. Cada sector puede fijarse a mano en su detalle.</small></details>
           <button class="btn primary" id="b-esc" ${P.sectores.some(s => s.geom) ? '' : 'disabled'}>${ico('lupa')} Buscar imágenes</button><div id="escenas"></div>`)}
         ${card('O importar NDVI desde archivo', `<p class="muted small">GeoTIFF de dron, Copernicus Browser o Auravant (1 banda NDVI o bandas roja/NIR), o CSV con puntos (lat, lon, ndvi) o con promedios por sector (fecha, sector, ndvi).</p><div class="row wrap"><button class="btn" id="b-tif">${ico('subir')} GeoTIFF</button><button class="btn" id="b-csvn">${ico('subir')} CSV / Excel</button></div>`)}
         </div>
@@ -588,6 +602,11 @@
         ${card('¿Qué mide cada índice?', `<div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Índice</th><th>Fórmula (bandas Sentinel-2)</th><th>Para qué sirve</th></tr></thead><tbody>${E.INDICES_CLAVES.map(k => { const d = E.INDICES[k]; return `<tr><td><b>${d.nombre}</b><br><small class="muted">${esc(d.titulo)}</small></td><td><code>${esc(d.formula)}</code></td><td class="small">${esc(d.uso)}</td></tr>`; }).join('')}</tbody></table></div><p class="muted small">B2 azul · B3 verde · B4 rojo · B5/B7 borde rojo · B8 infrarrojo cercano (10 m) · B8A infrarrojo angosto (20 m) · B11 infrarrojo de onda corta (20 m). Se descartan píxeles con nubes, sombras o nieve según la capa SCL de Sentinel-2.</p>`)}`;
       A.enlazar(el, T, () => { });
       $('#b-esc').onclick = () => this.buscar();
+      $$('[data-agr]', el).forEach(i => i.onchange = () => {
+        const k = i.dataset.agr, v = i.value, N = P.ndvi;
+        if (k === 'agruparSobre') N.agruparSobre = v; else if (k === 'kMax') N.kMax = Math.max(2, Math.min(8, Math.round(+v) || 8)); else if (k === 'minFracZona') N.minFracZona = Math.max(0, Math.min(0.3, (+v || 0) / 100)); else N.minHaZona = Math.max(0, +v || 0);
+        const n = A.reagrupar(); A.cambio(); toast(n ? `Zonas recalculadas en ${n} sector(es)` : 'Se aplicará a las próximas imágenes'); this.repintar(); this.salidas(el);
+      });
       $('#b-tif').onclick = () => this.importarTif();
       $('#b-csvn').onclick = () => this.importarCSV();
       $$('[data-idx]', el).forEach(c => c.onchange = () => { P.ndvi.indicesSel = ['ndvi'].concat($$('[data-idx]', el).filter(x => x.checked && x.dataset.idx !== 'ndvi').map(x => x.dataset.idx)); A.cambio(); });
@@ -687,7 +706,7 @@
         ${alertasIndices(filas, conInd)}`) +
         card('Evolución en la temporada', `<div class="row wrap"><div class="chips" id="idx-serie">${['ndvi'].concat(E.INDICES_CLAVES.filter(k => k !== 'ndvi' && conIndAlguna(reg, k))).map(k => `<button class="btn sm ${k === kSerie ? 'on' : ''}" data-is="${k}">${E.INDICES[k].nombre}</button>`).join('')}</div><span class="muted small">${kSerie === 'ndvi' ? 'NDVI del cluster dominante (el que entra al Kc).' : 'Promedio del sector. ' + esc(E.INDICES[kSerie].titulo) + '.'}</span></div><div id="ch-serie"></div>`) +
         card('3 · Grupos por silueta (k-medias)', `<div class="row wrap"><label class="fld inline"><span>Fecha</span><select id="f-res">${fechas.map(f => `<option ${f === fSel ? 'selected' : ''}>${f}</option>`).join('')}</select></label><div class="chips">${idxGr.map(k => `<button class="btn sm ${k === kGr ? 'on' : ''}" data-ig="${k}" title="${esc(E.INDICES[k].titulo)}">${E.INDICES[k].nombre}</button>`).join('')}</div></div>
-        <p class="muted small">En cada sector los píxeles de ${DG.nombre} se agrupan con k-medias probando de 2 a 5 grupos; se elige el k con mayor coeficiente silueta. Grupo 1 = ${esc(DG.bajo)}. El grupo dominante es el de mayor superficie${kGr === 'ndvi' ? ' y su NDVI es el que entra al Kc' : ''}. Toca un sector para ver su silueta y la distribución.</p>
+        <p class="muted small">En cada sector los píxeles de ${DG.nombre} se agrupan con k-medias (óptimo exacto en 1D) probando de 2 a ${A.cfgAgrupar().kMax} grupos; el número de grupos lo decide el mayor coeficiente silueta entre los k con zonas de superficie suficiente. Grupo 1 = ${esc(DG.bajo)}. El grupo dominante es el de mayor superficie${kGr === 'ndvi' ? ' y su NDVI es el que entra al Kc' : ''}. Toca un sector para ver su silueta y la distribución.</p>
         <div class="tabla-wrap"><table class="tbl compacta clickable"><thead><tr><th>Sector</th><th>Píxeles</th><th>k óptimo</th><th>Silueta</th><th>Grupos (${DG.nombre} medio · superficie)</th><th>${DG.nombre} dominante</th>${kGr === 'ndvi' ? '<th>Kc NDVI</th>' : ''}</tr></thead><tbody>${filas.map(({ s, x }) => { const g = A.grupoDe(x, kGr); return g ? `<tr data-sec="${s.id}" class="${s.id === sSel ? 'sel' : ''} ${x.nubosa ? 'tenue' : ''}"><td><i class="dot" style="background:${Geo.colorVariedad(s.variedad)}"></i>${esc(s.nombre)}</td><td>${x.n ?? '–'}</td><td>${g.k}</td><td>${g.silueta != null ? n0(g.silueta, 2) : '–'}</td><td><div class="chips">${g.clusters.map((c, j) => `<span class="cl ${j === g.dominante ? 'dom' : ''}" style="--c:${A.colorCluster(j, g.k, DG.rampa)}">${n0(c.media, 2)} · ${n0(c.areaHa, 2)} ha</span>`).join('')}</div></td><td><b>${n0(g.domMedia, 3)}</b>${x.nubosa ? ' <span class="chip coral sm">nublada</span>' : ''}</td>${kGr === 'ndvi' ? `<td>${n0(E.kcNDVI(g.domMedia, P.demanda.ndviKc), 2)}</td>` : ''}</tr>` : `<tr><td>${esc(s.nombre)}</td><td colspan="${kGr === 'ndvi' ? 6 : 5}" class="muted">${x ? 'Sin grupos para este índice (vuelve a calcular la imagen)' : 'Sin datos para esta fecha'}</td></tr>`; }).join('')}</tbody></table></div>
         <div class="grid2 mt"><div><h4>Silueta por número de grupos · <span id="sil-n"></span></h4><div id="ch-sil"></div></div><div><h4>Distribución de ${DG.nombre} en el sector</h4><div id="ch-hist"></div></div></div>`);
       $('#f-res').onchange = $('#f-res2').onchange = e => { A.temp.fechaRes = e.target.value; this.salidas(el); };
@@ -715,57 +734,105 @@
       C.chart($('#ch-serie'), { x: fS.map(f => E.fmtCorta(f)), xFull: fS, height: 260, yLabel: E.INDICES[kSerie].nombre, series, fmtDec: 3, noZero: true });
     }
   };
-  /** Guarda resultados NDVI de una fecha: clusters por sector + mapa de píxeles */
+  /** Parámetros de agrupamiento (k lo decide la silueta; kMax y regla de superficie mínima son configurables en Satélite) */
+  A.cfgAgrupar = () => { const n = (A.P && A.P.ndvi) || {}; return { kMax: Math.max(2, Math.min(8, +n.kMax || 8)), minFrac: n.minFracZona ?? 0.05, minHa: n.minHaZona ?? 0.05, suave: n.agruparSobre !== 'orig', sigma: 1 }; };
+  /** Contexto de agrupamiento de un mapa: valores originales y suavizados (gauss normalizado por sector) de cada índice, calculados una sola vez */
+  function contextoAgrupar(m, cfg) {
+    const xs = m.pix.map(p => p[0]), ys = m.pix.map(p => p[1]), gs = m.pix.map(p => p[4]), c = {};
+    const ctx = { arr: k => c['a' + k] || (c['a' + k] = k === 'ndvi' ? m.pix.map(p => p[2]) : m.ind[k]), sm: k => c['s' + k] || (c['s' + k] = E.suavizarPix(xs, ys, gs, ctx.arr(k), m.res, cfg.sigma)) };
+    return ctx;
+  }
+  /** Agrupa los píxeles de los índices de un sector con la silueta decidiendo k (o s.kManual). Escribe las etiquetas en m.pix[i][3] (NDVI) y m.gr[k][i]; devuelve {clave: resultado de clusterAuto} */
+  function agruparSector(m, si, s, cfg, ctx, kManual) {
+    const pixelHa = m.res * m.res / 10000, pos = [], out = {};
+    m.pix.forEach((p, i) => { if (p[4] === si) pos.push(i); });
+    ['ndvi'].concat(Object.keys(m.ind || {})).forEach(k => {
+      const a = ctx.arr(k), pv = pos.filter(i => a[i] != null && isFinite(a[i]));
+      pos.forEach(i => { if (k === 'ndvi') m.pix[i][3] = 0; else if (m.gr && m.gr[k]) m.gr[k][i] = null; });
+      if (pv.length < 3) return;
+      const orig = pv.map(i => a[i]), X = (cfg.suave ? pv.map(i => ctx.sm(k)[i]) : orig).map(v => [v]);
+      const cl = E.clusterAuto(X, { kMax: cfg.kMax, minFrac: cfg.minFrac, minHa: cfg.minHa, pixelHa, valsOrig: orig, kFijo: kManual || undefined });
+      cl.sigma = cfg.suave ? cfg.sigma : 0;
+      pv.forEach((i, j) => { if (k === 'ndvi') m.pix[i][3] = cl.labels[j]; else m.gr[k][i] = cl.labels[j]; });
+      out[k] = cl;
+    });
+    return out;
+  }
+  /** Segmentos de todo el campo para cada índice (mismo método, con todos los píxeles) */
+  function agruparCampo(m, cfg, ctx) {
+    const pixelHa = m.res * m.res / 10000, grCampo = {};
+    ['ndvi'].concat(Object.keys(m.ind || {})).forEach(k => {
+      const arr = ctx.arr(k), pos = []; arr.forEach((v, i) => { if (v != null && isFinite(v)) pos.push(i); });
+      if (pos.length < 6) return;
+      const orig = pos.map(i => arr[i]), X = (cfg.suave ? pos.map(i => ctx.sm(k)[i]) : orig).map(v => [v]);
+      const c3 = E.clusterAuto(X, { kMax: cfg.kMax, minFrac: cfg.minFrac, minHa: cfg.minHa, pixelHa, valsOrig: orig }), lab = arr.map(() => null); pos.forEach((i, j) => lab[i] = c3.labels[j]);
+      c3.sigma = cfg.suave ? cfg.sigma : 0;
+      grCampo[k] = Object.assign(resumenGrupos(c3), { labels: lab });
+    });
+    return grCampo;
+  }
+  /** Campos de la serie de un sector que dependen del agrupamiento del NDVI (el Kc usa ndviDom: media del grupo dominante con los píxeles originales) */
+  function camposGrupo(cl) {
+    return { k: cl.k, silueta: cl.silueta != null ? +cl.silueta.toFixed(4) : undefined, silScores: cl.silScores.map(q => ({ k: q.k, s: +q.s.toFixed(4), ok: q.ok })), kAuto: cl.kAuto, silAuto: +cl.silAuto.toFixed(4), umb: (cl.umbrales || []).map(u => +u.toFixed(5)), sig: cl.sigma, homogeneo: cl.homogeneo || undefined, manual: cl.manual || undefined,
+      clusters: cl.clusters.map(c => ({ id: c.id, n: c.n, areaHa: c.areaHa, media: c.media, min: c.min, max: c.max, sd: c.sd })), dominante: cl.dominante, ndviDom: cl.clusters[cl.dominante].media };
+  }
+  /** Guarda resultados NDVI de una fecha: clusters por sector + mapa de píxeles. Si el resultado trae solo algunos sectores, conserva los del mapa ya guardado de esa fecha */
   function registrarNDVI(r, fuente) {
     const P = A.P; P.ndvi.porSector = P.ndvi.porSector || {}; P.ndvi.mapas = P.ndvi.mapas || {};
-    const pixelHa = r.res * r.res / 10000;
-    const sids = P.sectores.map(s => s.id);
+    const sids = P.sectores.map(s => s.id), cfg = A.cfgAgrupar();
     const pix = r.pix.map(p => [Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10, p.v, 0, sids.indexOf(p.sid)]);
-    const indMapa = {}; (r.claves || []).filter(k => k !== 'ndvi').forEach(k => { indMapa[k] = r.pix.map(p => p.ind && p.ind[k] != null ? p.ind[k] : null); });
-    const grMapa = {}; Object.keys(indMapa).forEach(k => grMapa[k] = pix.map(() => null));
+    const claves = new Set((r.claves || []).filter(k => k !== 'ndvi')), prev = P.ndvi.mapas[r.fecha], cubiertos = new Set(Object.keys(r.porSector));
+    const mantener = prev && prev.epsg === r.epsg && prev.res === r.res ? prev.pix.map((p, i) => ({ p, i })).filter(({ p }) => { const id = prev.sids[p[4]]; return !cubiertos.has(id) && sids.includes(id); }) : [];
+    if (mantener.length && prev.ind) Object.keys(prev.ind).forEach(k => claves.add(k));
+    const indMapa = {}; claves.forEach(k => { indMapa[k] = r.pix.map(p => p.ind && p.ind[k] != null ? p.ind[k] : null).concat(mantener.map(({ i }) => prev.ind && prev.ind[k] ? prev.ind[k][i] : null)); });
+    const grMapa = {}; claves.forEach(k => grMapa[k] = pix.map(() => null).concat(mantener.map(({ i }) => prev.gr && prev.gr[k] ? prev.gr[k][i] : null)));
+    mantener.forEach(({ p }) => pix.push([p[0], p[1], p[2], p[3], sids.indexOf(prev.sids[p[4]])]));
+    const m = { epsg: r.epsg, res: r.res, sids, pix, fuente: mantener.length ? prev.fuente : fuente, ind: claves.size ? indMapa : undefined, gr: claves.size ? grMapa : undefined, escena: mantener.length ? prev.escena : undefined };
+    const ctx = contextoAgrupar(m, cfg);
     P.sectores.forEach((s, si) => {
       const d = r.porSector[s.id]; if (!d || !d.total) return;
-      const vals = d.vals; const nubesPct = d.total ? d.nubes / d.total * 100 : 0;
+      const vals = d.vals, nubesPct = d.total ? d.nubes / d.total * 100 : 0;
       if (vals.length < 3) return;
-      const cl = E.clusterAuto(vals.map(v => [v]), { kMax: 5, pixelHa });
-      let j = 0; pix.forEach(p => { if (p[4] === si) p[3] = cl.labels[j++]; });
+      const out = agruparSector(m, si, s, cfg, ctx, s.kManual), cl = out.ndvi; if (!cl) return;
       const reg = P.ndvi.porSector[s.id] = P.ndvi.porSector[s.id] || { serie: [] };
       reg.serie = (reg.serie || []).filter(x => x.fecha !== r.fecha);
       const ind = {}; if (d.ind) Object.keys(d.ind).forEach(k => { const st = E.statsIndice(d.ind[k]); if (st) ind[k] = roundStats(st); });
-      // k-medias + silueta para cada índice (además del NDVI): mismo método, grupos ordenados de menor a mayor
-      const gr = {};
-      Object.keys(indMapa).forEach(k => {
-        const pos = []; pix.forEach((p, i) => { if (p[4] === si && indMapa[k][i] != null) pos.push(i); });
-        if (pos.length < 3) return;
-        const c2 = E.clusterAuto(pos.map(i => [indMapa[k][i]]), { kMax: 5, pixelHa, muestraSil: 800 });
-        pos.forEach((i, j) => grMapa[k][i] = c2.labels[j]);
-        gr[k] = resumenGrupos(c2);
-      });
-      reg.serie.push({ ind: Object.keys(ind).length ? ind : undefined, gr: Object.keys(gr).length ? gr : undefined, fecha: r.fecha, n: vals.length, nubesPct, nubosa: nubesPct > 40, k: cl.k, silueta: cl.silueta, silScores: cl.silScores, clusters: cl.clusters.map(c => ({ id: c.id, n: c.n, areaHa: c.areaHa, media: c.media, min: c.min, max: c.max, sd: c.sd })), dominante: cl.dominante, ndviDom: cl.clusters[cl.dominante].media, ndviMedio: E.mean(vals), fuente });
+      const gr = {}; Object.keys(out).filter(k => k !== 'ndvi').forEach(k => gr[k] = resumenGrupos(out[k]));
+      reg.serie.push(Object.assign({ ind: Object.keys(ind).length ? ind : undefined, gr: Object.keys(gr).length ? gr : undefined, fecha: r.fecha, n: vals.length, nubesPct, nubosa: nubesPct > 40, ndviMedio: E.mean(vals), fuente }, camposGrupo(cl)));
       reg.serie.sort((a, b) => a.fecha.localeCompare(b.fecha));
     });
-    // Segmentos de todo el campo para cada índice (k-medias con todos los píxeles, k por silueta)
-    const grCampo = {};
-    ['ndvi'].concat(Object.keys(indMapa)).forEach(k => {
-      const arr = k === 'ndvi' ? pix.map(p => p[2]) : indMapa[k], pos = []; arr.forEach((v, i) => { if (v != null && isFinite(v)) pos.push(i); });
-      if (pos.length < 6) return;
-      const c3 = E.clusterAuto(pos.map(i => [arr[i]]), { kMax: 6, pixelHa, muestraSil: 800 }), lab = arr.map(() => null); pos.forEach((i, j) => lab[i] = c3.labels[j]);
-      grCampo[k] = Object.assign(resumenGrupos(c3), { labels: lab });
-    });
-    P.ndvi.mapas[r.fecha] = { epsg: r.epsg, res: r.res, sids, pix, fuente, ind: Object.keys(indMapa).length ? indMapa : undefined, gr: Object.keys(grMapa).length ? grMapa : undefined, grCampo };
-    const ks = Object.keys(P.ndvi.mapas).sort(); while (ks.length > 4) delete P.ndvi.mapas[ks.shift()];
-    P.ndvi.ultimaFecha = ks[ks.length - 1];
+    m.grCampo = agruparCampo(m, cfg, ctx);
+    if (!m.ind) delete m.ind; if (!m.gr) delete m.gr; if (!m.escena) delete m.escena;
+    P.ndvi.mapas[r.fecha] = m;
+    // se guardan los 4 mapas más recientes (la fecha recién calculada siempre se conserva)
+    const ks = Object.keys(P.ndvi.mapas).sort(); ks.filter(k => k !== r.fecha).slice(0, Math.max(0, ks.length - 4)).forEach(k => delete P.ndvi.mapas[k]);
+    P.ndvi.ultimaFecha = Object.keys(P.ndvi.mapas).sort().pop();
     A.temp.fechaMapa = r.fecha; A.temp.fechaRes = r.fecha;
   }
   A.registrarNDVI = registrarNDVI;
+  /** Vuelve a agrupar los mapas guardados (un sector o todos) con la configuración actual: kManual, agrupar sobre suavizados / originales, kMax, superficie mínima */
+  A.reagrupar = function (sid) {
+    const P = A.P, cfg = A.cfgAgrupar(); let n = 0;
+    Object.keys(P.ndvi.mapas || {}).forEach(f => {
+      const m = P.ndvi.mapas[f], ctx = contextoAgrupar(m, cfg); if (m.ind && !m.gr) m.gr = {}; Object.keys(m.ind || {}).forEach(k => { if (!m.gr[k]) m.gr[k] = m.pix.map(() => null); });
+      m.sids.forEach((id, si) => {
+        if (sid && id !== sid) return; const s = P.sectores.find(q => q.id === id), reg = P.ndvi.porSector[id], e = reg && (reg.serie || []).find(x => x.fecha === f); if (!s || !e) return;
+        const out = agruparSector(m, si, s, cfg, ctx, s.kManual), cl = out.ndvi; if (!cl) return;
+        Object.assign(e, camposGrupo(cl)); if (!cl.manual) delete e.manual; if (!cl.homogeneo) delete e.homogeneo;
+        const gr = {}; Object.keys(out).filter(k => k !== 'ndvi').forEach(k => gr[k] = resumenGrupos(out[k])); e.gr = Object.keys(gr).length ? gr : undefined; n++;
+      });
+      m.grCampo = agruparCampo(m, cfg, ctx); if (m.grSuave) m.grSuave = {};
+    });
+    return n;
+  };
   function resumenGrupos(c) {
-    return { k: c.k, silueta: c.silueta != null ? +c.silueta.toFixed(4) : null, silScores: (c.silScores || []).map(q => ({ k: q.k, s: +q.s.toFixed(4) })), dominante: c.dominante, domMedia: +c.clusters[c.dominante].media.toFixed(4),
+    return { k: c.k, silueta: c.silueta != null ? +c.silueta.toFixed(4) : null, silScores: (c.silScores || []).map(q => ({ k: q.k, s: +q.s.toFixed(4), ok: q.ok })), kAuto: c.kAuto, silAuto: +c.silAuto.toFixed(4), umb: (c.umbrales || []).map(u => +u.toFixed(5)), sig: c.sigma, homogeneo: c.homogeneo || undefined, manual: c.manual || undefined, dominante: c.dominante, domMedia: +c.clusters[c.dominante].media.toFixed(4),
       clusters: c.clusters.map(q => ({ id: q.id, n: q.n, areaHa: +q.areaHa.toFixed(4), media: +q.media.toFixed(4), min: +q.min.toFixed(4), max: +q.max.toFixed(4), sd: +q.sd.toFixed(4) })) };
   }
   /** Resultado de k-medias + silueta de un índice en una fecha de un sector (el NDVI vive en los campos de siempre) */
   A.grupoDe = function (r, k) {
     if (!r) return null;
-    if (k === 'ndvi') return r.clusters ? { k: r.k, silueta: r.silueta, silScores: r.silScores, dominante: r.dominante, domMedia: r.ndviDom, clusters: r.clusters } : null;
+    if (k === 'ndvi') return r.clusters ? { k: r.k, silueta: r.silueta, silScores: r.silScores, kAuto: r.kAuto, silAuto: r.silAuto, umb: r.umb, sig: r.sig, homogeneo: r.homogeneo, manual: r.manual, dominante: r.dominante, domMedia: r.ndviDom, clusters: r.clusters } : null;
     return r.gr && r.gr[k] || null;
   };
   /** Grupo de cada píxel del mapa para un índice */

@@ -151,7 +151,7 @@
         const vals = [];
         const fr = 0.35 + 0.4 * R();
         for (let i = 0; i < 260; i++) { const alto = R() < fr; vals.push(Math.min(0.92, Math.max(0.1, (alto ? base + 0.14 : base - 0.05) * crec + (R() - 0.5) * 0.05))); }
-        const cl = E.clusterAuto(vals.map(v => [v]), { kMax: 5, pixelHa: 0.01 });
+        const cl = E.clusterAuto(vals.map(v => [v]), { pixelHa: 0.01 });
         return { fecha: f, n: vals.length, nubesPct: 0, silueta: cl.silueta, k: cl.k, silScores: cl.silScores, clusters: cl.clusters, dominante: cl.dominante, ndviDom: cl.clusters[cl.dominante].media, ndviMedio: E.mean(vals), fuente: 'ejemplo' };
       });
       P.ndvi.porSector[s.id] = { serie };

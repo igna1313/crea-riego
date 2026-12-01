@@ -634,36 +634,117 @@
     return X.map(x => x.map((v, t) => (v - m[t]) / s[t] * (pesos ? (pesos[t] ?? 1) : 1)));
   }
   /**
-   * Selecciona k por Silhouette (k = 2..kMax) y agrupa.
-   * pixelArea en ha. Devuelve {k, silScores:[{k,s}], labels, clusters:[{id, n, areaHa, media, min, max, sd, centro}], dominante}
+   * k-medias 1D ÓPTIMO exacto (Ckmeans.1d.dp, Wang & Song 2011) con programación dinámica y divide y vencerás (O(k·n·log n)).
+   * x: valores ordenados de menor a mayor. Calcula de una vez todos los k = 1..kMax. Determinista.
+   * Devuelve {n, sse:[k → SSE mínima], cortes(k) → índices de inicio de cada grupo (k valores, el primero es 0)}.
+   */
+  function ckmeans1d(x, kMax) {
+    const n = x.length; kMax = Math.max(1, Math.min(kMax, n));
+    const c0 = n ? x[Math.floor(n / 2)] : 0, S = new Float64Array(n + 1), Q = new Float64Array(n + 1);
+    for (let i = 0; i < n; i++) { const v = x[i] - c0; S[i + 1] = S[i] + v; Q[i + 1] = Q[i] + v * v; }
+    const cost = (j, i) => { const m = i - j, s = S[i] - S[j]; return Q[i] - Q[j] - s * s / m; }; // SSE de x[j..i-1]
+    const D = [null], B = [null];
+    let prev = new Float64Array(n + 1).fill(Infinity), cur;
+    for (let i = 1; i <= n; i++) prev[i] = cost(0, i);
+    D[1] = prev; B[1] = new Int32Array(n + 1);
+    for (let m = 2; m <= kMax; m++) {
+      cur = new Float64Array(n + 1).fill(Infinity); const bt = new Int32Array(n + 1), P = prev;
+      const rec = (lo, hi, oLo, oHi) => {
+        if (lo > hi) return; const mid = (lo + hi) >> 1; let best = Infinity, bj = oLo;
+        for (let j = oLo; j <= Math.min(oHi, mid - 1); j++) { const v = P[j] + cost(j, mid); if (v < best - 1e-12) { best = v; bj = j; } }
+        cur[mid] = best; bt[mid] = bj; rec(lo, mid - 1, oLo, bj); rec(mid + 1, hi, bj, oHi);
+      };
+      rec(m, n, m - 1, n - 1);
+      D[m] = cur; B[m] = bt; prev = cur;
+    }
+    return {
+      n, sse: D.map(r => r ? Math.max(0, r[n]) : null),
+      cortes(k) { const ini = new Array(k); let i = n; for (let m = k; m >= 1; m--) { const j = m === 1 ? 0 : B[m][i]; ini[m - 1] = j; i = j; } return ini; }
+    };
+  }
+  /**
+   * Silueta EXACTA 1D (distancia absoluta) de todos los puntos, sin muestreo: por grupo se guardan los valores ordenados y sus sumas
+   * prefijas, y para cada punto la suma de distancias a un grupo sale en O(1) con un puntero que avanza (O(n·k) tras ordenar).
+   * Un grupo de un solo punto aporta 0. labels: 0..k-1 por valor. Devuelve la silueta media.
+   */
+  function silueta1D(vals, labels) {
+    const n = vals.length; let k = 0; for (let i = 0; i < n; i++) if (labels[i] + 1 > k) k = labels[i] + 1;
+    if (k < 2 || n < 2) return 0;
+    const ord = Array.from({ length: n }, (_, i) => i).sort((a, b) => vals[a] - vals[b] || a - b);
+    const arr = Array.from({ length: k }, () => []);
+    ord.forEach(i => arr[labels[i]].push(vals[i]));
+    const pre = arr.map(a => { const p = new Float64Array(a.length + 1); a.forEach((v, i) => p[i + 1] = p[i] + v); return p; }), ptr = new Int32Array(k);
+    let tot = 0;
+    for (const i of ord) {
+      const x = vals[i], li = labels[i]; let a = 0, b = Infinity;
+      for (let c = 0; c < k; c++) {
+        const A = arr[c], m = A.length; if (!m) continue;
+        while (ptr[c] < m && A[ptr[c]] <= x) ptr[c]++;
+        const p = ptr[c], d = x * p - pre[c][p] + (pre[c][m] - pre[c][p]) - x * (m - p);
+        if (c === li) a = m > 1 ? d / (m - 1) : NaN; else b = Math.min(b, d / m);
+      }
+      if (isNaN(a)) continue; // grupo de un punto: s = 0
+      const mx = Math.max(a, b); tot += mx > 0 && isFinite(b) ? (b - a) / mx : 0;
+    }
+    return tot / n;
+  }
+  /** Suaviza valores por píxel con gauss normalizado (σ en píxeles) dentro de cada sector: x, y (m), g = sector de cada píxel. Devuelve un arreglo con el valor suavizado (el original si no hay dato suavizado) */
+  function suavizarPix(x, y, g, vals, res, sigma) {
+    const out = Array.from(vals); if (!(sigma > 0)) return out;
+    const por = new Map(); for (let i = 0; i < vals.length; i++) { if (vals[i] == null || !isFinite(vals[i])) continue; if (!por.has(g[i])) por.set(g[i], []); por.get(g[i]).push(i); }
+    por.forEach(idx => {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      idx.forEach(i => { x0 = Math.min(x0, x[i]); x1 = Math.max(x1, x[i]); y0 = Math.min(y0, y[i]); y1 = Math.max(y1, y[i]); });
+      const w = Math.round((x1 - x0) / res) + 1, h = Math.round((y1 - y0) / res) + 1, gr = new Float32Array(w * h).fill(NaN);
+      idx.forEach(i => gr[Math.round((y[i] - y0) / res) * w + Math.round((x[i] - x0) / res)] = vals[i]);
+      const gs = gaussNorm(gr, w, h, sigma);
+      idx.forEach(i => { const v = gs[Math.round((y[i] - y0) / res) * w + Math.round((x[i] - x0) / res)]; if (isFinite(v)) out[i] = v; });
+    });
+    return out;
+  }
+  /**
+   * Selecciona k por silueta (k = 2..kMax, 8 por defecto) y agrupa. El número de grupos lo decide la silueta; opts.kFijo lo fuerza a mano (opcional).
+   * 1D (un índice): k-medias óptimo exacto (ckmeans) y silueta exacta con todos los píxeles. Multivariable: k-means++ (10 reinicios) y silueta con muestra de 3000 (semilla fija).
+   * Se descartan los k donde algún grupo tenga < minFrac (5 %) de los píxeles o < minHa (0,05 ha); si ninguno es válido k = 1 (homogéneo).
+   * opts.valsOrig: valores originales (1D) con los que se informan medias, mín, máx y área (se agrupa sobre X, p. ej. valores suavizados).
+   * Devuelve {k, kAuto, silAuto, silScores:[{k,s,ok}], labels, clusters:[{id,n,areaHa,media,min,max,sd,centro}], dominante, silueta, umbrales, homogeneo, manual}
    */
   function clusterAuto(X, opts) {
-    opts = opts || {}; const n = X.length; const kMax = Math.min(opts.kMax || 5, n - 1);
-    const pixelHa = opts.pixelHa ?? 0.01;
-    const Z = X[0].length > 1 || opts.estandarizar ? estandarizar(X, opts.pesos) : X;
-    const raw = X.map(x => x[0]);
-    if (n < 4 || sd(raw) < 1e-6 && X[0].length === 1) {
-      return { k: 1, silScores: [], labels: new Array(n).fill(0), clusters: [stats(0, raw, X, pixelHa)], dominante: 0 };
+    opts = opts || {}; const n = X.length, pixelHa = opts.pixelHa ?? 0.01, dim = n ? X[0].length : 1, oneD = dim === 1 && !opts.estandarizar;
+    const kMax = Math.max(1, Math.min(Math.max(opts.kMax || 8, opts.kFijo || 0), n - 1)), minFrac = opts.minFrac ?? 0.05, minHa = opts.minHa ?? 0.05;
+    const raw = opts.valsOrig || X.map(x => x[0]);
+    const uno = extra => Object.assign({ k: 1, kAuto: 1, silAuto: 0, silScores: [], labels: new Array(n).fill(0), clusters: [stats(0, raw, X, pixelHa)], dominante: 0, umbrales: [], homogeneo: true }, extra);
+    if (n < 4 || (dim === 1 && sd(X.map(x => x[0])) < 1e-9)) return uno();
+    const scores = [], etiq = {}; let umb1 = null;
+    if (oneD) {
+      const v = X.map(x => x[0]), ord = Array.from({ length: n }, (_, i) => i).sort((a, b) => v[a] - v[b] || a - b), xs = Float64Array.from(ord, i => v[i]);
+      const ck = ckmeans1d(xs, kMax), distintos = new Set(v).size;
+      for (let k = 2; k <= Math.min(kMax, distintos); k++) {
+        const ini = ck.cortes(k), ls = new Int32Array(n); ini.forEach((j, c) => { const fin = c + 1 < k ? ini[c + 1] : n; for (let q = j; q < fin; q++) ls[q] = c; });
+        const lab = new Array(n); ord.forEach((i, q) => lab[i] = ls[q]);
+        const cnt = new Array(k).fill(0); lab.forEach(l => cnt[l]++);
+        scores.push({ k, s: silueta1D(xs, ls), ok: cnt.every(c => c / n >= minFrac && c * pixelHa >= minHa) }); etiq[k] = lab;
+      }
+    } else {
+      const Z = estandarizar(X, opts.pesos);
+      for (let k = 2; k <= Math.min(kMax, n - 1); k++) {
+        const km = kmeans(Z, k, { seed: 11 + k, reps: opts.reps || 10 }), cnt = new Array(k).fill(0); km.labels.forEach(l => cnt[l]++);
+        if (cnt.some(c => c === 0)) continue;
+        scores.push({ k, s: silhouette(Z, km.labels, opts.muestraSil || 3000), ok: cnt.every(c => c / n >= minFrac && c * pixelHa >= minHa) }); etiq[k] = km.labels;
+      }
     }
-    const scores = [];
-    let best = null;
-    for (let k = 2; k <= kMax; k++) {
-      const km = kmeans(Z, k, { seed: 11 + k });
-      const cnt = new Array(k).fill(0); km.labels.forEach(l => cnt[l]++);
-      if (cnt.some(c => c === 0)) continue;
-      const s = silhouette(Z, km.labels, opts.muestraSil || 1500);
-      scores.push({ k, s });
-      if (!best || s > best.s) best = { k, s, km };
-    }
-    if (!best) return { k: 1, silScores: scores, labels: new Array(n).fill(0), clusters: [stats(0, raw, X, pixelHa)], dominante: 0 };
-    // Grupos ordenados de menor a mayor valor medio (grupo 1 = menor vigor), para que colores y números sean comparables entre sectores
-    const medias = Array.from({ length: best.k }, (_, j) => { const v = raw.filter((_, i) => best.km.labels[i] === j); return v.reduce((a, b) => a + b, 0) / v.length; });
+    const okS = scores.filter(q => q.ok), auto = okS.reduce((b, q) => !b || q.s > b.s + 1e-12 ? q : b, null);
+    const kAuto = auto ? auto.k : 1, silAuto = auto ? auto.s : 0;
+    let k = kAuto, manual = false;
+    if (opts.kFijo && opts.kFijo !== kAuto) { if (opts.kFijo === 1) { k = 1; manual = true; } else if (etiq[opts.kFijo]) { k = opts.kFijo; manual = true; } }
+    if (k === 1) return uno({ kAuto, silAuto, silScores: scores, manual, homogeneo: !manual });
+    // grupos ordenados de menor a mayor valor medio (grupo 1 = menor vigor), para comparar colores y números entre sectores
+    const lab0 = etiq[k], medias = Array.from({ length: k }, (_, j) => { let s = 0, c = 0; for (let i = 0; i < n; i++) if (lab0[i] === j) { s += X[i][0]; c++; } return s / c; });
     const orden = medias.map((m, j) => j).sort((a, b) => medias[a] - medias[b]), nuevo = []; orden.forEach((j, r) => nuevo[j] = r);
-    const labels = best.km.labels.map(l => nuevo[l]);
-    const clusters = [];
-    for (let j = 0; j < best.k; j++) { const vals = raw.filter((_, i) => labels[i] === j); clusters.push(stats(j, vals, X.filter((_, i) => labels[i] === j), pixelHa)); }
+    const labels = lab0.map(l => nuevo[l]), clusters = [];
+    for (let j = 0; j < k; j++) { const ii = []; for (let i = 0; i < n; i++) if (labels[i] === j) ii.push(i); clusters.push(stats(j, ii.map(i => raw[i]), ii.map(i => X[i]), pixelHa)); }
     const dom = clusters.reduce((a, c) => c.n > clusters[a].n ? c.id : a, 0);
-    return { k: best.k, silScores: scores, labels, clusters, dominante: dom, silueta: best.s };
+    return { k, kAuto, silAuto, silScores: scores, labels, clusters, dominante: dom, silueta: scores.find(q => q.k === k).s, umbrales: oneD ? umbralesMedias(orden.map(j => medias[j])) : [], homogeneo: false, manual };
   }
   function stats(id, vals, rows, pixelHa) {
     const dim = rows.length ? rows[0].length : 0;
@@ -1052,7 +1133,7 @@
     Ra, etoPM, u2From, evapValiantzas, evapVolumen, completarDia, serieTemporada, pef,
     afBrote, iaf, kcIAF, kcNDVI, INDICES, INDICES_CLAVES, bandasIndices, calcIndices, statsIndice, interpolarIDW, etapa, ETAPAS, FENO, FENO_S, UMBRALES_GDD, GDD_METODOS, gddDia, fenologiaDia, kcTabulado, sueloSector, balanceSuelo, turnoMes, reglasDefecto, pctEstrategia, kcDia, ppSistema, semanas, demanda,
     ofertaCanalDia, ofertaPozoDia, oferta, ofertaResumen, simular, optimizar, programa, capacidad,
-    kmeans, silhouette, estandarizar, clusterAuto, idw, zonasSectores, suavizarZonas, resumenZonas, bordesZonas, gaussNorm, bilineal, remuestrearBilineal, umbralesMedias, clasificarUmbrales, sieve, puntoInteriorGrilla,
+    kmeans, silhouette, ckmeans1d, silueta1D, suavizarPix, estandarizar, clusterAuto, idw, zonasSectores, suavizarZonas, resumenZonas, bordesZonas, gaussNorm, bilineal, remuestrearBilineal, umbralesMedias, clasificarUmbrales, sieve, puntoInteriorGrilla,
     procesarSonda, factorIrrigacion, frecuenciaSonda, tPareada, compararHistorico, recomendaciones, calcular
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Engine = API;
