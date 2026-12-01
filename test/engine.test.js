@@ -131,3 +131,137 @@ console.log(E.parseFecha('15/01/2026 13:30'), E.iso(E.parseFecha('15/01/2026 13:
   const sm = E.suavizarPix(xs, ys, gs, vs, 10, 1); assert(sm.every((q, i) => Math.abs(q - vs[i]) < 1e-5), 'suavizado no mezcla sectores');
   console.log('ckmeans / silueta exacta ok');
 }
+
+// ================= v2.4: auditoría de la silueta 1D, selección de k y funciones nuevas =================
+{
+  const mul = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  // referencias O(n²): silueta (Rousseeuw: grupo de 1 punto → 0; a = b = 0 → 0) y k-medias 1D óptimo por programación dinámica O(n²k)
+  const silRef = (v, l) => { const n = v.length, k = Math.max(...l) + 1, cnt = new Array(k).fill(0); l.forEach(x => cnt[x]++); let tot = 0;
+    for (let i = 0; i < n; i++) { if (cnt[l[i]] === 1) continue; const ds = new Array(k).fill(0); for (let j = 0; j < n; j++) if (j !== i) ds[l[j]] += Math.abs(v[i] - v[j]);
+      const a = ds[l[i]] / (cnt[l[i]] - 1); let b = Infinity; for (let c = 0; c < k; c++) if (c !== l[i] && cnt[c]) b = Math.min(b, ds[c] / cnt[c]); const m = Math.max(a, b); tot += m > 1e-15 && isFinite(b) ? (b - a) / m : 0; }
+    return tot / n; };
+  const sseRef = (x, kMax) => { const n = x.length, P = [0], Q = [0]; x.forEach((v, i) => { P.push(P[i] + v); Q.push(Q[i] + v * v); }); const c = (j, i) => { const m = i - j, s = P[i] - P[j]; return Q[i] - Q[j] - s * s / m; };
+    let prev = Array.from({ length: n + 1 }, (_, i) => i ? c(0, i) : Infinity); const out = [null, prev[n]];
+    for (let m = 2; m <= Math.min(kMax, n); m++) { const cur = new Array(n + 1).fill(Infinity); for (let i = m; i <= n; i++) for (let j = m - 1; j < i; j++) cur[i] = Math.min(cur[i], prev[j] + c(j, i)); out[m] = cur[n]; prev = cur; } return out; };
+  const etiq = (ck, n, k) => { const ini = ck.cortes(k), ls = new Int32Array(n); ini.forEach((j, c) => { const f = c + 1 < k ? ini[c + 1] : n; for (let q = j; q < f; q++) ls[q] = c; }); return ls; };
+  let casos = 0;
+  for (let seed = 1; seed <= 8; seed++) for (const n of [50, 97, 180, 260, 400]) for (const empates of [false, true]) {
+    const R = mul(seed * 7919 + n), v = Array.from({ length: n }, () => { const c = R(); let x = c < 0.4 ? 0.25 + R() * 0.12 : c < 0.75 ? 0.5 + R() * 0.1 : 0.78 + R() * 0.08; return empates ? Math.round(x * 40) / 40 : x; });
+    const xs = Float64Array.from(v.slice().sort((a, b) => a - b)), kMax = 8, ck = E.ckmeans1d(xs, kMax), ref = sseRef(Array.from(xs), kMax), dist = new Set(v).size;
+    const cl = E.clusterAuto(v.map(x => [x]), { kMax, pixelHa: 0.01 }); let mejor = null;
+    for (let k = 2; k <= Math.min(kMax, dist); k++) {
+      assert(Math.abs(ck.sse[k] - ref[k]) < 1e-8 * Math.max(1, ref[k]) + 1e-9, `ckmeans no es óptimo (semilla ${seed}, n=${n}, k=${k})`);
+      const ls = etiq(ck, n, k); for (let q = 1; q < n; q++) if (xs[q] === xs[q - 1]) assert.equal(ls[q], ls[q - 1], 'un empate quedó repartido entre dos grupos');
+      const sr = silRef(xs, Array.from(ls)), s1 = E.silueta1D(xs, ls); assert(Math.abs(s1 - sr) < 1e-9, `silueta exacta ≠ referencia O(n²) (semilla ${seed}, n=${n}, k=${k}): ${s1} vs ${sr}`);
+      const q = cl.silScores.find(o => o.k === k); assert(q && Math.abs(q.s - sr) < 1e-9, 'silScores de clusterAuto ≠ referencia');
+      const cnt = new Array(k).fill(0); ls.forEach(l => cnt[l]++); const ok = cnt.every(c => c / n >= 0.05 && c * 0.01 >= 0.05); assert.equal(q.ok, ok, 'regla de superficie mínima');
+      if (ok && (!mejor || sr > mejor.s + 1e-12)) mejor = { k, s: sr }; casos++;
+    }
+    assert.equal(cl.kAuto, mejor ? mejor.k : 1, `k elegido ≠ máximo de silueta entre los k válidos (semilla ${seed}, n=${n}, empates=${empates})`);
+    if (mejor) assert(Math.abs(cl.silAuto - mejor.s) < 1e-9);
+  }
+  console.log('auditoría silueta: ' + casos + ' (semilla, n, k) comparados con referencia O(n²) ok');
+  // casos límite de la silueta (Rousseeuw)
+  assert.equal(E.silueta1D([0.1, 0.2, 0.9, 0.95, 0.5], [0, 0, 1, 1, 2]), (() => { const s = silRef([0.1, 0.2, 0.9, 0.95, 0.5], [0, 0, 1, 1, 2]); return s; })(), 'grupo de un punto cuenta como 0 en el promedio');
+  assert.equal(E.silueta1D([0.3, 0.3, 0.3, 0.3], [0, 0, 1, 1]), 0, 'valores idénticos → 0');
+  assert.equal(E.silueta1D([0.1, 0.9], [0, 1]), 0, 'dos grupos de un punto → 0');
+  assert.equal(E.silueta1D([1, 2, 3], [0, 0, 0]), 0, 'un solo grupo → 0');
+  assert(Math.abs(E.silueta1D([0.1, 0.2, NaN, 0.9, 0.95], [0, 0, 0, 1, 1]) - silRef([0.1, 0.2, 0.9, 0.95], [0, 0, 1, 1])) < 1e-12, 'NaN se ignora');
+  assert(Math.abs(E.silueta1D([1e6 + 0.1, 1e6 + 0.2, 1e6 + 0.9, 1e6 + 0.95], [0, 0, 1, 1]) - silRef([0.1, 0.2, 0.9, 0.95], [0, 0, 1, 1])) < 1e-6, 'estable con valores grandes');
+  const conNaN = E.clusterAuto([[0.3], [0.31], [NaN], [0.8], [0.82], [0.29], [0.81], [0.3]], { pixelHa: 0.5, minHa: 0 }); assert.equal(conNaN.labels[2], -1); assert.equal(conNaN.k, 2);
+  assert.equal(E.clusterAuto([[1], [1], [1], [1], [1]], {}).k, 1); assert.equal(E.clusterAuto([[1], [2]], {}).k, 1);
+  // multivariable: grupo de un punto → 0 y muestra estratificada determinista
+  const Xm = Array.from({ length: 40 }, (_, i) => [i < 20 ? 0 : 5, i % 3]).concat([[50, 50]]), lm = Xm.map((_, i) => i < 20 ? 0 : i < 40 ? 1 : 2);
+  assert(isFinite(E.silhouette(Xm, lm)) && E.silhouette(Xm, lm) > 0);
+  const big = Array.from({ length: 4000 }, (_, i) => [i % 2 ? 0 : 9, (i * 7) % 11]), lb = big.map((_, i) => i % 2); assert.equal(E.silhouette(big, lb, 3000), E.silhouette(big, lb, 3000));
+  console.log('silueta: casos límite ok');
+}
+{ // margen interior
+  const cuad = [[[0, 0], [100, 0], [100, 100], [0, 100], [0, 0]]];
+  assert(Math.abs(E.distBorde(50, 50, cuad) - 50) < 1e-9 && Math.abs(E.distBorde(3, 40, cuad) - 3) < 1e-9 && Math.abs(E.distSegmento(5, 5, 0, 0, 10, 0) - 5) < 1e-9 && Math.abs(E.distSegmento(-3, 4, 0, 0, 10, 0) - 5) < 1e-9);
+  const c = []; for (let x = 5; x < 100; x += 10) for (let y = 5; y < 100; y += 10) c.push({ x, y, d: E.distBorde(x, y, cuad) });
+  const f5 = E.filtrarMargen(c, 5, 10); assert.equal(f5.sel.length, 100, 'un centro a exactamente B m del borde se conserva (d ≥ B)'); assert.equal(f5.B, 5);
+  const f10 = E.filtrarMargen(c, 10, 10); assert.equal(f10.sel.length, 64); assert.equal(f10.excluidos, 36); assert(f10.sel.every(q => q.d >= 10) && f10.B === 10 && !f10.sinMargen);
+  const f0 = E.filtrarMargen(c, 0, 10); assert.equal(f0.sel.length, 100); assert.equal(f0.B, 0); assert(!f0.sinMargen);
+  const fg = E.filtrarMargen(c, 45, 10); assert.equal(fg.sel.length, 100); assert(fg.sinMargen && fg.B === 0 && fg.Bpedido === 45, 'con < 10 píxeles se usa sin margen y se avisa');
+  console.log('margen interior ok');
+}
+{ // dilatación de nubes
+  const w = 7, h = 7, m = new Uint8Array(w * h); m[3 * w + 3] = 1;
+  assert.equal(E.dilatarMascara(m, w, h, 0).reduce((a, b) => a + b), 1); assert.equal(E.dilatarMascara(m, w, h, 1).reduce((a, b) => a + b), 9); assert.equal(E.dilatarMascara(m, w, h, 2).reduce((a, b) => a + b), 25); assert.equal(E.dilatarMascara(m, w, h, 5).reduce((a, b) => a + b), 25, 'máximo 2');
+  const e = new Uint8Array(w * h); e[0] = 1; assert.equal(E.dilatarMascara(e, w, h, 1).reduce((a, b) => a + b), 4, 'borde de la ventana');
+  assert.equal(E.pctNubes([4, 4, 3, null, 8], [0, 1, 3, 8, 9, 10, 11]), 60); assert.equal(E.pctNubes([], [3]), null);
+  console.log('dilatación de nubes ok');
+}
+{ // apilado de temporada y zonas de temporada
+  const res = 10, mk = (f, off, ff) => { const x = [], y = [], v = []; for (let j = 0; j < 20; j++) for (let i = 0; i < 20; i++) { if (f === 'B' && i === 3 && j === 3) continue; x.push(i * res + 5 + off); y.push(j * res + 5); v.push(ff(i, j)); } return { fecha: f, x, y, v }; };
+  const a = mk('A', 0, (i, j) => i < 10 ? 0.4 : 0.7), b = mk('B', 0.2, (i, j) => (i < 10 ? 0.5 : 0.8) + 0.001 * j), c = mk('C', 0, (i, j) => i < 10 ? 0.3 : 0.6);
+  const ap = E.apilarTemporada([a, b, c], res); assert.equal(ap.n, 399, 'solo píxeles presentes en todas las fechas'); assert.equal(ap.X[0].length, 3);
+  for (let t = 0; t < 3; t++) { const col = ap.X.map(r => r[t]); assert(Math.abs(E.mean(col)) < 1e-9 && Math.abs(E.sd(col) - 1) < 1e-9, 'z-score por fecha'); }
+  const zt = E.zonasTemporada(ap, { kMax: 5, pixelHa: 0.01, minHa: 0 }), zt2 = E.zonasTemporada(ap, { kMax: 5, pixelHa: 0.01, minHa: 0 });
+  assert.equal(zt.k, 2); assert.deepStrictEqual(zt.labels, zt2.labels); assert(zt.silueta > 0.8); assert(zt.clusters[0].media < zt.clusters[1].media, 'zona 1 = menor valor medio');
+  assert(ap.x.every((x, i) => zt.labels[i] === (x < 100 ? 0 : 1)), 'las zonas siguen el patrón estable');
+  assert.equal(E.apilarTemporada([a, { fecha: 'Z', x: [5000], y: [5000], v: [1] }], res).n, 0, 'sin píxeles comunes');
+  console.log('temporada ok');
+}
+{ // diferencia
+  const fa = Float32Array.from([0.5, 0.5, 0.5, 0.5, NaN, 0.5]), fb = Float32Array.from([0.4, 0.7, 0.52, 0.44, 0.5, NaN]), d = E.diferenciaCampos(fa, fb, 0.05);
+  assert.equal(d.n, 4); assert.equal(d.pctBaja, 50); assert.equal(d.pctSube, 25); assert.equal(d.pctIgual, 25); assert(Math.abs(d.diff[0] + 0.1) < 1e-6 && isNaN(d.diff[4]));
+  assert.deepStrictEqual(E.rampaDivergente(0), [255, 255, 255]); assert.deepStrictEqual(E.rampaDivergente(-1), [215, 38, 43]); assert.deepStrictEqual(E.rampaDivergente(1), [27, 138, 75]); assert.deepStrictEqual(E.rampaDivergente(-5), [215, 38, 43]);
+  console.log('diferencia ok');
+}
+{ // puntos de muestreo
+  const px = [], py = [], lab = [], v = []; for (let j = 0; j < 12; j++) for (let i = 0; i < 12; i++) { px.push(i * 10 + 5); py.push(j * 10 + 5); lab.push(i < 6 ? 0 : 1); v.push(i < 6 ? 0.4 + 0.01 * ((i * 7 + j * 3) % 5) : 0.7 + 0.01 * ((i + j) % 4)); }
+  const mean0 = E.mean(v.filter((_, k) => lab[k] === 0)), pts = E.puntosMuestreo(px, py, lab, v, 10, { n: 3 });
+  assert.equal(pts.filter(p => p.zona === 0).length, 3); assert.equal(pts.filter(p => p.zona === 1).length, 3);
+  pts.forEach(p => { assert(p.interior); const i = p.i, ci = Math.round((px[i] - 5) / 10), cj = Math.round((py[i] - 5) / 10); assert(cj >= 1 && cj <= 10 && ci >= 1 && ci <= 10 && !(ci === 5 || ci === 6), 'a ≥ 1 píxel del borde de zona y de sector'); });
+  const z0 = pts.filter(p => p.zona === 0); z0.forEach(p => assert(Math.abs(p.valor - mean0) <= 0.03)); assert(z0[0].valor !== undefined && Math.abs(z0[0].valor - mean0) <= Math.abs(z0[1].valor - mean0) + 1e-12, 'ordenados por cercanía a la media');
+  for (let a = 0; a < z0.length; a++) for (let b = a + 1; b < z0.length; b++) assert(Math.hypot(z0[a].x - z0[b].x, z0[a].y - z0[b].y) >= 20 - 1e-9, 'separación ≥ 2 píxeles');
+  const chica = E.puntosMuestreo([5, 15], [5, 5], [0, 0], [0.5, 0.52], 10, { n: 2 }); assert.equal(chica.length, 1); assert(!chica[0].interior, 'zona sin interior → punto más interior, marcado');
+  assert.equal(E.puntosMuestreo(px, py, lab.map(() => null), v, 10).length, 0);
+  console.log('muestreo ok');
+}
+{ // vectorización: área ≈ suma de celdas, huecos, contornos cerrados, Douglas–Peucker
+  const mul = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  for (const seed of [1, 2, 3]) {
+    const W = 120, H = 90, R = mul(seed), L = new Int32Array(W * H).fill(-1), bl = Array.from({ length: 5 }, () => [R() * W, R() * H, 8 + R() * 25]);
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const dx = i - W / 2, dy = j - H / 2; if (dx * dx / 3600 + dy * dy / 1600 > 1) continue; let s = 0, b = -1, bd = 1e9; bl.forEach(([x, y, r], q) => { const d = Math.hypot(i - x, j - y) / r; if (d < bd) { bd = d; b = q; } }); L[j * W + i] = b % 3 + (bd < 0.25 ? 3 : 0); }
+    const v = E.vectorizarZonas(L, W, H, {}), vs = E.vectorizarZonas(L, W, H, { tol: 1 });
+    Object.keys(v).forEach(c => { const cel = Array.from(L).filter(q => q === +c).length, ar = polis => polis.reduce((a, p) => a + Math.abs(E.areaAnillo(p.ext)) - p.holes.reduce((s, h) => s + Math.abs(E.areaAnillo(h)), 0), 0), a0 = ar(v[c]), a1 = ar(vs[c]);
+      assert(Math.abs(a0 - cel) / cel < 0.05, `área vectorizada ${a0} vs ${cel} celdas (clase ${c})`); if (cel >= 300) assert(Math.abs(a1 - cel) / cel < 0.05, `área simplificada ${a1} vs ${cel}`);
+      assert(vs[c].reduce((n, p) => n + p.ext.length, 0) < v[c].reduce((n, p) => n + p.ext.length, 0), 'Douglas–Peucker reduce vértices'); });
+    const total = Object.keys(v).reduce((a, c) => a + v[c].reduce((s, p) => s + Math.abs(E.areaAnillo(p.ext)) - p.holes.reduce((q, h) => q + Math.abs(E.areaAnillo(h)), 0), 0), 0), celdas = Array.from(L).filter(q => q >= 0).length; assert(Math.abs(total - celdas) / celdas < 0.05);
+  }
+  const L = new Int32Array(100).fill(-1); for (let j = 2; j < 8; j++) for (let i = 2; i < 8; i++) L[j * 10 + i] = (i >= 4 && i < 6 && j >= 4 && j < 6) ? 1 : 0;
+  const v = E.vectorizarZonas(L, 10, 10, {}); assert.equal(v[0].length, 1); assert.equal(v[0][0].holes.length, 1, 'zona con isla → hueco'); assert.equal(v[1][0].holes.length, 0);
+  assert(Math.abs(E.areaAnillo([[0, 0], [10, 0], [10, 10], [0, 10]])) === 100); assert.equal(E.simplificarDP([[0, 0], [5, 0.1], [10, 0], [10, 10], [5, 10.1], [0, 10]], 0.5).length, 4);
+  console.log('vectorización ok');
+}
+{ // lámina por zona y media por zona
+  const r = E.laminaZona({ eto: 5, kc: 0.8, pct: 100, pefSem: 0, ef: 0.8, pp: 2, lamMax: 8, minR: 1, maxR: 7 }); assert(Math.abs(r.etc - 4) < 1e-9 && Math.abs(r.netaSem - 28) < 1e-9 && Math.abs(r.brutaSem - 35) < 1e-9 && Math.abs(r.horasSem - 17.5) < 1e-9 && r.riegos === 5 && Math.abs(r.tRiego - 3.5) < 1e-9);
+  assert.equal(E.laminaZona({ eto: 5, kc: 0.8, pct: 100, pefSem: 40, ef: 0.8, pp: 2 }).riegos, 0, 'lluvia cubre la demanda'); assert.equal(E.laminaZona({ eto: null, kc: 1 }).brutaSem, null); assert.equal(E.laminaZona({ eto: 3, kc: 1, ef: 0, pp: 2 }).brutaSem, null);
+  const zd = new Map([[E.claveCelda(5, 5, 10), 0], [E.claveCelda(15, 5, 10), 1]]), mz = E.mediasPorZona(zd, 10, [5, 15, 25, 6], [5, 5, 5, 6], [0.4, 0.8, 0.9, 0.6]); assert.equal(mz[0].n, 2); assert(Math.abs(mz[0].media - 0.5) < 1e-9 && mz[1].media === 0.8 && !mz[2]);
+  console.log('lámina por zona ok');
+}
+{ // exportadores
+  const X = require('../js/exportar.js'), cp = require('child_process'), fs = require('fs'), os = require('os'), path = require('path');
+  const items = [{ polis: [{ ext: [[-70.1, -30.1], [-70.1, -30.0], [-70.0, -30.0], [-70.0, -30.1]], holes: [[[-70.07, -30.07], [-70.05, -30.07], [-70.05, -30.05], [-70.07, -30.05]]] }], props: { sector: 'Sec é1', zona: 1, media: 0.61, min: 0.5, max: 0.7, ha: 12.3, kc: 0.56, fecha: '2026-11-20', k: 2, silueta: 0.7, color: '#d7262b' } },
+    { polis: [{ ext: [[-70.0, -30.1], [-69.9, -30.1], [-69.9, -30.0]] }, { ext: [[-69.8, -30.1], [-69.7, -30.1], [-69.7, -30.0]] }], props: { sector: 'Sec é1', zona: 2, media: 0.8, min: 0.7, max: 0.9, ha: 5, kc: 0.76, fecha: '2026-11-20', k: 2, silueta: 0.7, color: '#1b8a4b' } }];
+  const gj = X.geojson(items), val = X.validarGeoJSON(gj); assert(val.ok, val.errores.join(';')); assert.equal(gj.features[0].geometry.type, 'Polygon'); assert.equal(gj.features[1].geometry.type, 'MultiPolygon');
+  JSON.parse(JSON.stringify(gj)); gj.features.forEach(f => (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates).forEach(p => p.forEach((r, i) => { assert.deepStrictEqual(r[0], r[r.length - 1]); }))); 
+  const mal = JSON.parse(JSON.stringify(gj)); mal.features[0].geometry.coordinates[0].reverse(); assert(!X.validarGeoJSON(mal).ok, 'detecta exterior horario'); const ab = JSON.parse(JSON.stringify(gj)); ab.features[0].geometry.coordinates[0].pop(); assert(!X.validarGeoJSON(ab).ok, 'detecta anillo abierto');
+  const kml = X.kml(items, 'T'); assert(/<Placemark>/.test(kml) && kml.includes('Sec é1') && (kml.match(/<innerBoundaryIs>/g) || []).length === 1 && kml.includes('<MultiGeometry>')); assert(/^<\?xml/.test(kml)); const tk = fs.mkdtempSync(path.join(os.tmpdir(), 'kml-')); fs.writeFileSync(path.join(tk, 'z.kml'), kml); try { cp.execSync('python3 -I -c "import sys,xml.dom.minidom as m; m.parse(sys.argv[1])" ' + path.join(tk, 'z.kml')); } catch (e) { if (e.status === 127) console.log('(sin python3 para validar el KML)'); else assert.fail('KML mal formado'); }
+
+  const gpx = X.gpx([{ lat: -30.1, lon: -70.2, nombre: 'P1 <a>', desc: 'x & y' }]); assert(gpx.includes('lat="-30.1"') && gpx.includes('P1 &lt;a&gt;'));
+  assert.equal(X.crc32(new TextEncoder().encode('123456789')), 0xCBF43926, 'CRC32');
+  const campos = [{ nombre: 'SECTOR', tipo: 'C', largo: 20 }, { nombre: 'ZONA', tipo: 'N', largo: 3 }, { nombre: 'MEDIA', tipo: 'N', largo: 10, dec: 4 }];
+  const sh = X.shapefile(items.map(it => ({ polis: it.polis, props: { SECTOR: it.props.sector, ZONA: it.props.zona, MEDIA: it.props.media } })), campos, 'zonas');
+  const dv = new DataView(sh.shp.buffer); assert.equal(dv.getInt32(0), 9994); assert.equal(dv.getInt32(24) * 2, sh.shp.length); assert.equal(dv.getInt32(32, true), 5); assert.equal(new DataView(sh.shx.buffer).getInt32(24) * 2, sh.shx.length); assert.equal(sh.shx.length, 100 + 16);
+  assert.equal(new DataView(sh.dbf.buffer).getUint32(4, true), 2);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'shp-')); fs.writeFileSync(path.join(tmp, 'z.zip'), sh.zip);
+  try { const salida = cp.execSync(`cd ${tmp} && python3 -I -c "import zipfile,sys;z=zipfile.ZipFile('z.zip');assert z.testzip() is None;print(sorted(z.namelist()))"`).toString(); assert(salida.includes('zonas.shp') && salida.includes('zonas.prj'));
+    const py = `import zipfile,io,sys\ntry:\n import shapefile\nexcept ImportError:\n print('SIN_PYSHP'); sys.exit(0)\nz=zipfile.ZipFile('z.zip')\nr=shapefile.Reader(shp=io.BytesIO(z.read('zonas.shp')),shx=io.BytesIO(z.read('zonas.shx')),dbf=io.BytesIO(z.read('zonas.dbf')))\nprint(len(r), r.shapeType, [s.points[0] for s in r.shapes()][:1], r.records()[0][:], len(r.shape(1).parts))`;
+    fs.writeFileSync(path.join(tmp, 'r.py'), py); const o = cp.execSync(`cd ${tmp} && python3 -I r.py`).toString(); if (o.includes('SIN_PYSHP')) console.log('(pyshp no instalado: shapefile validado por estructura y zip con python)'); else { assert(o.startsWith('2 5 '), o); assert(o.includes('Sec é1') && o.endsWith('2\n'), o); console.log('shapefile leído con pyshp:', o.trim()); }
+  } catch (e) { if (/zipfile|python3/.test(String(e.message)) && !/AssertionError/.test(e.name)) console.log('(sin python3 para validar el zip)'); else throw e; }
+  console.log('exportadores ok');
+}

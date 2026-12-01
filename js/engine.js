@@ -612,18 +612,25 @@
     const remap = new Array(k); ord.forEach((j, r) => remap[j] = r);
     return { labels: best.labels.map(l => remap[l]), centers: ord.map(j => best.centers[j]), inertia: best.inertia };
   }
+  /**
+   * Silueta (distancia euclídea) de un agrupamiento multivariable. Exacta si n ≤ maxN; si no, muestra ESTRATIFICADA por grupo (proporcional,
+   * al menos 2 puntos por grupo, semilla fija) de maxN puntos. Grupo de un solo punto → s = 0 (Rousseeuw).
+   */
   function silhouette(X, labels, maxN) {
     let idx = X.map((_, i) => i);
-    if (maxN && X.length > maxN) { const R = rng(7); idx = idx.map(i => [R(), i]).sort((a, b) => a[0] - b[0]).slice(0, maxN).map(p => p[1]); }
-    const k = Math.max(...labels) + 1; if (k < 2) return 0;
+    const k = Math.max(...labels) + 1; if (!(k >= 2)) return 0;
+    if (maxN && X.length > maxN) {
+      const R = rng(7), por = Array.from({ length: k }, () => []); idx.forEach(i => por[labels[i]].push(i));
+      idx = []; por.forEach(g => { if (!g.length) return; const q = Math.min(g.length, Math.max(2, Math.round(maxN * g.length / X.length))); g.map(i => [R(), i]).sort((a, b) => a[0] - b[0]).slice(0, q).forEach(p => idx.push(p[1])); });
+    }
     let tot = 0, c = 0;
     for (const i of idx) {
       const dsum = new Array(k).fill(0), cnt = new Array(k).fill(0);
       for (const j of idx) { if (i === j) continue; dsum[labels[j]] += Math.sqrt(d2(X[i], X[j])); cnt[labels[j]]++; }
-      const li = labels[i]; if (!cnt[li]) continue;
+      const li = labels[i]; c++; if (!cnt[li]) continue; // grupo de un punto: s = 0
       const a = dsum[li] / cnt[li]; let b = Infinity;
       for (let j = 0; j < k; j++) if (j !== li && cnt[j]) b = Math.min(b, dsum[j] / cnt[j]);
-      tot += (b - a) / Math.max(a, b || 1e-12); c++;
+      const mx = Math.max(a, b); if (mx > 1e-15 && isFinite(b)) tot += (b - a) / mx;
     }
     return c ? tot / c : 0;
   }
@@ -639,10 +646,14 @@
    * Devuelve {n, sse:[k → SSE mínima], cortes(k) → índices de inicio de cada grupo (k valores, el primero es 0)}.
    */
   function ckmeans1d(x, kMax) {
-    const n = x.length; kMax = Math.max(1, Math.min(kMax, n));
-    const c0 = n ? x[Math.floor(n / 2)] : 0, S = new Float64Array(n + 1), Q = new Float64Array(n + 1);
-    for (let i = 0; i < n; i++) { const v = x[i] - c0; S[i + 1] = S[i] + v; Q[i + 1] = Q[i] + v * v; }
-    const cost = (j, i) => { const m = i - j, s = S[i] - S[j]; return Q[i] - Q[j] - s * s / m; }; // SSE de x[j..i-1]
+    const nTot = x.length;
+    // valores distintos con su multiplicidad: los empates NUNCA se separan en grupos distintos (y el DP es más rápido)
+    const u = [], w = [], ini0 = [];
+    for (let i = 0; i < nTot; i++) { if (i && x[i] === x[i - 1]) w[w.length - 1]++; else { u.push(x[i]); w.push(1); ini0.push(i); } }
+    const n = u.length; kMax = Math.max(1, Math.min(kMax, n));
+    const c0 = n ? u[n >> 1] : 0, Wp = new Float64Array(n + 1), S = new Float64Array(n + 1), Q = new Float64Array(n + 1);
+    for (let i = 0; i < n; i++) { const v = u[i] - c0; Wp[i + 1] = Wp[i] + w[i]; S[i + 1] = S[i] + w[i] * v; Q[i + 1] = Q[i] + w[i] * v * v; }
+    const cost = (j, i) => { const m = Wp[i] - Wp[j], s = S[i] - S[j]; return Q[i] - Q[j] - s * s / m; }; // SSE de u[j..i-1] con pesos
     const D = [null], B = [null];
     let prev = new Float64Array(n + 1).fill(Infinity), cur;
     for (let i = 1; i <= n; i++) prev[i] = cost(0, i);
@@ -658,25 +669,28 @@
       D[m] = cur; B[m] = bt; prev = cur;
     }
     return {
-      n, sse: D.map(r => r ? Math.max(0, r[n]) : null),
-      cortes(k) { const ini = new Array(k); let i = n; for (let m = k; m >= 1; m--) { const j = m === 1 ? 0 : B[m][i]; ini[m - 1] = j; i = j; } return ini; }
+      n: nTot, distintos: n, sse: D.map(r => r ? Math.max(0, r[n]) : null),
+      cortes(k) { const ini = new Array(k); let i = n; for (let m = k; m >= 1; m--) { const j = m === 1 ? 0 : B[m][i]; ini[m - 1] = ini0[j]; i = j; } return ini; }
     };
   }
   /**
    * Silueta EXACTA 1D (distancia absoluta) de todos los puntos, sin muestreo: por grupo se guardan los valores ordenados y sus sumas
    * prefijas, y para cada punto la suma de distancias a un grupo sale en O(1) con un puntero que avanza (O(n·k) tras ordenar).
-   * Un grupo de un solo punto aporta 0. labels: 0..k-1 por valor. Devuelve la silueta media.
+   * Rousseeuw (1987): un grupo de un solo punto aporta s = 0 (y cuenta en el promedio); si a = b = 0 (valores idénticos) s = 0;
+   * los puntos con valor no finito o etiqueta inválida se ignoran. labels: 0..k-1 por valor. Devuelve la silueta media (0 si hay < 2 grupos).
    */
   function silueta1D(vals, labels) {
-    const n = vals.length; let k = 0; for (let i = 0; i < n; i++) if (labels[i] + 1 > k) k = labels[i] + 1;
+    const idx = []; for (let i = 0; i < vals.length; i++) if (isFinite(vals[i]) && labels[i] >= 0 && isFinite(labels[i])) idx.push(i);
+    const n = idx.length; let k = 0; for (const i of idx) if (labels[i] + 1 > k) k = labels[i] + 1;
     if (k < 2 || n < 2) return 0;
-    const ord = Array.from({ length: n }, (_, i) => i).sort((a, b) => vals[a] - vals[b] || a - b);
+    let mu = 0; for (const i of idx) mu += vals[i]; mu /= n; // centrado: evita cancelación numérica en las sumas prefijas
+    const ord = idx.sort((a, b) => vals[a] - vals[b] || a - b);
     const arr = Array.from({ length: k }, () => []);
-    ord.forEach(i => arr[labels[i]].push(vals[i]));
+    ord.forEach(i => arr[labels[i]].push(vals[i] - mu));
     const pre = arr.map(a => { const p = new Float64Array(a.length + 1); a.forEach((v, i) => p[i + 1] = p[i] + v); return p; }), ptr = new Int32Array(k);
     let tot = 0;
     for (const i of ord) {
-      const x = vals[i], li = labels[i]; let a = 0, b = Infinity;
+      const x = vals[i] - mu, li = labels[i]; let a = 0, b = Infinity;
       for (let c = 0; c < k; c++) {
         const A = arr[c], m = A.length; if (!m) continue;
         while (ptr[c] < m && A[ptr[c]] <= x) ptr[c]++;
@@ -684,7 +698,7 @@
         if (c === li) a = m > 1 ? d / (m - 1) : NaN; else b = Math.min(b, d / m);
       }
       if (isNaN(a)) continue; // grupo de un punto: s = 0
-      const mx = Math.max(a, b); tot += mx > 0 && isFinite(b) ? (b - a) / mx : 0;
+      const mx = Math.max(a, b); tot += mx > 1e-15 && isFinite(b) ? (b - a) / mx : 0;
     }
     return tot / n;
   }
@@ -710,7 +724,13 @@
    * Devuelve {k, kAuto, silAuto, silScores:[{k,s,ok}], labels, clusters:[{id,n,areaHa,media,min,max,sd,centro}], dominante, silueta, umbrales, homogeneo, manual}
    */
   function clusterAuto(X, opts) {
-    opts = opts || {}; const n = X.length, pixelHa = opts.pixelHa ?? 0.01, dim = n ? X[0].length : 1, oneD = dim === 1 && !opts.estandarizar;
+    opts = opts || {};
+    if (X.some(r => r.some(v => !isFinite(v)))) { // filas con NaN/∞: se agrupa el resto y esas filas quedan con etiqueta -1
+      const bien = []; X.forEach((r, i) => { if (r.every(v => isFinite(v))) bien.push(i); });
+      const sub = clusterAuto(bien.map(i => X[i]), Object.assign({}, opts, { valsOrig: opts.valsOrig && bien.map(i => opts.valsOrig[i]), ordenVals: opts.ordenVals && bien.map(i => opts.ordenVals[i]) }));
+      const labels = new Array(X.length).fill(-1); bien.forEach((i, j) => labels[i] = sub.labels[j]); return Object.assign(sub, { labels });
+    }
+    const n = X.length, pixelHa = opts.pixelHa ?? 0.01, dim = n ? X[0].length : 1, oneD = dim === 1 && !opts.estandarizar;
     const kMax = Math.max(1, Math.min(Math.max(opts.kMax || 8, opts.kFijo || 0), n - 1)), minFrac = opts.minFrac ?? 0.05, minHa = opts.minHa ?? 0.05;
     const raw = opts.valsOrig || X.map(x => x[0]);
     const uno = extra => Object.assign({ k: 1, kAuto: 1, silAuto: 0, silScores: [], labels: new Array(n).fill(0), clusters: [stats(0, raw, X, pixelHa)], dominante: 0, umbrales: [], homogeneo: true }, extra);
@@ -739,7 +759,7 @@
     if (opts.kFijo && opts.kFijo !== kAuto) { if (opts.kFijo === 1) { k = 1; manual = true; } else if (etiq[opts.kFijo]) { k = opts.kFijo; manual = true; } }
     if (k === 1) return uno({ kAuto, silAuto, silScores: scores, manual, homogeneo: !manual });
     // grupos ordenados de menor a mayor valor medio (grupo 1 = menor vigor), para comparar colores y números entre sectores
-    const lab0 = etiq[k], medias = Array.from({ length: k }, (_, j) => { let s = 0, c = 0; for (let i = 0; i < n; i++) if (lab0[i] === j) { s += X[i][0]; c++; } return s / c; });
+    const ord0 = opts.ordenVals || X.map(x => x[0]), lab0 = etiq[k], medias = Array.from({ length: k }, (_, j) => { let s = 0, c = 0; for (let i = 0; i < n; i++) if (lab0[i] === j) { s += ord0[i]; c++; } return s / c; });
     const orden = medias.map((m, j) => j).sort((a, b) => medias[a] - medias[b]), nuevo = []; orden.forEach((j, r) => nuevo[j] = r);
     const labels = lab0.map(l => nuevo[l]), clusters = [];
     for (let j = 0; j < k; j++) { const ii = []; for (let i = 0; i < n; i++) if (labels[i] === j) ii.push(i); clusters.push(stats(j, ii.map(i => raw[i]), ii.map(i => X[i]), pixelHa)); }
@@ -1128,12 +1148,202 @@
     return [bi, bj];
   }
 
+  /* ---------- v2.4: margen interior, máscara de nubes, temporada, diferencia, muestreo, vectorización, lámina por zona ---------- */
+  /** Distancia (m) de un punto al segmento a–b */
+  function distSegmento(px, py, ax, ay, bx, by) {
+    const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy; let t = l2 > 0 ? ((px - ax) * dx + (py - ay) * dy) / l2 : 0; t = t < 0 ? 0 : t > 1 ? 1 : t;
+    return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+  }
+  /** Distancia mínima de un punto al borde de un polígono (anillos [[x, y], …] en un CRS métrico) */
+  function distBorde(x, y, rings) {
+    let d = Infinity;
+    for (const r of rings) for (let i = 0; i + 1 < r.length; i++) { const q = distSegmento(x, y, r[i][0], r[i][1], r[i + 1][0], r[i + 1][1]); if (q < d) d = q; }
+    return d;
+  }
+  /** Margen interior: de los candidatos {d: distancia al borde, …} deja los que están a ≥ B m del borde. Si quedan < minPix, se usan todos y se avisa (sinMargen) */
+  function filtrarMargen(cands, B, minPix) {
+    minPix = minPix ?? 10; if (!(B > 0)) return { sel: cands, B: 0, sinMargen: false, excluidos: 0 };
+    const sel = cands.filter(c => c.d >= B);
+    if (sel.length < minPix) return { sel: cands, B: 0, sinMargen: true, excluidos: 0, Bpedido: B };
+    return { sel, B, sinMargen: false, excluidos: cands.length - sel.length };
+  }
+  /** Dilatación cuadrada (Chebyshev) de una máscara 0/1 de w×h en r celdas */
+  function dilatarMascara(mask, w, h, r) {
+    r = Math.max(0, Math.min(2, Math.round(r || 0))); if (!r) return Uint8Array.from(mask);
+    const tmp = new Uint8Array(w * h), out = new Uint8Array(w * h);
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { let v = 0; for (let d = -r; d <= r && !v; d++) { const q = i + d; if (q >= 0 && q < w && mask[j * w + q]) v = 1; } tmp[j * w + i] = v; }
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { let v = 0; for (let d = -r; d <= r && !v; d++) { const q = j + d; if (q >= 0 && q < h && tmp[q * w + i]) v = 1; } out[j * w + i] = v; }
+    return out;
+  }
+  /** Porcentaje de nubes (clases SCL descartadas, ya dilatadas) entre los puntos de un sector: clases = valores SCL de cada punto (null = fuera de la imagen → cuenta como descartado) */
+  function pctNubes(clases, descarte) { if (!clases.length) return null; let c = 0; clases.forEach(v => { if (v == null || descarte.includes(v)) c++; }); return c / clases.length * 100; }
+
+  /**
+   * Apila el índice de varias fechas en una matriz píxel × fecha. capas: [{fecha, x:[], y:[], v:[]}] (m). Alinea por celda de la grilla (floor(x/res), floor(y/res)),
+   * se queda solo con los píxeles presentes y finitos en TODAS las fechas y estandariza (z-score) cada fecha con esos píxeles.
+   * Devuelve {fechas, n, x, y, X (n×m de z-scores), V (n×m valores originales), prom (media del índice por píxel), zprom (media de z), stats:[{fecha, media, sd}]}
+   */
+  function apilarTemporada(capas, res) {
+    const m = capas.length, mapas = capas.map(c => { const mp = new Map(); for (let i = 0; i < c.v.length; i++) if (c.v[i] != null && isFinite(c.v[i])) mp.set(Math.floor(c.x[i] / res + 1e-9) + ':' + Math.floor(c.y[i] / res + 1e-9), i); return mp; });
+    const out = { fechas: capas.map(c => c.fecha), n: 0, x: [], y: [], X: [], V: [], prom: [], zprom: [], stats: [] };
+    if (m < 1) return out;
+    for (const [k, i0] of mapas[0]) {
+      const ii = [i0]; let ok = true; for (let t = 1; t < m; t++) { const q = mapas[t].get(k); if (q == null) { ok = false; break; } ii.push(q); }
+      if (!ok) continue; out.x.push(capas[0].x[i0]); out.y.push(capas[0].y[i0]); out.V.push(ii.map((q, t) => capas[t].v[q]));
+    }
+    out.n = out.V.length;
+    const mu = [], sg = [];
+    for (let t = 0; t < m; t++) { const col = out.V.map(r => r[t]), a = mean(col), d = sd(col); mu.push(a); sg.push(d > 1e-12 ? d : 1); out.stats.push({ fecha: out.fechas[t], media: a, sd: d }); }
+    out.X = out.V.map(r => r.map((v, t) => (v - mu[t]) / sg[t]));
+    out.prom = out.V.map(r => mean(r)); out.zprom = out.X.map(r => mean(r));
+    return out;
+  }
+  /** Zonas estables de temporada: k-means multivariable (k-means++, 10 reinicios, semilla fija) + silueta (exacta si n ≤ 3000; si no, muestra estratificada de 3000) con la regla de superficie mínima */
+  function zonasTemporada(ap, opts) {
+    opts = opts || {};
+    return clusterAuto(ap.X, { kMax: opts.kMax || 8, minFrac: opts.minFrac, minHa: opts.minHa, pixelHa: opts.pixelHa, estandarizar: true, muestraSil: 3000, reps: 10, valsOrig: ap.prom, ordenVals: ap.zprom, kFijo: opts.kFijo });
+  }
+
+  /** Rampa divergente rojo–blanco–verde: t en [-1, 1] → [r, g, b] */
+  function rampaDivergente(t) {
+    t = Math.max(-1, Math.min(1, t)); const R = [215, 38, 43], B = [255, 255, 255], G = [27, 138, 75], a = t < 0 ? R : G, q = Math.abs(t);
+    return B.map((b, i) => Math.round(b + (a[i] - b) * q));
+  }
+  /** Diferencia B − A entre dos superficies finas (mismo tamaño). Resumen: % de la superficie que bajó (< −umbral), subió (> +umbral) o quedó igual */
+  function diferenciaCampos(fa, fb, umbral) {
+    umbral = umbral ?? 0.05; const n = Math.min(fa.length, fb.length), d = new Float32Array(n).fill(NaN); let c = 0, baja = 0, sube = 0, sum_ = 0;
+    for (let i = 0; i < n; i++) { const a = fa[i], b = fb[i]; if (!isFinite(a) || !isFinite(b)) continue; const q = b - a; d[i] = q; c++; sum_ += q; if (q < -umbral) baja++; else if (q > umbral) sube++; }
+    return { diff: d, n: c, media: c ? sum_ / c : NaN, pctBaja: c ? baja / c * 100 : 0, pctSube: c ? sube / c * 100 : 0, pctIgual: c ? (c - baja - sube) / c * 100 : 0 };
+  }
+
+  /**
+   * Puntos de muestreo por zona: píxeles (originales) cuyo valor es el más cercano a la media de su zona y que están a ≥ 1 píxel del borde de la zona
+   * (sus 8 vecinos existen y son de la misma zona). Elegidos con separación mínima de 2 píxeles. Si una zona no tiene píxeles interiores, se usa
+   * el punto más interior de la grilla (puntoInteriorGrilla) o el píxel más cercano a la media.
+   * px, py: coordenadas (m) de cada píxel; lab: zona de cada píxel (null/−1 = fuera); vals: valor. opts.n: puntos por zona (1–3) o función (zona, n píxeles) → n.
+   * Devuelve [{zona, x, y, valor, media, i, interior}] ordenados por zona.
+   */
+  function puntosMuestreo(px, py, lab, vals, res, opts) {
+    opts = opts || {}; const N = lab.length, cel = new Map(), zonas = new Map();
+    for (let i = 0; i < N; i++) { if (lab[i] == null || lab[i] < 0 || vals[i] == null || !isFinite(vals[i])) continue; cel.set(Math.floor(px[i] / res + 1e-9) + ':' + Math.floor(py[i] / res + 1e-9), i); if (!zonas.has(lab[i])) zonas.set(lab[i], []); zonas.get(lab[i]).push(i); }
+    const celda = i => [Math.floor(px[i] / res + 1e-9), Math.floor(py[i] / res + 1e-9)];
+    const interior = i => { const [a, b] = celda(i); for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { if (!di && !dj) continue; const q = cel.get((a + di) + ':' + (b + dj)); if (q == null || lab[q] !== lab[i]) return false; } return true; };
+    const out = [];
+    [...zonas.keys()].sort((a, b) => a - b).forEach(z => {
+      const ii = zonas.get(z), media = mean(ii.map(i => vals[i])), nq = Math.max(1, Math.min(3, typeof opts.n === 'function' ? opts.n(z, ii.length) : (opts.n || 1)));
+      let cand = ii.filter(interior), esInt = true; if (!cand.length) { cand = ii; esInt = false; }
+      cand = cand.slice().sort((a, b) => Math.abs(vals[a] - media) - Math.abs(vals[b] - media) || a - b);
+      const el = [];
+      for (const i of cand) { if (el.length >= nq) break; if (el.every(j => Math.hypot(px[i] - px[j], py[i] - py[j]) >= 2 * res - 1e-6)) el.push(i); }
+      if (!el.length) el.push(cand[0]);
+      if (!esInt) { // sin interior: el punto más alejado del borde de la zona en la grilla
+        let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; ii.forEach(i => { const [a, b] = celda(i); x0 = Math.min(x0, a); x1 = Math.max(x1, a); y0 = Math.min(y0, b); y1 = Math.max(y1, b); });
+        const w = x1 - x0 + 1, h = y1 - y0 + 1, g = new Int8Array(w * h).fill(-1); ii.forEach(i => { const [a, b] = celda(i); g[(b - y0) * w + a - x0] = 1; });
+        const pt = puntoInteriorGrilla(g, w, h, 1); if (pt) { const q = cel.get((pt[0] + x0) + ':' + (pt[1] + y0)); if (q != null) { el.length = 0; el.push(q); } }
+      }
+      el.forEach(i => out.push({ zona: z, x: px[i], y: py[i], valor: vals[i], media, i, interior: esInt }));
+    });
+    return out;
+  }
+
+  /**
+   * Etiquetas continuas a partir de etiquetas por píxel (zonas que no se separan por umbrales, p. ej. de temporada): para cada clase se alisa su
+   * indicador (gauss normalizado, σ en píxeles), se pasa a la grilla fina (bilineal con aff) y gana la clase de mayor valor en cada celda de la máscara.
+   * lab: Int de w×h (−1 = sin dato). Devuelve Int16Array W×H (−1 fuera de la máscara o sin dato).
+   */
+  function etiquetasSuaves(lab, w, h, k, sigma, W, H, aff, mask) {
+    const mejor = new Float32Array(W * H).fill(-Infinity), L = new Int16Array(W * H).fill(-1);
+    for (let c = 0; c < k; c++) {
+      const ind = new Float32Array(w * h).fill(NaN); for (let i = 0; i < ind.length; i++) if (lab[i] >= 0) ind[i] = lab[i] === c ? 1 : 0;
+      const f = remuestrearBilineal(gaussNorm(ind, w, h, sigma), w, h, W, H, aff);
+      for (let q = 0; q < f.length; q++) { if (mask && !mask[q]) continue; const v = f[q]; if (isFinite(v) && v > mejor[q] + 1e-9) { mejor[q] = v; L[q] = c; } }
+    }
+    return L;
+  }
+  /** Clave de la celda de grilla (res m) que contiene el punto x, y */
+  const claveCelda = (x, y, res) => Math.floor(x / res + 1e-9) + ':' + Math.floor(y / res + 1e-9);
+  /** Media del índice por zona en una fecha: zonaDe = Map clave de celda → zona (la de la fecha de referencia); x, y, v = píxeles de esa fecha. Devuelve {zona: {media, n}} */
+  function mediasPorZona(zonaDe, res, x, y, v) {
+    const acc = {};
+    for (let i = 0; i < v.length; i++) { if (v[i] == null || !isFinite(v[i])) continue; const z = zonaDe.get(claveCelda(x[i], y[i], res)); if (z == null) continue; const a = acc[z] || (acc[z] = { s: 0, n: 0 }); a.s += v[i]; a.n++; }
+    const out = {}; Object.keys(acc).forEach(z => out[z] = { media: acc[z].s / acc[z].n, n: acc[z].n }); return out;
+  }
+  /** Área con signo (shoelace) de un anillo [[x, y], …] */
+  function areaAnillo(r) { let a = 0; for (let i = 0, n = r.length; i < n; i++) { const p = r[i], q = r[(i + 1) % n]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; }
+  /** Douglas–Peucker de un anillo cerrado (sin repetir el primer punto al final): conserva los dos puntos más alejados entre sí y simplifica las dos cadenas */
+  function simplificarDP(r, tol) {
+    const n = r.length; if (n <= 4 || !(tol > 0)) return r.slice();
+    let b = 0, bd = -1; for (let i = 1; i < n; i++) { const d = (r[i][0] - r[0][0]) ** 2 + (r[i][1] - r[0][1]) ** 2; if (d > bd) { bd = d; b = i; } }
+    const cadena = (i0, i1) => { // índices conservados entre i0 e i1 (inclusive), cadena abierta que puede dar la vuelta
+      const pts = []; for (let i = i0; ; i = (i + 1) % n) { pts.push(r[i]); if (i === i1) break; }
+      const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1; const pila = [[0, pts.length - 1]];
+      while (pila.length) { const [s0, e0] = pila.pop(); let md = -1, mi = -1; for (let i = s0 + 1; i < e0; i++) { const d = distSegmento(pts[i][0], pts[i][1], pts[s0][0], pts[s0][1], pts[e0][0], pts[e0][1]); if (d > md) { md = d; mi = i; } } if (md > tol && mi > 0) { keep[mi] = 1; pila.push([s0, mi], [mi, e0]); } }
+      return pts.filter((_, i) => keep[i]);
+    };
+    const c1 = cadena(0, b), c2 = cadena(b, 0); return c1.concat(c2.slice(1, -1));
+  }
+  /**
+   * Vectoriza una grilla de etiquetas (W×H, −1 = fuera) en polígonos por zona con marching squares sobre la máscara binaria de cada zona.
+   * Los nodos son los centros de celda y los vértices los puntos medios entre nodos de distinta clase, así el contorno coincide con el borde de las celdas (zonas vecinas comparten vértices).
+   * Devuelve {zona: [{ext: [[u, v], …], holes: [[[u, v], …], …]}]} en coordenadas de grilla (celda (i, j) ocupa [i, i+1]×[j, j+1]); anillos abiertos (sin repetir el primer punto).
+   * opts.tol: tolerancia de Douglas–Peucker en celdas.
+   */
+  function vectorizarZonas(L, W, H, opts) {
+    opts = opts || {}; const clases = new Set(); for (let i = 0; i < L.length; i++) if (L[i] >= 0) clases.add(L[i]);
+    const Lx = L; // los nodos son centros de celda: el contorno cae justo en el borde de las celdas (también contra el exterior del sector)
+    const res = {};
+    [...clases].sort((a, b) => a - b).forEach(c => {
+      const f = (i, j) => i >= 0 && j >= 0 && i < W && j < H && Lx[j * W + i] === c ? 1 : 0, sig = new Map(), segs = [];
+      const key = (x, y) => x * 100003 + y; // coordenadas dobladas (enteros) → clave
+      const add = (x0, y0, x1, y1) => { sig.set(key(x0, y0), [x1, y1]); segs.push([x0, y0]); };
+      for (let j = -1; j < H; j++) for (let i = -1; i < W; i++) {
+        const code = f(i, j) * 8 + f(i + 1, j) * 4 + f(i + 1, j + 1) * 2 + f(i, j + 1); if (code === 0 || code === 15) continue;
+        const T = [2 * i + 2, 2 * j + 1], R = [2 * i + 3, 2 * j + 2], B = [2 * i + 2, 2 * j + 3], Lm = [2 * i + 1, 2 * j + 2];
+        const seg = (p, q) => add(p[0], p[1], q[0], q[1]);
+        switch (code) {
+          case 8: seg(T, Lm); break; case 4: seg(R, T); break; case 2: seg(B, R); break; case 1: seg(Lm, B); break;
+          case 7: seg(Lm, T); break; case 11: seg(T, R); break; case 13: seg(R, B); break; case 14: seg(B, Lm); break;
+          case 12: seg(R, Lm); break; case 3: seg(Lm, R); break; case 9: seg(T, B); break; case 6: seg(B, T); break;
+          case 10: seg(T, Lm); seg(B, R); break; case 5: seg(R, T); seg(Lm, B); break;
+        }
+      }
+      const usado = new Set(), anillos = [];
+      segs.forEach(([x0, y0]) => {
+        const k0 = key(x0, y0); if (usado.has(k0)) return; const r = []; let x = x0, y = y0;
+        for (let g = 0; g < 4 * (W + 2) * (H + 2) + 10; g++) { const k = key(x, y); if (usado.has(k)) break; usado.add(k); r.push([x / 2, y / 2]); const nx = sig.get(k); if (!nx) break; x = nx[0]; y = nx[1]; if (x === x0 && y === y0) break; }
+        if (r.length >= 3) anillos.push(r);
+      });
+      const items = anillos.map(r => ({ r, a: areaAnillo(r) })).filter(q => Math.abs(q.a) > 1e-9);
+      if (!items.length) return;
+      const signo = Math.sign(items.reduce((m, q) => Math.abs(q.a) > Math.abs(m.a) ? q : m, items[0]).a), ext = items.filter(q => Math.sign(q.a) === signo), hu = items.filter(q => Math.sign(q.a) !== signo);
+      const dentro = (pt, r) => { let ins = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, yi] = r[i], [xj, yj] = r[j]; if (((yi > pt[1]) !== (yj > pt[1])) && (pt[0] < (xj - xi) * (pt[1] - yi) / (yj - yi) + xi)) ins = !ins; } return ins; };
+      const polis = ext.sort((a, b) => Math.abs(a.a) - Math.abs(b.a)).map(q => ({ ext: q.r, a: Math.abs(q.a), holes: [] }));
+      hu.forEach(h => { const p = polis.find(q => dentro(h.r[0], q.ext)); if (p) p.holes.push(h.r); });
+      res[c] = polis.reverse().map(p => ({ ext: opts.tol ? simplificarDP(p.ext, opts.tol) : p.ext, holes: p.holes.map(h => opts.tol ? simplificarDP(h, opts.tol) : h).filter(h => h.length >= 3) })).filter(p => p.ext.length >= 3);
+    });
+    return res;
+  }
+
+  /**
+   * Lámina y tiempo de riego de una zona. p: {eto (mm/d), kc, pct (% de la estrategia), pefSem (mm/sem), ef (eficiencia 0–1), pp (mm/h), lamMax (mm por riego), minR, maxR}.
+   * ETc = ETo·Kc; necesidad neta semanal = máx(0, 7·ETc·pct/100 − Pef); bruta = neta / ef. Devuelve {etc, netaSem, brutaSem, horasSem, riegos, tRiego} (null si falta algún dato).
+   */
+  function laminaZona(p) {
+    const ok = v => v != null && isFinite(v);
+    if (!ok(p.eto) || !ok(p.kc)) return { etc: null, netaSem: null, brutaSem: null, horasSem: null, riegos: null, tRiego: null };
+    const etc = p.eto * p.kc; if (!(p.ef > 0) || !(p.pp > 0)) return { etc, netaSem: null, brutaSem: null, horasSem: null, riegos: null, tRiego: null };
+    const neta = Math.max(0, 7 * etc * (ok(p.pct) ? p.pct : 100) / 100 - (ok(p.pefSem) ? p.pefSem : 0)), bruta = neta / p.ef, horas = bruta / p.pp;
+    const lam = p.lamMax > 0 ? p.lamMax : 8; let n = bruta < 0.05 ? 0 : Math.max(p.minR || 1, Math.min(p.maxR || 7, Math.ceil(bruta / lam)));
+    return { etc, netaSem: neta, brutaSem: bruta, horasSem: horas, riegos: n, tRiego: n ? horas / n : 0 };
+  }
+
   const API = {
     iso, ms, addDays, diffDays, doy, month, daysInMonth, rangeDays, fmtCorta, MESES, parseFecha, num, clamp, sum, mean, sd, quantile, interp,
     Ra, etoPM, u2From, evapValiantzas, evapVolumen, completarDia, serieTemporada, pef,
     afBrote, iaf, kcIAF, kcNDVI, INDICES, INDICES_CLAVES, bandasIndices, calcIndices, statsIndice, interpolarIDW, etapa, ETAPAS, FENO, FENO_S, UMBRALES_GDD, GDD_METODOS, gddDia, fenologiaDia, kcTabulado, sueloSector, balanceSuelo, turnoMes, reglasDefecto, pctEstrategia, kcDia, ppSistema, semanas, demanda,
     ofertaCanalDia, ofertaPozoDia, oferta, ofertaResumen, simular, optimizar, programa, capacidad,
     kmeans, silhouette, ckmeans1d, silueta1D, suavizarPix, estandarizar, clusterAuto, idw, zonasSectores, suavizarZonas, resumenZonas, bordesZonas, gaussNorm, bilineal, remuestrearBilineal, umbralesMedias, clasificarUmbrales, sieve, puntoInteriorGrilla,
+    claveCelda, mediasPorZona, etiquetasSuaves, distSegmento, distBorde, filtrarMargen, dilatarMascara, pctNubes, apilarTemporada, zonasTemporada, rampaDivergente, diferenciaCampos, puntosMuestreo, areaAnillo, simplificarDP, vectorizarZonas, laminaZona,
     procesarSonda, factorIrrigacion, frecuenciaSonda, tPareada, compararHistorico, recomendaciones, calcular
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Engine = API;
