@@ -152,6 +152,23 @@
   }
   A.capaActual = capaActual;
   /**
+   * Zonas continuas de una capa: etiquetas de grupo (por sector) o de segmento (campo) suavizadas con E.suavizarZonas, más el resumen
+   * de cada zona y sus contornos. La silueta original no se toca. Se guarda en m.grSuave (propiedad no enumerable: no se persiste
+   * ni infla el proyecto; los mapas viejos se calculan al vuelo la primera vez).
+   */
+  const zonasCache = new WeakMap();
+  function zonasDe(cap, ver) {
+    const lab = ver === 'campo' ? cap.labelsCampo : cap.labels; if (!lab) return null;
+    const m = cap.tipo === 'indice' && A.P.ndvi.mapas[cap.fecha], clave = (ver === 'campo' ? 'campo:' : 'grupos:') + cap.clave;
+    if (m && !m.grSuave) Object.defineProperty(m, 'grSuave', { value: {}, writable: true, configurable: true, enumerable: false });
+    const hit = m ? m.grSuave[clave] : (zonasCache.get(lab) || {})[ver];
+    if (hit && hit.res === cap.res) return hit;
+    const l2 = E.suavizarZonas(cap.pix, lab, cap.res, { pasadas: 2, minPx: 4 });
+    const z = { res: cap.res, lab: l2, zonas: E.resumenZonas(cap.pix, l2, cap.vals, cap.res), segs: E.bordesZonas(cap.pix, l2, cap.res) };
+    if (m) m.grSuave[clave] = z; else zonasCache.set(lab, Object.assign(zonasCache.get(lab) || {}, { [ver]: z }));
+    return z;
+  }
+  /**
    * Pinta en el mapa la capa elegida. mostrar: texto = cambia el modo ('valores'|'grupos'|'campo'|'zonas'|'ninguna');
    * false = no muestra nada. Devuelve datos para la leyenda.
    */
@@ -159,7 +176,7 @@
     if (!Geo.map) return null;
     if (typeof mostrar === 'string') A.temp.verCapa = mostrar;
     const ver = mostrar === false ? 'ninguna' : modoVer();
-    ['ndvi', 'clusters', 'zonas', 'cem'].forEach(k => Geo.mostrarCapa(k, false));
+    ['ndvi', 'clusters', 'zonas', 'cem', 'bordes'].forEach(k => Geo.mostrarCapa(k, false));
     const cap = ver === 'zonas' || ver === 'ninguna' ? null : capaActual();
     let info = { ver, hay: false, cap };
     if (cap && ver === 'valores') {
@@ -169,16 +186,20 @@
       Geo.capaPixeles('ndvi', pix, cap.epsg, cap.res, p => C.rampa((p.v - lo) / (hi - lo), rampaDe(cap.D)), true);
       info = { ver, hay: true, cap, D: cap.D, lo, hi };
     } else if (cap && ver === 'grupos') {
-      if (cap.labels) {
+      const zs = zonasDe(cap, 'grupos');
+      if (zs) {
         const kSec = cap.sids.map(sid => { const x = cap.sector(sid); return x && x.grupos ? x.grupos.k : 1; });
-        Geo.capaPixeles('clusters', cap.pix.map((p, i) => ({ x: p[0], y: p[1], c: cap.labels[i], s: p[2] })).filter(p => p.c != null), cap.epsg, cap.res, p => A.colorCluster(p.c, kSec[p.s], cap.D.rampa), true);
-        info = { ver, hay: true, cap, D: cap.D };
+        Geo.capaPixeles('clusters', cap.pix.map((p, i) => ({ x: p[0], y: p[1], c: zs.lab[i], s: p[2] })).filter(p => p.c != null), cap.epsg, cap.res, p => A.colorCluster(p.c, kSec[p.s], cap.D.rampa), true);
+        Geo.capaLineas('bordes', zs.segs, cap.epsg, true);
+        info = { ver, hay: true, cap, D: cap.D, zs };
       } else info = { ver, hay: false, cap, D: cap.D, sinGrupos: true };
     } else if (cap && ver === 'campo') {
-      if (cap.labelsCampo) {
+      const zs = zonasDe(cap, 'campo');
+      if (zs) {
         const k = cap.resumenCampo ? cap.resumenCampo.k : 1 + Math.max(0, ...cap.labelsCampo.filter(x => x != null));
-        Geo.capaPixeles('clusters', cap.pix.map((p, i) => ({ x: p[0], y: p[1], c: cap.labelsCampo[i] })).filter(p => p.c != null), cap.epsg, cap.res, p => A.colorCluster(p.c, k, cap.D.rampa), true);
-        info = { ver, hay: true, cap, D: cap.D, k };
+        Geo.capaPixeles('clusters', cap.pix.map((p, i) => ({ x: p[0], y: p[1], c: zs.lab[i] })).filter(p => p.c != null), cap.epsg, cap.res, p => A.colorCluster(p.c, k, cap.D.rampa), true);
+        Geo.capaLineas('bordes', zs.segs, cap.epsg, true);
+        info = { ver, hay: true, cap, D: cap.D, k, zs };
       } else info = { ver, hay: false, cap, D: cap.D, sinCampo: true };
     } else if (ver === 'zonas' && A.P.zonasPix && A.P.zonasPix.labels) {
       const z = A.P.zonasPix;
@@ -190,8 +211,8 @@
     return info;
   }
   A.pintarCapas = pintarCapas;
-  /** Datos de cada sector escritos sobre el mapa (valor medio, o k y silueta) */
-  function pintarEtiquetas(info) {
+  /** Datos de cada sector escritos sobre el mapa (valor medio, o k y silueta) y, en grupos, una etiqueta por zona ("Z1 · 0,62") */
+  async function pintarEtiquetas(info) {
     const P = A.P, cap = info.cap;
     if (!info.hay || !cap || A.temp.etiquetas === false || !['valores', 'grupos'].includes(info.ver)) { Geo.etiquetasSectores([], false); return; }
     const items = P.sectores.filter(s => s.geom).map(s => {
@@ -201,6 +222,11 @@
       else { if (x.media == null) return null; det = `${cap.D.nombre} ${n0(x.media, cap.tipo === 'cem' ? 1 : 2)}`; }
       return { lat: c[1], lon: c[0], html: `<b>${esc(s.nombre)}</b><br>${det}${x.nubosa ? '<br><i>nublada</i>' : ''}` };
     }).filter(Boolean);
+    if (info.ver === 'grupos' && info.zs) {
+      await Geo.ensureProj4();
+      const pr = Geo.projector(cap.epsg), dec = cap.tipo === 'cem' ? 1 : 2;
+      info.zs.zonas.forEach(zs => (zs || []).forEach(z => { if (z.x == null || z.n < 2) return; const [lo, la] = pr.inv(z.x, z.y); items.push({ lat: la, lon: lo, clase: 'etq-zona', html: `Z${z.c + 1} · ${n0(z.media, dec)}` }); }));
+    }
     Geo.etiquetasSectores(items, true);
   }
   /** Índice que se muestra en el mapa (si la fecha no lo tiene, NDVI) */
@@ -208,6 +234,14 @@
   function ultimaFechaMapa() { const ks = Object.keys(A.P.ndvi.mapas || {}).sort(); return A.temp.fechaMapa && A.P.ndvi.mapas[A.temp.fechaMapa] ? A.temp.fechaMapa : ks[ks.length - 1]; }
   A.ultimaFechaMapa = ultimaFechaMapa;
 
+  /** Resumen de zonas en la leyenda: por banda de vigor (menor / intermedio / mayor dentro de cada sector), media del índice y % de la superficie */
+  function resumenZonasHtml(info) {
+    const cap = info.cap, ks = cap.sids.map(sid => { const x = cap.sector(sid); return x && x.grupos ? x.grupos.k : 1; }), ag = [{ n: 0, s: 0 }, { n: 0, s: 0 }, { n: 0, s: 0 }];
+    info.zs.zonas.forEach((zs, si) => (zs || []).forEach(z => { const k = ks[si] || 1, a = ag[k < 2 ? 1 : z.c === 0 ? 0 : z.c >= k - 1 ? 2 : 1]; a.n += z.n; a.s += z.n * z.media; }));
+    const tot = ag[0].n + ag[1].n + ag[2].n; if (!tot) return '';
+    const D = info.D, dec = cap.tipo === 'cem' ? 1 : 2, rp = rampaDe(D), col = [A.colorCluster(0, 2, rp), A.colorCluster(1, 3, rp), A.colorCluster(1, 2, rp)], nom = [D.bajo, 'intermedio', D.alto];
+    return '<span class="muted">· zonas (media · superficie):</span>' + ag.map((a, j) => a.n ? `<span class="pc-g" title="Zonas de ${esc(nom[j])}: media y % de la superficie"><i style="background:${col[j]}"></i>${esc(nom[j])} ${n0(a.s / a.n, dec)} · ${n0(a.n / tot * 100, 0)} %</span>` : '').join('');
+  }
   /**
    * Panel de capas (fecha, índices, capas de CEM, valores / grupos por silueta / segmentos del campo, zonas, escala, leyenda).
    * op.extras: ['zonas']; op.ninguna: permitir "sin capa"; op.soloCEM: mostrar solo capas de suelo.
@@ -241,7 +275,7 @@
       else if (info.sinCampo) lg.innerHTML = '<span class="aviso sol small">Sin segmentos del campo para esta capa.</span>';
       else if (!info.hay) lg.innerHTML = '';
       else if (info.ver === 'valores') { const gr = Array.from({ length: 11 }, (_, i) => C.rampa(i / 10, rampaDe(D))).join(','); lg.innerHTML = `<b>${esc(D.nombre)}</b><span>${n0(info.lo, 2)}</span><i style="background:linear-gradient(90deg,${gr})"></i><span>${n0(info.hi, 2)}${uni}</span>`; }
-      else if (info.ver === 'grupos' || info.ver === 'campo') lg.innerHTML = `<b>${info.ver === 'campo' ? `Segmentos ${esc(D.nombre)} · k=${info.k}` : 'Grupos ' + esc(D.nombre)}</b><span class="pc-g"><i style="background:${A.colorCluster(0, 2, rp)}"></i>${esc(D.bajo)}</span>${info.ver === 'campo' && info.k === 2 ? '' : `<span class="pc-g"><i style="background:${A.colorCluster(1, 3, rp)}"></i>intermedio</span>`}<span class="pc-g"><i style="background:${A.colorCluster(1, 2, rp)}"></i>${esc(D.alto)}</span><span class="muted">· k por silueta${info.ver === 'campo' && info.cap.resumenCampo ? ' (S ' + n0(info.cap.resumenCampo.silueta, 2) + ')' : ''}</span>`;
+      else if (info.ver === 'grupos' || info.ver === 'campo') lg.innerHTML = `<b>${info.ver === 'campo' ? `Segmentos ${esc(D.nombre)} · k=${info.k}` : 'Grupos ' + esc(D.nombre)}</b><span class="pc-g"><i style="background:${A.colorCluster(0, 2, rp)}"></i>${esc(D.bajo)}</span>${info.ver === 'campo' && info.k === 2 ? '' : `<span class="pc-g"><i style="background:${A.colorCluster(1, 3, rp)}"></i>intermedio</span>`}<span class="pc-g"><i style="background:${A.colorCluster(1, 2, rp)}"></i>${esc(D.alto)}</span><span class="muted">· k por silueta${info.ver === 'campo' && info.cap.resumenCampo ? ' (S ' + n0(info.cap.resumenCampo.silueta, 2) + ')' : ''}</span>${info.ver === 'grupos' ? resumenZonasHtml(info) : ''}`;
       else if (info.ver === 'zonas') lg.innerHTML = `<b>Zonas de manejo · k=${info.zonas.k}</b>${info.zonas.clusters.map((c, i) => `<span class="pc-g"><i style="background:${C.CLUSTER_COLORS[(i + 2) % 7]}"></i>Z${i + 1}</span>`).join('')}<span class="muted">· ${esc(info.zonas.vars.join(' + '))} · S ${n0(info.zonas.silueta, 2)}</span>`;
     };
     box.querySelectorAll('[data-pc]').forEach(b => b.onclick = () => {
@@ -281,6 +315,12 @@
       const sec = P.sectores.find(s => s.id === cap.sids[cap.pix[i][2]]), sx = sec && cap.sector(sec.id), g = sx && sx.grupos, c = cap.labels ? cap.labels[i] : null, D = cap.D;
       const grupo = g && c != null ? (g.k > 1 ? `${esc(D.nombre)}: grupo ${c + 1} de ${g.k} en el sector (${c === 0 ? esc(D.bajo) : c === g.k - 1 ? esc(D.alto) : 'intermedio'})${c === g.dominante ? ' · <b>dominante</b>' : ''}<br>Silueta del sector: <b>${n0(g.silueta, 2)}</b>` : `${esc(D.nombre)}: un solo grupo en el sector`) : '';
       const seg = cap.labelsCampo && cap.labelsCampo[i] != null ? `<br>Segmento del campo: <b>${cap.labelsCampo[i] + 1}</b> de ${cap.resumenCampo ? cap.resumenCampo.k : '?'}` : '';
+      // zona suavizada (la que se ve dibujada) con su media y superficie en el sector
+      let zona = '';
+      if (ver === 'grupos' || ver === 'campo') {
+        const zs = zonasDe(cap, ver), lz = zs && zs.lab[i], z = lz != null && ((zs.zonas[cap.pix[i][2]] || []).find(q => q.c === lz));
+        if (z) zona = `<br>${ver === 'campo' ? 'Segmento' : 'Zona'} suavizado <b>${ver === 'campo' ? lz + 1 : 'Z' + (lz + 1)}</b>: ${esc(D.nombre)} medio <b>${n0(z.media, cap.tipo === 'cem' ? 1 : 3)}</b> (${n0(z.min, 2)} a ${n0(z.max, 2)}) · <b>${n0(z.areaHa, 2)} ha</b> · ${z.n} px en el sector`;
+      }
       let filas;
       if (cap.tipo === 'cem') filas = (cap.todas || []).map(t => `<tr class="${t.id === cap.clave ? 'sel' : ''}"><td>${esc(t.nombre)}</td><td><b>${t.vals[i] == null || !isFinite(t.vals[i]) ? '–' : n0(t.vals[i], 2)}</b> ${esc(t.unidad || '')}</td><td class="muted">${t.labels && t.labels[i] != null && t.grupos(sec && sec.id) ? `${t.labels[i] + 1}/${t.grupos(sec.id).k}` : ''}</td></tr>`).join('');
       else {
@@ -290,7 +330,7 @@
           return `<tr class="${k === cap.clave ? 'sel' : ''}"><td>${E.INDICES[k].nombre}</td><td><b>${v == null ? '–' : n0(v, 3)}</b></td><td class="muted">${gk && ck != null ? `${ck + 1}/${gk.k}` : ''}</td></tr>`;
         }).join('');
       }
-      L.popup({ maxWidth: 300 }).setLatLng(e.latlng).setContent(`<b>${esc(sec ? sec.nombre : 'Sector')}</b>${cap.fecha ? ' · ' + cap.fecha : ''}<br><small>${grupo}${seg}</small><table class="tbl compacta pop-ind"><tbody><tr><th>${cap.tipo === 'cem' ? 'Capa' : 'Índice'}</th><th>Valor</th><th>Grupo</th></tr>${filas}</tbody></table>`).openOn(Geo.map);
+      L.popup({ maxWidth: 300 }).setLatLng(e.latlng).setContent(`<b>${esc(sec ? sec.nombre : 'Sector')}</b>${cap.fecha ? ' · ' + cap.fecha : ''}<br><small>${grupo}${seg}${zona}</small><table class="tbl compacta pop-ind"><tbody><tr><th>${cap.tipo === 'cem' ? 'Capa' : 'Índice'}</th><th>Valor</th><th>Grupo</th></tr>${filas}</tbody></table>`).openOn(Geo.map);
     };
     Geo.map.on('click', A.temp.clicPix);
   }

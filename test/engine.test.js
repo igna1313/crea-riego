@@ -49,3 +49,30 @@ console.log(E.parseFecha('15/01/2026 13:30'), E.iso(E.parseFecha('15/01/2026 13:
   const m2 = E.interpolarIDW(pts, [[45, 52]])[0]; if (!(m2 > 10 && m2 < 30)) throw new Error('IDW intermedio ' + m2);
   console.log('idw ok', r.map(v => isNaN(v) ? 'NaN' : v.toFixed(1)).join(' '), m2.toFixed(1));
 }
+// Zonas continuas: suavizado de etiquetas por mayoría 3×3 + absorción de islas, sin cruzar sectores
+{
+  const grilla = (w, h, s, x0 = 0) => { const a = []; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) a.push([(x0 + x) * 10, y * 10, s]); return a; };
+  // sal y pimienta: mitad izquierda 0, mitad derecha 1, con 4 píxeles sueltos invertidos lejos del borde y entre sí
+  const pix = grilla(12, 12, 0), limpio = pix.map(p => p[0] < 60 ? 0 : 1), sucio = limpio.slice();
+  [[1, 1], [3, 8], [8, 2], [9, 9]].forEach(([x, y]) => { const i = y * 12 + x; sucio[i] = 1 - sucio[i]; });
+  const res = E.suavizarZonas(pix, sucio, 10);
+  assert.deepStrictEqual(res, limpio); assert.notStrictEqual(res, sucio);
+  assert.ok(sucio.some((v, i) => v !== limpio[i]), 'la entrada no se modifica');
+  // islas pequeñas: sin filtro de mayoría, 3 px se absorben y un bloque de 2×2 (4 px) se conserva
+  const p2 = grilla(10, 10, 0), l2 = p2.map(() => 0); [[2, 2], [3, 2], [2, 3]].forEach(([x, y]) => l2[y * 10 + x] = 1); [[6, 6], [7, 6], [6, 7], [7, 7]].forEach(([x, y]) => l2[y * 10 + x] = 1);
+  const r2 = E.suavizarZonas(p2, l2, 10, { pasadas: 0, minPx: 4 });
+  assert.ok([[2, 2], [3, 2], [2, 3]].every(([x, y]) => r2[y * 10 + x] === 0), 'isla de 3 px absorbida');
+  assert.ok([[6, 6], [7, 6], [6, 7], [7, 7]].every(([x, y]) => r2[y * 10 + x] === 1), 'bloque de 4 px se conserva');
+  // no cruza sectores: dos sectores contiguos, uno todo 0 y otro todo 1 con un píxel 0 pegado al límite
+  const p3 = grilla(5, 5, 0).concat(grilla(5, 5, 1, 5)), l3 = p3.map(p => p[2] === 0 ? 0 : 1);
+  assert.deepStrictEqual(E.suavizarZonas(p3, l3, 10), l3);
+  l3[25 + 2 * 5] = 0; // píxel del sector 1 pegado al sector 0, rodeado de 1 en su sector
+  const r3 = E.suavizarZonas(p3, l3, 10); assert.equal(r3[25 + 2 * 5], 1); assert.ok(r3.slice(0, 25).every(v => v === 0));
+  // un sector con todo null o de un solo grupo no falla; resumen y bordes
+  assert.deepStrictEqual(E.suavizarZonas(p2.slice(0, 3), [null, null, 0], 10), [null, null, 0]);
+  const v = limpio.map((l, i) => l ? 0.8 : 0.4), z = E.resumenZonas(pix, limpio, v, 10)[0];
+  assert.equal(z.length, 2); assert.equal(z[0].n, 72); assert.ok(Math.abs(z[0].areaHa - 0.72) < 1e-9); assert.ok(Math.abs(z[1].media - 0.8) < 1e-9);
+  assert.ok(limpio[pix.findIndex(p => p[0] === z[0].x && p[1] === z[0].y)] === 0 && z[0].x < 60, 'punto interior dentro de su zona');
+  const b = E.bordesZonas(pix, limpio, 10); assert.equal(b.length, 12 * 4 + 12); // perímetro 48 + 12 lados de la frontera entre zonas
+  console.log('zonas continuas ok');
+}

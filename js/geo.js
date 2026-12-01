@@ -79,7 +79,7 @@
     capas.base = { 'Satélite': sat, 'Mapa calles': osm };
     capas.sectores = L.featureGroup().addTo(map);
     capas.ndvi = L.layerGroup(); capas.clusters = L.layerGroup(); capas.cem = L.layerGroup(); capas.zonas = L.layerGroup();
-    capas.etiquetas = L.layerGroup();
+    capas.etiquetas = L.layerGroup(); capas.bordes = L.layerGroup();
     capas.control = L.control.layers(capas.base, { 'Etiquetas': etiquetas, 'Sectores': capas.sectores, 'Índice (píxeles)': capas.ndvi, 'Clusters de vigor': capas.clusters, 'CEM suelo': capas.cem, 'Zonas de manejo': capas.zonas }, { collapsed: true }).addTo(map);
     L.control.scale({ imperial: false }).addTo(map);
     try { map.pm.setLang('es'); } catch (e) { }
@@ -119,6 +119,14 @@
     });
     if (mostrar) { Object.keys(capas).forEach(k => { if (['ndvi', 'clusters', 'zonas'].includes(k) && k !== nombre) map.removeLayer(capas[k]); }); lyr.addTo(map); capas.sectores.bringToFront && capas.sectores.bringToFront(); }
   }
+  /** Líneas finas sobre bordes de píxel (contornos de zonas): segs = [[x1, y1, x2, y2]] en el CRS epsg */
+  async function capaLineas(nombre, segs, epsg, mostrar) {
+    if (!map) return; await ensureProj4();
+    const pr = projector(epsg), lyr = capas[nombre]; lyr.clearLayers();
+    const memo = new Map(), ll = (x, y) => { const k = x + ',' + y; let v = memo.get(k); if (!v) { const [lo, la] = pr.inv(x, y); v = [la, lo]; memo.set(k, v); } return v; };
+    if (segs && segs.length) L.polyline(segs.map(q => [ll(q[0], q[1]), ll(q[2], q[3])]), { renderer: L.canvas({ padding: 0.2 }), color: '#12302A', weight: 1.1, opacity: 0.8, interactive: false, noClip: true }).addTo(lyr);
+    if (mostrar) lyr.addTo(map); else map.removeLayer(lyr);
+  }
   function capaPuntos(nombre, pts, colorFn, mostrar) {
     if (!map) return; const lyr = capas[nombre]; lyr.clearLayers();
     const rend = L.canvas();
@@ -128,7 +136,7 @@
   /** Etiquetas fijas en el centro de cada sector: items [{lat, lon, html}] (html ya escapado) */
   function etiquetasSectores(items, mostrar) {
     if (!map) return; const lyr = capas.etiquetas; lyr.clearLayers();
-    (items || []).forEach(it => L.marker([it.lat, it.lon], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'etq-sector', html: '<div class="etq-in">' + it.html + '</div>', iconSize: [0, 0] }) }).addTo(lyr));
+    (items || []).forEach(it => L.marker([it.lat, it.lon], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'etq-sector' + (it.clase ? ' ' + it.clase : ''), html: '<div class="etq-in">' + it.html + '</div>', iconSize: [0, 0] }) }).addTo(lyr));
     if (mostrar && items && items.length) { lyr.addTo(map); ordenarEtiquetas(); } else map.removeLayer(lyr);
     if (!map._etqZoom) { map._etqZoom = true; map.on('zoomend moveend', ordenarEtiquetas); }
   }
@@ -398,5 +406,5 @@
     return { fecha: op.fecha, epsg: epsgOut, res: resM, pix, porSector };
   }
 
-  root.Geo = { LIB, STAC, areaHa, anillos, dentro, dentroGeom, bboxGeoms, centroide, ensureProj4, projector, epsgUTM, initMap, dibujarSectores, encuadrar, irA, capaPixeles, capaPuntos, mostrarCapa, etiquetasSectores, rellenoSectores, buscarLugar, leerPoligonos, buscarEscenas, ndviEscena, indicesEscena, ndviDesdeArchivo, grillaSectores, puntosDesdeRaster, colorVariedad, get map() { return map; } };
+  root.Geo = { LIB, STAC, areaHa, anillos, dentro, dentroGeom, bboxGeoms, centroide, ensureProj4, projector, epsgUTM, initMap, dibujarSectores, encuadrar, irA, capaPixeles, capaLineas, capaPuntos, mostrarCapa, etiquetasSectores, rellenoSectores, buscarLugar, leerPoligonos, buscarEscenas, ndviEscena, indicesEscena, ndviDesdeArchivo, grillaSectores, puntosDesdeRaster, colorVariedad, get map() { return map; } };
 })(window);

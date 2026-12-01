@@ -405,6 +405,7 @@ i.sw { display: inline-block; width: 11px; height: 11px; border-radius: 3px; mar
 .etq-sector { background: none; border: none; }
 .etq-in { position: absolute; left: 0; top: 0; background: rgba(255,255,255,.92); border-radius: 8px; padding: 3px 7px; font-size: 11px; line-height: 1.25; color: #1D3B33; white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,.25); transform: translate(-50%, -50%); text-align: center; pointer-events: none; width: max-content; }
 .etq-in b { font-size: 11.5px; }
+.etq-zona .etq-in { padding: 1px 5px; font-size: 10px; border-radius: 6px; background: rgba(255,255,255,.85); box-shadow: 0 1px 2px rgba(0,0,0,.3); }
 .pc-fila .seg { margin-bottom: 0; }
 .pop-ind th { position: static; background: none; font-size: .7rem; }
 .pop-ind tr.sel td { background: var(--verde-s); }

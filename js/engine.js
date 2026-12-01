@@ -844,12 +844,107 @@
     return R;
   }
 
+
+  /* ---------- Zonas continuas sobre la grilla de píxeles (estilo mapa de zonas de manejo) ---------- */
+  const V4 = [[1, 0], [0, 1], [-1, 0], [0, -1]], V8 = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
+  /** Grilla de vecinos: pix = [[x, y, iSector]]; vecino(i, dx, dy) = índice del píxel contiguo del MISMO sector (o undefined) */
+  function grillaVecinos(pix, res) {
+    const ix = pix.map(p => Math.round(p[0] / res)), iy = pix.map(p => Math.round(p[1] / res)), g = new Map();
+    pix.forEach((p, i) => g.set(p[2] + ':' + ix[i] + ':' + iy[i], i));
+    return { vecino: (i, dx, dy) => g.get(pix[i][2] + ':' + (ix[i] + dx) + ':' + (iy[i] + dy)) };
+  }
+  /** Componentes conexas (4 vecinos) de píxeles con la misma etiqueta dentro de un sector: [{c, idx:[...]}] */
+  function componentesZonas(lab, G) {
+    const vis = new Uint8Array(lab.length), out = [];
+    for (let i = 0; i < lab.length; i++) {
+      if (vis[i] || lab[i] == null) continue;
+      const idx = [i], c = lab[i]; vis[i] = 1;
+      for (let q = 0; q < idx.length; q++) V4.forEach(([dx, dy]) => { const j = G.vecino(idx[q], dx, dy); if (j !== undefined && !vis[j] && lab[j] === c) { vis[j] = 1; idx.push(j); } });
+      out.push({ c, idx });
+    }
+    return out;
+  }
+  /**
+   * Suaviza las etiquetas de grupo para obtener zonas continuas: filtro de mayoría 3×3 (op.pasadas, 2 por defecto) y luego
+   * absorbe las islas de menos de op.minPx píxeles (4 ≈ 0,04 ha a 10 m) en el grupo vecino mayoritario.
+   * Solo mira vecinos del mismo sector. No modifica la entrada ni los valores: devuelve etiquetas nuevas (null se respeta).
+   */
+  function suavizarZonas(pix, labels, res, op) {
+    op = op || {}; const pasadas = op.pasadas ?? 2, minPx = op.minPx ?? 4, G = grillaVecinos(pix, res);
+    let lab = labels.slice();
+    for (let t = 0; t < pasadas; t++) {
+      const nuevo = lab.slice();
+      for (let i = 0; i < lab.length; i++) {
+        if (lab[i] == null) continue;
+        const cnt = new Map([[lab[i], 1]]);
+        V8.forEach(([dx, dy]) => { const j = G.vecino(i, dx, dy); if (j !== undefined && lab[j] != null) cnt.set(lab[j], (cnt.get(lab[j]) || 0) + 1); });
+        let best = lab[i], bn = cnt.get(best); cnt.forEach((n, c) => { if (n > bn || (n === bn && best !== lab[i] && c < best)) { best = c; bn = n; } });
+        nuevo[i] = best;
+      }
+      lab = nuevo;
+    }
+    for (let vuelta = 0; vuelta < 6; vuelta++) {
+      let cambio = false;
+      componentesZonas(lab, G).forEach(({ c, idx }) => {
+        if (idx.length >= minPx) return;
+        const cnt = new Map();
+        idx.forEach(i => V4.forEach(([dx, dy]) => { const j = G.vecino(i, dx, dy); if (j !== undefined && lab[j] != null && lab[j] !== c) cnt.set(lab[j], (cnt.get(lab[j]) || 0) + 1); }));
+        if (!cnt.size) return;
+        let best = null; cnt.forEach((n, k) => { if (best === null || n > cnt.get(best) || (n === cnt.get(best) && k < best)) best = k; });
+        idx.forEach(i => lab[i] = best); cambio = true;
+      });
+      if (!cambio) break;
+    }
+    return lab;
+  }
+  /**
+   * Resumen de cada zona (grupo dentro de un sector) con las etiquetas dadas: n, área (ha), media, mín, máx y un punto interior
+   * (el píxel más alejado del borde de la zona, en su pieza más grande) para poner la etiqueta. Devuelve un arreglo por sector.
+   */
+  function resumenZonas(pix, labels, vals, res) {
+    const G = grillaVecinos(pix, res), ha = res * res / 10000, porSec = [], mapa = new Map();
+    labels.forEach((c, i) => {
+      if (c == null || vals[i] == null || !isFinite(vals[i])) return;
+      const k = pix[i][2] + ':' + c; let z = mapa.get(k);
+      if (!z) { z = { c, sector: pix[i][2], n: 0, suma: 0, min: Infinity, max: -Infinity }; mapa.set(k, z); (porSec[z.sector] = porSec[z.sector] || []).push(z); }
+      z.n++; z.suma += vals[i]; z.min = Math.min(z.min, vals[i]); z.max = Math.max(z.max, vals[i]);
+    });
+    mapa.forEach(z => { z.media = z.suma / z.n; z.areaHa = z.n * ha; delete z.suma; });
+    const grande = new Map();
+    componentesZonas(labels, G).forEach(cp => { const k = pix[cp.idx[0]][2] + ':' + cp.c, g = grande.get(k); if (!g || cp.idx.length > g.length) grande.set(k, cp.idx); });
+    grande.forEach((idx, k) => {
+      const z = mapa.get(k); if (!z) return;
+      const en = new Set(idx), dist = new Map(); let fr = [];
+      idx.forEach(i => { if (V4.some(([dx, dy]) => !en.has(G.vecino(i, dx, dy)))) { dist.set(i, 0); fr.push(i); } });
+      for (let d = 1; fr.length; d++) { const sig = []; fr.forEach(i => V4.forEach(([dx, dy]) => { const j = G.vecino(i, dx, dy); if (en.has(j) && !dist.has(j)) { dist.set(j, d); sig.push(j); } })); fr = sig; }
+      const mx = idx.reduce((a, i) => a + pix[i][0], 0) / idx.length, my = idx.reduce((a, i) => a + pix[i][1], 0) / idx.length;
+      let mejor = idx[0], bd = -1, bc = Infinity;
+      idx.forEach(i => { const d = dist.get(i) || 0, c = (pix[i][0] - mx) ** 2 + (pix[i][1] - my) ** 2; if (d > bd || (d === bd && c < bc)) { mejor = i; bd = d; bc = c; } });
+      z.x = pix[mejor][0]; z.y = pix[mejor][1];
+    });
+    porSec.forEach(a => a && a.sort((p, q) => p.c - q.c));
+    return porSec;
+  }
+  /** Contornos entre zonas: segmentos [x1, y1, x2, y2] sobre los bordes de píxel donde cambia la etiqueta o termina el sector */
+  function bordesZonas(pix, labels, res) {
+    const G = grillaVecinos(pix, res), h = res / 2, seg = [];
+    labels.forEach((c, i) => {
+      if (c == null) return;
+      const [x, y] = pix[i];
+      [[1, 0, x + h, y - h, x + h, y + h, true], [0, 1, x - h, y + h, x + h, y + h, true], [-1, 0, x - h, y - h, x - h, y + h, false], [0, -1, x - h, y - h, x + h, y - h, false]].forEach(([dx, dy, a, b, c2, d, unico]) => {
+        const j = G.vecino(i, dx, dy), lj = j === undefined ? undefined : labels[j];
+        if (lj === undefined || lj === null || (lj !== c && unico)) seg.push([a, b, c2, d]);
+      });
+    });
+    return seg;
+  }
+
   const API = {
     iso, ms, addDays, diffDays, doy, month, daysInMonth, rangeDays, fmtCorta, MESES, parseFecha, num, clamp, sum, mean, sd, quantile, interp,
     Ra, etoPM, u2From, evapValiantzas, evapVolumen, completarDia, serieTemporada, pef,
     afBrote, iaf, kcIAF, kcNDVI, INDICES, INDICES_CLAVES, bandasIndices, calcIndices, statsIndice, interpolarIDW, etapa, ETAPAS, FENO, FENO_S, UMBRALES_GDD, GDD_METODOS, gddDia, fenologiaDia, kcTabulado, sueloSector, balanceSuelo, turnoMes, reglasDefecto, pctEstrategia, kcDia, ppSistema, semanas, demanda,
     ofertaCanalDia, ofertaPozoDia, oferta, ofertaResumen, simular, optimizar, programa, capacidad,
-    kmeans, silhouette, estandarizar, clusterAuto, idw, zonasSectores,
+    kmeans, silhouette, estandarizar, clusterAuto, idw, zonasSectores, suavizarZonas, resumenZonas, bordesZonas,
     procesarSonda, factorIrrigacion, frecuenciaSonda, tPareada, compararHistorico, recomendaciones, calcular
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Engine = API;
