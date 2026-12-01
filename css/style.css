@@ -435,6 +435,12 @@ body.solo-lectura .leaflet-pm-toolbar { pointer-events: none; opacity: .55; }
 .sp-ley { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: .78rem; color: var(--muted); }
 .sp-ley i { flex: 1 1 120px; max-width: 260px; height: 10px; border-radius: 6px; }
 .sp-ley b { color: var(--ink); }
+.sp-sec { border: 1px solid var(--line); border-radius: 12px; padding: 6px 10px; margin-top: 6px; }
+.sp-sec > summary { cursor: pointer; font-weight: 700; font-size: .9rem; padding: 4px 0; }
+.sp-chk { display: flex; flex-direction: column; gap: 2px; margin: 4px 0 8px; }
+.sp-evo { min-height: 120px; }
+.pm-pt { background: none; border: none; }
+.pm-pt span { display: flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: #1D3B33; color: #fff; font-weight: 800; font-size: 11px; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
 .sp-kc { margin-top: 6px; padding: 8px 10px; border-radius: 10px; background: var(--verde-s); font-size: .86rem; }
 .sil-wrap { max-width: 340px; }
 .sil-svg { width: 100%; height: auto; display: block; }

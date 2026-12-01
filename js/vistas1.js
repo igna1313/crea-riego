@@ -149,7 +149,7 @@
       tipo: 'indice', clave: ik, D, fecha: f, epsg: m.epsg, res: m.res, sids: m.sids,
       pix: m.pix.map(p => [p[0], p[1], p[4]]), vals: m.pix.map((p, i) => arr ? arr[i] : p[2]),
       labels: A.gruposMapa(m, ik), labelsCampo: m.grCampo && m.grCampo[ik] ? m.grCampo[ik].labels : null, resumenCampo: m.grCampo && m.grCampo[ik],
-      sector: sid => { const r = entradaSerie(sid, f); if (!r) return null; return { media: ik === 'ndvi' ? r.ndviMedio : (r.ind && r.ind[ik] ? r.ind[ik].media : null), grupos: A.grupoDe(r, ik), nubosa: r.nubosa }; },
+      sector: sid => { const r = entradaSerie(sid, f); if (!r) return null; return { media: ik === 'ndvi' ? r.ndviMedio : (r.ind && r.ind[ik] ? r.ind[ik].media : null), grupos: A.grupoDe(r, ik), nubosa: r.nubosa, ndviDom: r.ndviDom }; },
       kcEtiqueta: ik === 'ndvi'
     };
   }
@@ -213,7 +213,7 @@
     const det = dXu * dYv - dXv * dYu;
     const aUV = (X, Y) => { const a = X - cx, b = Y - cy; return [(a * dYv - b * dXv) / det, (b * dXu - a * dYu) / det]; };
     const uvXY = (u, v) => [cx + u * dXu + v * dXv, cy + u * dYu + v * dYv];
-    return { W, H, f, field, mask, path, aUV, uvXY, bounds: [[S, O], [N, Eo]] };
+    return { W, H, f, field, mask, path, aUV, uvXY, aff, g0: { x0, y0, w, h }, bounds: [[S, O], [N, Eo]] };
   }
   const aLienzo = (W, H) => { const cv = document.createElement('canvas'); cv.width = W; cv.height = H; return cv; };
   /** Pinta rgba en un lienzo, lo recorta al polígono del sector y devuelve una URL de imagen */
@@ -242,14 +242,21 @@
     if (hit && hit.res === cap.res && hit.n === cap.pix.length) return hit;
     const sup = superficiesDe(cap), kSec = cap.sids.map(sid => { const x = cap.sector(sid); return x && x.grupos ? x.grupos.k : 1; });
     const kCampo = cap.resumenCampo ? cap.resumenCampo.k : 1 + Math.max(0, ...lab.filter(x => x != null));
-    const zlab = new Array(cap.pix.length).fill(null), zonas = [], imgs = [], contornos = [];
+    const zlab = new Array(cap.pix.length).fill(null), zonas = [], imgs = [], contornos = [], fino = [];
     let umbCampo = null;
     if (ver === 'campo') umbCampo = umbralesGuardados(cap.resumenCampo, cap) || umbralesDeEtiquetas(cap, lab, cap.pix.map((p, i) => i));
     sup.forEach((sf, si) => {
       if (!sf) return;
-      const gx = cap.sector(cap.sids[si]), ub = ver === 'campo' ? umbCampo : (umbralesGuardados(gx && gx.grupos, cap) || umbralesDeEtiquetas(cap, lab, sf.idx)); if (!ub) return;
-      const k = ver === 'campo' ? kCampo : kSec[si];
-      let L = E.clasificarUmbrales(sf.field, ub.umbrales); if (ub.ids.some((c, j) => c !== j)) L = L.map(v => v < 0 ? -1 : ub.ids[v]);
+      const gx = cap.sector(cap.sids[si]); let L, k;
+      if (cap.suaveEtiquetas) { // zonas de temporada (multivariables): etiquetas alisadas, no umbrales de un solo valor
+        k = cap.k; const g0 = sf.g0, gl = new Int16Array(g0.w * g0.h).fill(-1);
+        sf.idx.forEach(i => { const p = cap.pix[i]; if (lab[i] != null) gl[Math.round((p[1] - g0.y0) / cap.res) * g0.w + Math.round((p[0] - g0.x0) / cap.res)] = lab[i]; });
+        L = E.etiquetasSuaves(gl, g0.w, g0.h, k, cfg.sigma, sf.W, sf.H, sf.aff, sf.mask);
+      } else {
+        const ub = ver === 'campo' ? umbCampo : (umbralesGuardados(gx && gx.grupos, cap) || umbralesDeEtiquetas(cap, lab, sf.idx)); if (!ub) return;
+        k = ver === 'campo' ? kCampo : kSec[si];
+        L = E.clasificarUmbrales(sf.field, ub.umbrales); if (ub.ids.some((c, j) => c !== j)) L = L.map(v => v < 0 ? -1 : ub.ids[v]);
+      }
       L = E.sieve(L, sf.W, sf.H, { radio: Math.max(1, Math.round(SUAVE.mayoriaM / sf.f)), pasadas: 1, minCeldas: Math.round(cfg.islaM2 / (sf.f * sf.f)) });
       // imagen de relleno y contornos
       const rgba = new Uint8ClampedArray(sf.W * sf.H * 4), cols = []; for (let c = 0; c < Math.max(k, 8); c++) cols[c] = hexRgb(A.colorCluster(c, k));
@@ -262,9 +269,9 @@
       (ver === 'campo' ? sf.idx : sf.idx).forEach(i => { const p = cap.pix[i], [u, v] = sf.aUV(p[0], p[1]), ii = Math.floor(u), jj = Math.floor(v); if (ii < 0 || jj < 0 || ii >= W || jj >= H || L[jj * W + ii] < 0) return; const c = L[jj * W + ii]; zlab[i] = c; let z = mp.get(c); if (!z) { z = { c, sector: si, n: 0, suma: 0, min: Infinity, max: -Infinity }; mp.set(c, z); } const x = cap.vals[i]; z.n++; z.suma += x; z.min = Math.min(z.min, x); z.max = Math.max(z.max, x); });
       const celdas = new Map(); for (let i = 0; i < L.length; i++) if (L[i] >= 0) celdas.set(L[i], (celdas.get(L[i]) || 0) + 1);
       const arr = []; mp.forEach(z => { z.media = z.suma / z.n; delete z.suma; z.areaHa = (celdas.get(z.c) || 0) * sf.f * sf.f / 10000; const pt = E.puntoInteriorGrilla(L, W, H, z.c); if (pt) { const [X, Y] = sf.uvXY(pt[0] + 0.5, pt[1] + 0.5); z.x = X; z.y = Y; } arr.push(z); });
-      zonas[si] = arr.sort((a, b) => a.c - b.c);
+      zonas[si] = arr.sort((a, b) => a.c - b.c); fino[si] = { L, sf };
     });
-    return ch.set(clave, { res: cap.res, n: cap.pix.length, lab: zlab, zonas, segs: [], imgs, contornos, suave: true });
+    return ch.set(clave, { res: cap.res, n: cap.pix.length, lab: zlab, zonas, segs: [], imgs, contornos, fino, suave: true });
   }
   /** Umbrales exactos del agrupamiento (en el espacio de los valores suavizados) cuando se agrupó con el mismo σ que usa el mapa: las zonas dibujadas coinciden con los clusters */
   function umbralesGuardados(g, cap) {
@@ -332,16 +339,27 @@
     return info;
   }
   A.pintarCapas = pintarCapas;
-  Object.assign(A, { zonasSuaves, imagenesValores, zonasDe });
+  Object.assign(A, { zonasSuaves, imagenesValores, zonasDe, superficiesDe, recortarAUrl, lutDe, hexRgb, rampaDe });
+  /** Kc ← NDVI de un NDVI dominante, con el tope Kc máximo del proyecto */
+  A.kcDeNDVI = v => v == null || !isFinite(v) ? null : E.clamp(E.kcNDVI(v, A.P.demanda.ndviKc), 0, A.P.demanda.kcMax ?? 1.6);
+  /** Texto "Datos por sector": NDVI → NDVI medio, Kc←NDVI (del NDVI del grupo dominante) y ha en todos los modos; otros índices → valor del índice y ha. null = sin dato */
+  A.etiquetaSector = function (s, x, cap, ver) {
+    const ha = s.areaHa || Geo.areaHa(s.geom), haTxt = `${n0(ha, 2)} ha`, dec = cap.tipo === 'cem' ? 1 : 2;
+    if (cap.clave === 'ndvi' && cap.tipo !== 'cem') {
+      if (x.media == null && x.ndviDom == null) return null; const g = x.grupos, kc = A.kcDeNDVI(x.ndviDom);
+      const l1 = `NDVI ${n0(x.media ?? x.ndviDom, 2)}${kc != null ? ` · Kc←NDVI ${n0(kc, 2)}` : ''}`, l2 = ver === 'grupos' && g ? `${g.k > 1 ? `k=${g.k} · S ${n0(g.silueta, 2)}` : '1 grupo'}${x.ndviDom != null ? ` · dom. ${n0(x.ndviDom, 2)}` : ''}<br>` : '';
+      return `${l1}<br>${l2}${haTxt}`;
+    }
+    if (ver === 'grupos' && x.grupos) { const g = x.grupos; return `${g.k > 1 ? `k=${g.k} · S ${n0(g.silueta, 2)}<br>` : '1 grupo<br>'}${cap.D.nombre} ${n0(g.domMedia, dec)} · ${haTxt}`; }
+    if (x.media == null) return null; return `${cap.D.nombre} ${n0(x.media, dec)}<br>${haTxt}`;
+  };
   /** Datos de cada sector escritos sobre el mapa (valor medio, o k y silueta) y, en grupos, una etiqueta por zona ("Z1 · 0,62") */
   async function pintarEtiquetas(info) {
     const P = A.P, cap = info.cap;
-    if (!info.hay || !cap || A.temp.etiquetas === false || !['valores', 'grupos'].includes(info.ver)) { Geo.etiquetasSectores([], false); return; }
+    if (!info.hay || !cap || A.temp.etiquetas === false || !['valores', 'grupos', 'campo'].includes(info.ver)) { Geo.etiquetasSectores([], false); return; }
     const items = P.sectores.filter(s => s.geom).map(s => {
       const x = cap.sector(s.id), c = Geo.centroide(s.geom); if (!x || !c) return null;
-      let det;
-      if (info.ver === 'grupos') { const g = x.grupos; if (!g) return null; det = g.k > 1 ? `k=${g.k} · S ${n0(g.silueta, 2)}<br>${cap.kcEtiqueta ? 'Kc←NDVI' : 'dominante'} ${n0(g.domMedia, 2)}` : `1 grupo · ${n0(g.domMedia, 2)}`; }
-      else { if (x.media == null) return null; det = `${cap.D.nombre} ${n0(x.media, cap.tipo === 'cem' ? 1 : 2)}`; }
+      let det = A.etiquetaSector(s, x, cap, info.ver); if (det == null) return null;
       return { lat: c[1], lon: c[0], html: `<b>${esc(s.nombre)}</b><br>${det}${x.nubosa ? '<br><i>nublada</i>' : ''}` };
     }).filter(Boolean);
     if (info.ver === 'grupos' && info.zs) {
@@ -592,8 +610,10 @@
             <label class="fld"><span>Agrupar sobre</span><select data-agr="agruparSobre"><option value="suave" ${P.ndvi.agruparSobre !== 'orig' ? 'selected' : ''}>Valores suavizados (recomendado)</option><option value="orig" ${P.ndvi.agruparSobre === 'orig' ? 'selected' : ''}>Valores originales</option></select></label>
             <label class="fld"><span>k máximo a probar</span><input type="number" min="2" max="8" step="1" data-agr="kMax" value="${A.cfgAgrupar().kMax}"></label>
             <label class="fld"><span>Zona mínima (% del sector)</span><input type="number" min="0" max="30" step="1" data-agr="minFracZona" value="${+(A.cfgAgrupar().minFrac * 100).toFixed(1)}"></label>
-            <label class="fld"><span>Zona mínima (ha)</span><input type="number" min="0" max="2" step="0.01" data-agr="minHaZona" value="${A.cfgAgrupar().minHa}"></label></div>
-            <small class="muted">El número de zonas (k) lo decide la silueta entre 2 y k máximo; se descartan los k con alguna zona bajo la superficie mínima. Las medias y el NDVI del Kc usan siempre los píxeles Sentinel-2 originales. Cada sector puede fijarse a mano en su detalle.</small></details>
+            <label class="fld"><span>Zona mínima (ha)</span><input type="number" min="0" max="2" step="0.01" data-agr="minHaZona" value="${A.cfgAgrupar().minHa}"></label>
+            <label class="fld"><span>Margen interior (m)</span><input type="number" min="0" max="50" step="1" data-agr="margenM" value="${A.opcionesCalc().margenM}" title="Excluye los píxeles cuyo centro está a menos de B m del borde del polígono (0 = desactivado)"></label>
+            <label class="fld"><span>Dilatar nubes (píxeles de 20 m)</span><select data-agr="dilatarNubes">${[0, 1, 2].map(v => `<option value="${v}" ${A.opcionesCalc().dilatar === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label></div>
+            <small class="muted">Margen y dilatación se aplican a las próximas imágenes que calcules. El número de zonas (k) lo decide la silueta entre 2 y k máximo; se descartan los k con alguna zona bajo la superficie mínima. Las medias y el NDVI del Kc usan siempre los píxeles Sentinel-2 originales. Cada sector puede fijarse a mano en su detalle.</small></details>
           <button class="btn primary" id="b-esc" ${P.sectores.some(s => s.geom) ? '' : 'disabled'}>${ico('lupa')} Buscar imágenes</button><div id="escenas"></div>`)}
         ${card('O importar NDVI desde archivo', `<p class="muted small">GeoTIFF de dron, Copernicus Browser o Auravant (1 banda NDVI o bandas roja/NIR), o CSV con puntos (lat, lon, ndvi) o con promedios por sector (fecha, sector, ndvi).</p><div class="row wrap"><button class="btn" id="b-tif">${ico('subir')} GeoTIFF</button><button class="btn" id="b-csvn">${ico('subir')} CSV / Excel</button></div>`)}
         </div>
@@ -604,6 +624,7 @@
       $('#b-esc').onclick = () => this.buscar();
       $$('[data-agr]', el).forEach(i => i.onchange = () => {
         const k = i.dataset.agr, v = i.value, N = P.ndvi;
+        if (k === 'margenM' || k === 'dilatarNubes') { N[k] = Math.max(0, Math.min(k === 'margenM' ? 50 : 2, Math.round(+v) || 0)); A.cambio(); toast('Se aplicará a las próximas imágenes'); return; }
         if (k === 'agruparSobre') N.agruparSobre = v; else if (k === 'kMax') N.kMax = Math.max(2, Math.min(8, Math.round(+v) || 8)); else if (k === 'minFracZona') N.minFracZona = Math.max(0, Math.min(0.3, (+v || 0) / 100)); else N.minHaZona = Math.max(0, +v || 0);
         const n = A.reagrupar(); A.cambio(); toast(n ? `Zonas recalculadas en ${n} sector(es)` : 'Se aplicará a las próximas imágenes'); this.repintar(); this.salidas(el);
       });
@@ -643,7 +664,7 @@
       for (let i = 0; i < lista.length; i++) {
         const esc_ = lista[i];
         const msg = t => pg.innerHTML = `<div class="bar"><i style="width:${(i / lista.length * 100).toFixed(0)}%"></i></div><small>${esc_.fecha}: ${t}</small>`;
-        try { const r = await Geo.indicesEscena(esc_, A.P.sectores, A.P.ndvi.indicesSel || ['ndvi'], msg); msg('agrupando (k-medias + Silhouette)…'); await new Promise(r => setTimeout(r, 10)); registrarNDVI(r, 'Sentinel-2'); const mp = A.P.ndvi.mapas[r.fecha]; if (mp) mp.escena = { id: esc_.id, tile: esc_.tile, nubes: esc_.nubes }; ok++; }
+        try { const r = await Geo.indicesEscena(esc_, A.P.sectores, A.P.ndvi.indicesSel || ['ndvi'], msg, A.opcionesCalc()); msg('agrupando (k-medias + Silhouette)…'); await new Promise(r => setTimeout(r, 10)); registrarNDVI(r, 'Sentinel-2'); const mp = A.P.ndvi.mapas[r.fecha]; if (mp) mp.escena = { id: esc_.id, tile: esc_.tile, nubes: esc_.nubes }; ok++; }
         catch (e) { console.error(e); toast(`${esc_.fecha}: ${e.message}`, 'error'); if (/fetch|network|CORS|Failed/i.test(e.message) && i === 0) { toast('El navegador no pudo leer las imágenes. Prueba con el catálogo "Planetary Computer" o importa un GeoTIFF.', 'error'); break; } }
       }
       pg.innerHTML = ok ? `<small>Listo: ${ok} imagen(es) procesadas.</small>` : '';
@@ -735,6 +756,8 @@
     }
   };
   /** Parámetros de agrupamiento (k lo decide la silueta; kMax y regla de superficie mínima son configurables en Satélite) */
+  /** Opciones de lectura de imágenes: margen interior (m, 0 = sin margen) y dilatación de la máscara de nubes (píxeles SCL de 20 m, 0–2) */
+  A.opcionesCalc = () => { const n = (A.P && A.P.ndvi) || {}; return { margenM: Math.max(0, Math.min(50, +(n.margenM ?? 5))), dilatar: Math.max(0, Math.min(2, Math.round(+(n.dilatarNubes ?? 1)))) }; };
   A.cfgAgrupar = () => { const n = (A.P && A.P.ndvi) || {}; return { kMax: Math.max(2, Math.min(8, +n.kMax || 8)), minFrac: n.minFracZona ?? 0.05, minHa: n.minHaZona ?? 0.05, suave: n.agruparSobre !== 'orig', sigma: 1 }; };
   /** Contexto de agrupamiento de un mapa: valores originales y suavizados (gauss normalizado por sector) de cada índice, calculados una sola vez */
   function contextoAgrupar(m, cfg) {
@@ -787,7 +810,10 @@
     const indMapa = {}; claves.forEach(k => { indMapa[k] = r.pix.map(p => p.ind && p.ind[k] != null ? p.ind[k] : null).concat(mantener.map(({ i }) => prev.ind && prev.ind[k] ? prev.ind[k][i] : null)); });
     const grMapa = {}; claves.forEach(k => grMapa[k] = pix.map(() => null).concat(mantener.map(({ i }) => prev.gr && prev.gr[k] ? prev.gr[k][i] : null)));
     mantener.forEach(({ p }) => pix.push([p[0], p[1], p[2], p[3], sids.indexOf(prev.sids[p[4]])]));
-    const m = { epsg: r.epsg, res: r.res, sids, pix, fuente: mantener.length ? prev.fuente : fuente, ind: claves.size ? indMapa : undefined, gr: claves.size ? grMapa : undefined, escena: mantener.length ? prev.escena : undefined };
+    // margen interior usado por sector (B en m; 0 = sin margen) y dilatación de nubes: se guardan en el mapa
+    const margen = {}; if (mantener.length && prev.margen) mantener.forEach(({ p }) => { const id = prev.sids[p[4]]; if (prev.margen[id] != null) margen[id] = prev.margen[id]; });
+    Object.keys(r.porSector).forEach(id => { const q = r.porSector[id]; if (q && q.margen) margen[id] = q.margen.B; });
+    const m = { epsg: r.epsg, res: r.res, sids, pix, fuente: mantener.length ? prev.fuente : fuente, ind: claves.size ? indMapa : undefined, gr: claves.size ? grMapa : undefined, escena: mantener.length ? prev.escena : undefined, margen: r.opciones || Object.keys(margen).length ? margen : undefined, margenPedido: r.opciones ? r.opciones.margenM : (mantener.length ? prev.margenPedido : undefined), dilat: r.opciones ? r.opciones.dilatar : (mantener.length ? prev.dilat : undefined), margenSin: Object.keys(r.porSector).filter(id => r.porSector[id] && r.porSector[id].margen && r.porSector[id].margen.sinMargen) };
     const ctx = contextoAgrupar(m, cfg);
     P.sectores.forEach((s, si) => {
       const d = r.porSector[s.id]; if (!d || !d.total) return;
@@ -802,7 +828,7 @@
       reg.serie.sort((a, b) => a.fecha.localeCompare(b.fecha));
     });
     m.grCampo = agruparCampo(m, cfg, ctx);
-    if (!m.ind) delete m.ind; if (!m.gr) delete m.gr; if (!m.escena) delete m.escena;
+    if (!m.ind) delete m.ind; if (!m.gr) delete m.gr; if (!m.escena) delete m.escena; ['margen', 'margenPedido', 'dilat'].forEach(k => { if (m[k] === undefined) delete m[k]; }); if (!m.margenSin.length) delete m.margenSin;
     P.ndvi.mapas[r.fecha] = m;
     // se guardan los 4 mapas más recientes (la fecha recién calculada siempre se conserva)
     const ks = Object.keys(P.ndvi.mapas).sort(); ks.filter(k => k !== r.fecha).slice(0, Math.max(0, ks.length - 4)).forEach(k => delete P.ndvi.mapas[k]);

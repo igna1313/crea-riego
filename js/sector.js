@@ -53,24 +53,30 @@
 
   /* ---------- Panel del sector ---------- */
   let S = null; // estado del panel abierto
+  A.spS = () => S;
   const hoyIso = () => new Date().toISOString().slice(0, 10);
   const secCubre = (m, sid) => { const si = m.sids.indexOf(sid); return si >= 0 && m.pix.some(p => p[4] === si); };
   const fechasCalc = sid => Object.keys(A.P.ndvi.mapas || {}).filter(f => secCubre(A.P.ndvi.mapas[f], sid)).sort().reverse();
   const nubesSector = (sid, f) => { const e = A.entradaSerie(sid, f); return e && e.nubesPct != null ? e.nubesPct : null; };
-  /** Fecha por defecto: la más reciente con pocas nubes (≤ 10 %); si ninguna, la de menos nubes entre las 5 más recientes */
+  const claveSCL = (sid, esc) => `${sid}|${esc.id}|${A.opcionesCalc().dilatar}`;
+  const sclDe = (sid, esc) => ((A.temp.nubesSec || {})[claveSCL(sid, esc)]);
+  /** % de nubes dentro del sector de una fila de la lista: el de la imagen calculada o, si no, el de la lectura de SCL; null = aún no se sabe */
+  const pctFila = r => r.calc && r.nubesSec != null ? r.nubesSec : (r.scl != null ? r.scl : null);
+  /** Fecha sugerida: la más reciente con < 10 % de nubes EN EL SECTOR; si ninguna, la de menos nubes entre las 5 más recientes con dato (cae a las nubes de la escena si aún no se lee el SCL) */
   function sugerida(lista) {
     const v = lista.filter(x => x.nubes != null); if (!v.length) return null;
-    return v.find(x => x.nubes <= 10) || v.slice(0, 5).reduce((a, b) => b.nubes < a.nubes ? b : a);
+    return v.find(x => x.nubes < 10) || v.slice(0, 5).reduce((a, b) => b.nubes < a.nubes ? b : a);
   }
+  A.spSugerida = sugerida;
 
   A.abrirSector = async function (sid) {
     if (!A.P || S) return;
     const s = A.P.sectores.find(x => x.id === sid); if (!s) return;
     const cal = fechasCalc(sid), conNubes = cal.map(f => ({ fecha: f, nubes: nubesSector(sid, f) }));
     const f0 = (sugerida(conNubes) || {}).fecha || cal[0] || null;
-    S = { sid, fecha: f0, indice: A.temp.indiceMapa || 'ndvi', modo: 'zonas', dias: 120, solo: true, escenas: null, buscando: false, calculando: null, cambio: false, mapa: null, lyr: null };
+    S = { sid, fecha: f0, indice: A.temp.indiceMapa || 'ndvi', modo: 'zonas', zmodo: 'fecha', dias: 120, solo: true, soloDesp: false, orden: 'fecha', escenas: null, buscando: false, calculando: null, cambio: false, mapa: null, lyr: null, lyrP: null, tsel: null, puntosOn: false, difA: null, difB: null };
     const bg = document.createElement('div'); bg.className = 'sp-bg'; bg.id = 'sp-bg';
-    bg.innerHTML = `<aside class="sp" role="dialog" aria-label="Sector ${esc(s.nombre)}"><div class="sp-h"><div class="grow"><b>${esc(s.nombre)}</b><small class="muted"> ${esc(s.variedad || '')} · ${n0(s.areaHa, 2)} ha</small></div><button class="icon-btn" data-sp-x title="Cerrar" aria-label="Cerrar">${ico('x')}</button></div><div class="sp-b"><div class="sp-mapa" id="sp-mapa"></div><div id="sp-ctrl" class="sp-ctrl"></div><div id="sp-ley" class="sp-ley"></div><div id="sp-res"></div><h4 class="mt">Fechas disponibles</h4><div id="sp-fechas"></div></div></aside>`;
+    bg.innerHTML = `<aside class="sp" role="dialog" aria-label="Sector ${esc(s.nombre)}"><div class="sp-h"><div class="grow"><b>${esc(s.nombre)}</b><small class="muted"> ${esc(s.variedad || '')} · ${n0(s.areaHa || Geo.areaHa(s.geom), 2)} ha<span id="sp-hkc"></span></small></div><button class="icon-btn" data-sp-x title="Cerrar" aria-label="Cerrar">${ico('x')}</button></div><div class="sp-b"><div class="sp-mapa" id="sp-mapa"></div><div id="sp-ctrl" class="sp-ctrl"></div><div id="sp-ley" class="sp-ley"></div><div id="sp-res"></div><div id="sp-extra"></div><h4 class="mt">Fechas disponibles</h4><div id="sp-fechas"></div></div></aside>`;
     document.body.appendChild(bg);
     bg.addEventListener('click', e => { if (e.target === bg || e.target.closest('[data-sp-x]')) cerrar(); });
     S.tecla = e => { if (e.key === 'Escape' && !document.querySelector('.modal-bg')) cerrar(); }; document.addEventListener('keydown', S.tecla);
@@ -78,10 +84,10 @@
       await Geo.ensureLeaflet(); await Geo.ensureProj4();
       const g = Geo.bboxGeoms([s.geom]);
       S.mapa = L.map($('#sp-mapa'), { zoomControl: true, attributionControl: true, maxZoom: 20 });
-      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: 'Imágenes © Esri' }).addTo(S.mapa);
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, crossOrigin: 'anonymous', attribution: 'Imágenes © Esri' }).addTo(S.mapa);
       S.mapa.fitBounds([[g[1], g[0]], [g[3], g[2]]], { padding: [12, 12], animate: false });
       L.geoJSON({ type: 'Feature', geometry: s.geom }, { style: { color: '#FFD166', weight: 2.5, fill: false }, interactive: false }).addTo(S.mapa);
-      S.lyr = L.layerGroup().addTo(S.mapa);
+      S.lyr = L.layerGroup().addTo(S.mapa); S.lyrP = L.layerGroup().addTo(S.mapa);
       S.mapa.on('click', clicMini);
       setTimeout(() => S.mapa && S.mapa.invalidateSize(), 120);
     } catch (e) { console.error(e); $('#sp-mapa').innerHTML = '<div class="map-load error">No se pudo cargar el mapa. Revisa tu conexión.</div>'; }
@@ -96,88 +102,130 @@
   }
   A.cerrarSector = cerrar;
   const sector = () => S && A.P.sectores.find(x => x.id === S.sid);
+  A.spSector = sector; A.spFechasCalc = () => S ? fechasCalc(S.sid) : [];
 
-  /** Dibuja zonas suaves (o valores) del sector en el mapa del panel y rellena controles, leyenda y resumen */
+  /** Dibuja zonas suaves (o valores, o la diferencia entre dos fechas) del sector en el mapa del panel y rellena controles, leyenda y resumen */
   async function pintar() {
     if (!S) return; const P = A.P, s = sector(); if (!s) return;
+    const tk = S.tk = (S.tk || 0) + 1; // si llega otra pintura mientras se calcula, esta se descarta
     const m = S.fecha && P.ndvi.mapas[S.fecha], ok = m && secCubre(m, s.id);
-    if (S.lyr) S.lyr.clearLayers();
-    if (!ok) { $('#sp-ctrl').innerHTML = ''; $('#sp-ley').innerHTML = ''; $('#sp-res').innerHTML = `<div class="aviso agua small">${ fechasCalc(s.id).length ? 'Elige una fecha calculada abajo para ver el mapa de zonas.' : 'Este sector aún no tiene mapas. Elige una fecha de la lista y toca <b>Calcular</b>: se descargan las bandas Sentinel-2 del sector y se agrupan por silueta.'}</div>`; return; }
+    if (S.lyr) S.lyr.clearLayers(); if (S.lyrP) S.lyrP.clearLayers(); S.cur = null; S.leyenda = null;
+    const kcH = $('#sp-hkc'); if (kcH) kcH.textContent = '';
+    if (!ok) { $('#sp-ctrl').innerHTML = ''; $('#sp-ley').innerHTML = ''; $('#sp-extra').innerHTML = ''; $('#sp-res').innerHTML = `<div class="aviso agua small">${ fechasCalc(s.id).length ? 'Elige una fecha calculada abajo para ver el mapa de zonas.' : 'Este sector aún no tiene mapas. Elige una fecha de la lista y toca <b>Calcular</b>: se descargan las bandas Sentinel-2 del sector y se agrupan por silueta.'}</div>`; return; }
     const idx = ['ndvi'].concat(E.INDICES_CLAVES.filter(k => k !== 'ndvi' && m.ind && m.ind[k]));
     if (!idx.includes(S.indice)) S.indice = 'ndvi';
-    const cap = A.capaActual({ fecha: S.fecha, indice: S.indice }), si = cap.sids.indexOf(s.id), D = cap.D, x = cap.sector(s.id), g = x && x.grupos, btn = (id, t, on) => `<button class="btn sm ${on ? 'on' : ''}" data-sp="${id}">${t}</button>`;
-    $('#sp-ctrl').innerHTML = `<div class="row wrap pc-fila"><label class="fld inline"><span>Fecha</span><select data-sp-f>${fechasCalc(s.id).map(f => `<option value="${f}" ${f === S.fecha ? 'selected' : ''}>${f}</option>`).join('')}</select></label><div class="chips">${idx.map(k => btn('i:' + k, E.INDICES[k].nombre, k === S.indice)).join('')}</div><div class="seg" role="group" aria-label="Qué mostrar">${btn('m:zonas', 'Zonas', S.modo === 'zonas')}${btn('m:valores', 'Valores', S.modo === 'valores')}</div></div>`;
-    $$('[data-sp]', $('#sp-ctrl')).forEach(b => b.onclick = () => { const [t, v] = b.dataset.sp.split(':'); if (t === 'i') S.indice = v; else S.modo = v; pintar(); });
+    const cap = A.capaActual({ fecha: S.fecha, indice: S.indice }), D = cap.D, x = cap.sector(s.id), btn = (id, t, on) => `<button class="btn sm ${on ? 'on' : ''}" data-sp="${id}">${t}</button>`;
+    const nCal = fechasCalc(s.id).length, hayTemp = (P.ndvi.zonasTemporada || {})[s.id];
+    $('#sp-ctrl').innerHTML = `<div class="row wrap pc-fila"><label class="fld inline"><span>Fecha</span><select data-sp-f>${fechasCalc(s.id).map(f => `<option value="${f}" ${f === S.fecha ? 'selected' : ''}>${f}</option>`).join('')}</select></label><div class="chips">${idx.map(k => btn('i:' + k, E.INDICES[k].nombre, k === S.indice)).join('')}</div><div class="seg" role="group" aria-label="Qué mostrar">${btn('m:zonas', 'Zonas', S.modo === 'zonas')}${btn('m:valores', 'Valores', S.modo === 'valores')}${nCal >= 2 ? btn('m:dif', 'Diferencia', S.modo === 'dif') : ''}</div></div>
+      ${S.modo === 'zonas' ? `<div class="row wrap pc-fila"><span class="muted small">Zonas:</span><div class="seg" role="group" aria-label="Origen de las zonas">${btn('z:fecha', 'esta fecha', S.zmodo === 'fecha')}${btn('z:temporada', 'temporada (varias fechas)', S.zmodo === 'temporada')}</div>${S.zmodo === 'temporada' && !hayTemp ? '<span class="muted small">calcúlalas abajo</span>' : ''}</div>` : ''}${S.modo === 'dif' ? A.sp2.controlDif(s, fechasCalc(s.id)) : ''}`;
+    $$('[data-sp]', $('#sp-ctrl')).forEach(b => b.onclick = () => { const [t, v] = b.dataset.sp.split(':'); if (t === 'i') S.indice = v; else if (t === 'z') S.zmodo = v; else S.modo = v; pintar(); });
     $('[data-sp-f]', $('#sp-ctrl')).onchange = e => { S.fecha = e.target.value; pintar(); pintarFechas(); };
-    let ley = '', filas = '';
+    A.sp2.enlazarDif($('#sp-ctrl'));
+    let ley = '', filas = '', g = x && x.grupos, zc = null;
     if (S.modo === 'zonas') {
-      const zs = A.zonasSuaves(cap, 'grupos');
-      if (zs) {
+      zc = await A.sp2.zonasActuales(); if (!S || tk !== S.tk) return;
+      if (zc && zc.zs) {
+        const { cap: capZ, zs, si: siZ } = zc; g = zc.g;
         zs.imgs.filter(im => im.sid === s.id).forEach(im => L.imageOverlay(im.url, im.bounds, { opacity: 0.88, interactive: false }).addTo(S.lyr));
         zs.contornos.filter(im => im.sid === s.id).forEach(im => L.imageOverlay(im.url, im.bounds, { opacity: 1, interactive: false }).addTo(S.lyr));
-        const zz = zs.zonas[si] || [], tot = E.sum(zz.map(z => z.areaHa)) || 1, k = g ? g.k : zz.length, pr = Geo.projector(cap.epsg);
+        const zz = zs.zonas[siZ] || [], tot = E.sum(zz.map(z => z.areaHa)) || 1, k = g ? g.k : zz.length, pr = Geo.projector(capZ.epsg);
         zz.forEach(z => { if (z.x == null) return; const [lo, la] = pr.inv(z.x, z.y); L.marker([la, lo], { interactive: false, icon: L.divIcon({ className: 'etq-sector etq-zona', html: `<div class="etq-in">Z${z.c + 1} · ${n0(z.media, 2)}</div>`, iconSize: [0, 0] }) }).addTo(S.lyr); });
-        ley = `<b>Zonas ${esc(D.nombre)}</b> <span class="muted small">(suavizadas; medias con los píxeles Sentinel-2 originales)</span>`;
-        filas = zz.length ? `<div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Zona</th><th>${esc(D.nombre)} medio</th><th>Rango</th><th>ha</th><th>%</th></tr></thead><tbody>${zz.map(z => `<tr><td><i class="sw" style="background:${A.colorCluster(z.c, k)}"></i>Z${z.c + 1}${g && z.c === g.dominante ? ' <small class="muted">dom.</small>' : ''}</td><td><b>${n0(z.media, 3)}</b></td><td class="muted">${n0(z.min, 2)} – ${n0(z.max, 2)}</td><td>${n0(z.areaHa, 2)}</td><td>${n0(z.areaHa / tot * 100, 0)} %</td></tr>`).join('')}</tbody></table></div>` : '';
-      } else ley = '<span class="aviso sol small">Este mapa no tiene grupos para el índice elegido (vuelve a calcular la imagen).</span>';
+        ley = `<b>Zonas ${esc(D.nombre)}${S.zmodo === 'temporada' ? ' de temporada' : ''}</b> <span class="muted small">(suavizadas; medias con los píxeles Sentinel-2 originales)</span>`;
+        S.leyenda = { titulo: `Zonas ${D.nombre}${S.zmodo === 'temporada' ? ' de temporada' : ' · ' + S.fecha}`, items: zz.map(z => ({ color: A.colorCluster(z.c, k), texto: `Z${z.c + 1} · ${n0(z.media, 2)} · ${n0(z.areaHa, 2)} ha` })) };
+        filas = zz.length ? A.sp2.tablaZonas({ s, zz, tot, k, g, D, cap: capZ }) : '';
+      } else if (S.zmodo === 'temporada') ley = `<span class="aviso sol small">${zc && zc.error ? esc(zc.error) : 'Aún no hay zonas de temporada para este sector e índice. Márcalas y calcúlalas abajo.'}</span>`;
+      else ley = '<span class="aviso sol small">Este mapa no tiene grupos para el índice elegido (vuelve a calcular la imagen).</span>';
+    } else if (S.modo === 'dif') {
+      const r = await A.sp2.pintarDif(s); if (!S || tk !== S.tk) return; ley = r.ley; filas = r.resumen;
     } else {
-      const vs = cap.pix.map((p, i) => p[2] === si ? cap.vals[i] : null).filter(v => v != null && isFinite(v));
+      const si = cap.sids.indexOf(s.id), vs = cap.pix.map((p, i) => p[2] === si ? cap.vals[i] : null).filter(v => v != null && isFinite(v));
       let lo = E.quantile(vs, 0.02), hi = E.quantile(vs, 0.98); if (!(hi - lo > 1e-6)) { const c = (hi + lo) / 2 || 0.5; lo = c - 0.01; hi = c + 0.01; }
       A.imagenesValores(cap, lo, hi).filter(im => im.sid === s.id).forEach(im => L.imageOverlay(im.url, im.bounds, { opacity: 0.9, interactive: false }).addTo(S.lyr));
-      const gr = Array.from({ length: 11 }, (_, i) => C.rampa(i / 10, D.rampa === 'agua' || D.rampa === 'suelo' ? D.rampa : undefined)).join(',');
-      ley = `<b>${esc(D.nombre)}</b><span>${n0(lo, 2)}</span><i style="background:linear-gradient(90deg,${gr})"></i><span>${n0(hi, 2)}</span>`;
+      const gr = Array.from({ length: 11 }, (_, i) => C.rampa(i / 10, D.rampa === 'agua' || D.rampa === 'suelo' ? D.rampa : undefined)); const gs = gr.join(',');
+      ley = `<b>${esc(D.nombre)}</b><span>${n0(lo, 2)}</span><i style="background:linear-gradient(90deg,${gs})"></i><span>${n0(hi, 2)}</span>`;
+      S.leyenda = { titulo: `${D.nombre} · ${S.fecha}`, grad: gr, lo, hi };
     }
     $('#sp-ley').innerHTML = ley;
-    const e = A.entradaSerie(s.id, S.fecha);
-    const dom = e && e.ndviDom != null ? e : null;
-    $('#sp-res').innerHTML = `${filas}<div class="sp-sil"><div class="row wrap">${A.selectorK(s)}${e && e.nubesPct != null ? `<span class="muted small">Nubes en el sector: ${n0(e.nubesPct, 0)} %${e.nubosa ? ' · imagen nublada' : ''}</span>` : ''}</div>
-      ${g ? `<p class="small">${A.textoSil(g)}</p><div class="sil-wrap">${A.silSvg(g)}</div>` : ''}
-      ${dom ? `<div class="sp-kc"><b>Kc ← NDVI</b>: grupo dominante (Z${dom.dominante + 1}, ${n0(dom.clusters[dom.dominante].areaHa, 2)} ha) con NDVI ${n0(dom.ndviDom, 3)} ⇒ Kc <b>${n0(E.kcNDVI(dom.ndviDom, P.demanda.ndviKc), 2)}</b> <span class="muted small">(${s.metodoKc === 'ndvi' ? 'método de Kc de este sector' : 'método de Kc del sector: ' + esc(s.metodoKc || 'tabla') + '; el NDVI no entra al cálculo'})</span></div>` : ''}</div>`;
+    const e = A.entradaSerie(s.id, S.fecha), dom = e && e.ndviDom != null ? e : null, kcDom = dom ? A.kcDeNDVI(dom.ndviDom) : null;
+    if (kcH && kcDom != null) kcH.innerHTML = ` · Kc←NDVI <b>${n0(kcDom, 2)}</b>`;
+    const gm = S.modo === 'zonas' && g && S.zmodo === 'fecha' ? g : (S.modo === 'zonas' ? g : (x && x.grupos));
+    const mg = m.margen && m.margen[s.id], mp = m.margenPedido;
+    const avisoMargen = mp > 0 ? (mg > 0 ? `<span class="muted small">Margen interior: ${n0(mg, 0)} m del borde excluidos.</span>` : `<span class="aviso sol small">Con margen de ${n0(mp, 0)} m quedaban menos de 10 píxeles: se usó el sector completo, sin margen.</span>`) : '';
+    $('#sp-res').innerHTML = `${filas}<div class="sp-sil"><div class="row wrap">${A.selectorK(s)}${e && e.nubesPct != null ? `<span class="muted small">Nubes en el sector: ${n0(e.nubesPct, 0)} %${e.nubosa ? ' · imagen nublada' : ''}${m.dilat != null ? ` · nubes dilatadas ${m.dilat} px` : ''}</span>` : ''}${avisoMargen}</div>
+      ${gm && S.modo === 'zonas' ? `<p class="small">${A.textoSil(gm)}</p><div class="sil-wrap">${A.silSvg(gm)}</div>` : (x && x.grupos && S.modo !== 'dif' ? `<p class="small">${A.textoSil(x.grupos)}</p><div class="sil-wrap">${A.silSvg(x.grupos)}</div>` : '')}
+      ${dom ? `<div class="sp-kc"><b>Kc ← NDVI</b>: grupo dominante (Z${dom.dominante + 1}, ${n0(dom.clusters[dom.dominante].areaHa, 2)} ha) con NDVI ${n0(dom.ndviDom, 3)} ⇒ Kc <b>${n0(kcDom, 2)}</b> <span class="muted small">(${s.metodoKc === 'ndvi' ? 'método de Kc de este sector' : 'método de Kc del sector: ' + esc(s.metodoKc || 'tabla') + '; el NDVI no entra al cálculo'})</span></div>` : ''}</div>`;
     A.enlazarK($('#sp-res'), () => { S.cambio = true; pintar(); pintarFechas(); });
+    await A.sp2.render(zc); if (!S || tk !== S.tk) return;
   }
+  A.spPintar = pintar;
   async function clicMini(ev) {
     if (!S) return; const s = sector(), m = S.fecha && A.P.ndvi.mapas[S.fecha]; if (!m || !secCubre(m, s.id)) return;
     const cap = A.capaActual({ fecha: S.fecha, indice: S.indice }), [x, y] = Geo.projector(cap.epsg).fwd(ev.latlng.lng, ev.latlng.lat), h = cap.res / 2 + 0.01, si = cap.sids.indexOf(s.id);
     const i = cap.pix.findIndex(p => p[2] === si && Math.abs(p[0] - x) <= h && Math.abs(p[1] - y) <= h); if (i < 0) return;
-    const zs = S.modo === 'zonas' ? A.zonasSuaves(cap, 'grupos') : null, lz = zs && zs.lab[i];
+    const zs = S.modo === 'zonas' && S.zmodo === 'fecha' ? A.zonasSuaves(cap, 'grupos') : null, lz = zs && zs.lab[i];
     L.popup({ maxWidth: 220 }).setLatLng(ev.latlng).setContent(`<b>${esc(cap.D.nombre)} ${cap.vals[i] == null ? '–' : n0(cap.vals[i], 3)}</b>${lz != null ? `<br>Zona Z${lz + 1}` : ''}`).openOn(S.mapa);
   }
 
   /* ---------- Fechas: calculadas y escenas Sentinel-2 del catálogo ---------- */
   async function buscarEscenas() {
     if (!S) return; const s = sector(), clave = S.sid + ':' + S.dias; A.temp.escSec = A.temp.escSec || {};
-    if (A.temp.escSec[clave]) { S.escenas = A.temp.escSec[clave]; pintarFechas(); return; }
+    if (A.temp.escSec[clave]) { S.escenas = A.temp.escSec[clave]; pintarFechas(); escanearNubes(); return; }
     S.buscando = true; S.error = null; pintarFechas();
     try {
       const hasta = hoyIso(), desde = E.addDays(hasta, -S.dias);
       const es = await Geo.buscarEscenas([s], desde, hasta, 100, A.P.ndvi.proveedor || 'earth-search');
       A.temp.escSec[clave] = es; if (S && S.sid === s.id) S.escenas = es;
     } catch (e) { console.error(e); if (S) S.error = e.message; }
-    if (S) { S.buscando = false; pintarFechas(); }
+    if (S) { S.buscando = false; pintarFechas(); escanearNubes(); }
+  }
+  /** Lee en segundo plano SOLO la banda SCL (20 m, ventana del sector) de cada escena y guarda el % de nubes dentro del polígono (3 lecturas a la vez; caché por escena + sector + dilatación en A.temp) */
+  async function escanearNubes() {
+    if (!S) return; const s = sector(), dil = A.opcionesCalc().dilatar, cache = A.temp.nubesSec = A.temp.nubesSec || {}, curso = A.temp.nubesCurso = A.temp.nubesCurso || new Set();
+    const cola = (S.escenas || []).filter(e => e.assets && e.assets.SCL && cache[claveSCL(s.id, e)] === undefined && !curso.has(claveSCL(s.id, e)));
+    if (!cola.length) return;
+    S.escaneo = { hechas: 0, total: cola.length }; let tPend = null;
+    const refrescar = () => { if (tPend || !S) return; tPend = setTimeout(() => { tPend = null; if (S) pintarFechas(); }, 250); };
+    const obrero = async () => {
+      while (cola.length && S && S.sid === s.id) {
+        const e = cola.shift(), k = claveSCL(s.id, e); curso.add(k);
+        try { const r = await Geo.nubesSectorEscena(e, s, dil); cache[k] = r ? +r.pct.toFixed(1) : null; } catch (er) { cache[k] = null; }
+        curso.delete(k); if (S && S.escaneo) S.escaneo.hechas++; refrescar();
+      }
+    };
+    await Promise.all([obrero(), obrero(), obrero()]);
+    if (S) { S.escaneo = null; pintarFechas(); }
   }
   function filasFechas() {
     const s = sector(), cal = new Set(fechasCalc(s.id)), mapa = new Map();
-    (S.escenas || []).forEach(e => mapa.set(e.fecha, { fecha: e.fecha, esc: e, nubes: e.nubes, cubre: e.cubre }));
+    (S.escenas || []).forEach(e => mapa.set(e.fecha, { fecha: e.fecha, esc: e, nubes: e.nubes, cubre: e.cubre, scl: sclDe(s.id, e) }));
     cal.forEach(f => { const r = mapa.get(f) || { fecha: f, esc: null, nubes: (A.P.ndvi.mapas[f].escena || {}).nubes, cubre: true }; r.calc = true; r.nubesSec = nubesSector(s.id, f); mapa.set(f, r); });
-    return [...mapa.values()].sort((a, b) => b.fecha.localeCompare(a.fecha));
+    const v = [...mapa.values()].sort((a, b) => b.fecha.localeCompare(a.fecha));
+    if (S.orden === 'nubes') v.sort((a, b) => (pctFila(a) ?? 1e3) - (pctFila(b) ?? 1e3) || b.fecha.localeCompare(a.fecha));
+    return v;
   }
+  const chipNubes = p => p == null ? '' : `<span class="chip ${p < 10 ? 'verde' : p < 40 ? 'sol' : 'coral'} sm">${n0(p, 0)} %</span>`;
   function pintarFechas() {
-    const box = $('#sp-fechas'); if (!box || !S) return; const s = sector(), filas = filasFechas();
-    const sug = sugerida(filas.map(r => ({ fecha: r.fecha, nubes: r.calc && r.nubesSec != null ? r.nubesSec : r.nubes }))), hayCalc = filas.some(r => r.calc);
-    const ctl = `<div class="row wrap pc-fila"><label class="fld inline"><span>Período</span><select data-sp-d>${[[60, 'últimos 60 días'], [120, 'últimos 120 días'], [240, 'últimos 240 días'], [365, 'último año']].map(([d, t]) => `<option value="${d}" ${S.dias === d ? 'selected' : ''}>${t}</option>`).join('')}</select></label><label class="chk sm"><input type="checkbox" data-sp-todos ${S.solo ? '' : 'checked'}><span>Calcular todos los sectores de la finca (más lento)</span></label></div>`;
+    const box = $('#sp-fechas'); if (!box || !S) return; const s = sector(), todas = filasFechas();
+    const sug = sugerida(todas.slice().sort((a, b) => b.fecha.localeCompare(a.fecha)).map(r => ({ fecha: r.fecha, nubes: pctFila(r) ?? (r.esc && r.esc.assets && r.esc.assets.SCL && r.scl === undefined ? null : r.nubes) }))), hayCalc = todas.some(r => r.calc);
+    const filas = S.soloDesp ? todas.filter(r => { const p = pctFila(r); return p == null || p < 10; }) : todas;
+    const esc_ = S.escaneo ? `<small class="muted"> · leyendo nubes del sector ${S.escaneo.hechas}/${S.escaneo.total}…</small>` : '';
+    const ctl = `<div class="row wrap pc-fila"><label class="fld inline"><span>Período</span><select data-sp-d>${[[60, 'últimos 60 días'], [120, 'últimos 120 días'], [240, 'últimos 240 días'], [365, 'último año']].map(([d, t]) => `<option value="${d}" ${S.dias === d ? 'selected' : ''}>${t}</option>`).join('')}</select></label><label class="fld inline"><span>Orden</span><select data-sp-o><option value="fecha" ${S.orden === 'fecha' ? 'selected' : ''}>más recientes primero</option><option value="nubes" ${S.orden === 'nubes' ? 'selected' : ''}>menos nubes primero</option></select></label><label class="chk sm"><input type="checkbox" data-sp-desp ${S.soloDesp ? 'checked' : ''}><span>Solo despejadas (&lt; 10 % en el sector)</span></label><label class="chk sm"><input type="checkbox" data-sp-todos ${S.solo ? '' : 'checked'}><span>Calcular todos los sectores de la finca (más lento)</span></label></div>`;
     let cuerpo;
-    if (S.buscando && !filas.length) cuerpo = '<p class="muted small">Buscando imágenes Sentinel-2 L2A del catálogo…</p>';
-    else if (!filas.length) cuerpo = `<p class="muted small">${S.error ? 'No se pudo consultar el catálogo: ' + esc(S.error) + '. ' : 'No hay imágenes Sentinel-2 en el período. '}Prueba otro período.</p>`;
-    else cuerpo = `${sug && !hayCalc ? `<div class="aviso agua small">Este sector aún no tiene mapas. Sugerida: <b>${sug.fecha}</b> (${n0(sug.nubes, 0)} % de nubes en la escena).</div>` : ''}<div class="tabla-wrap alto"><table class="tbl compacta sp-tbl"><thead><tr><th>Fecha</th><th>Nubes escena</th><th>Nubes sector</th><th></th></tr></thead><tbody>${filas.map(r => {
-      const calc = S.calculando === r.fecha, ver = S.fecha === r.fecha;
-      return `<tr class="${ver ? 'sel' : ''}"><td>${r.fecha}${sug && sug.fecha === r.fecha ? ' <span class="chip verde sm" title="Más reciente con pocas nubes">sugerida</span>' : ''}${r.cubre === false ? ' <span title="La escena no cubre todo el sector">⚠</span>' : ''}</td><td>${r.nubes != null ? n0(r.nubes, 0) + ' %' : '–'}</td><td>${r.calc && r.nubesSec != null ? n0(r.nubesSec, 0) + ' %' : S.nublada && S.nublada[r.fecha] != null ? n0(S.nublada[r.fecha], 0) + ' %' : '<span class="muted">al calcular</span>'}</td><td>${S.nublada && S.nublada[r.fecha] != null && !r.calc ? '<span class="chip coral sm">sin píxeles</span>' : r.calc ? `<span class="chip verde sm">calculada</span> ${ver ? '' : `<button class="btn sm" data-sp-ver="${r.fecha}">Ver</button>`}` : r.esc ? `<button class="btn sm ${sug && sug.fecha === r.fecha ? 'primary' : ''}" data-sp-calc="${r.fecha}" ${S.calculando ? 'disabled' : ''}>${calc ? '…' : 'Calcular'}</button>` : ''}</td></tr>`;
-    }).join('')}</tbody></table></div>`;
+    if (S.buscando && !todas.length) cuerpo = '<p class="muted small">Buscando imágenes Sentinel-2 L2A del catálogo…</p>';
+    else if (!todas.length) cuerpo = `<p class="muted small">${S.error ? 'No se pudo consultar el catálogo: ' + esc(S.error) + '. ' : 'No hay imágenes Sentinel-2 en el período. '}Prueba otro período.</p>`;
+    else cuerpo = `${sug && !hayCalc ? `<div class="aviso agua small">Este sector aún no tiene mapas. Sugerida: <b>${sug.fecha}</b> (${n0(sug.nubes, 0)} % de nubes ${S.escaneo || sclDeAlguna(todas) ? 'en el sector' : 'en la escena'}).</div>` : ''}${esc_}<div class="tabla-wrap alto"><table class="tbl compacta sp-tbl"><thead><tr><th>Fecha</th><th>Nubes escena</th><th>Nubes sector</th><th></th></tr></thead><tbody>${filas.map(r => {
+      const calc = S.calculando === r.fecha, ver = S.fecha === r.fecha, p = pctFila(r), pendiente = !r.calc && r.esc && r.esc.assets && r.esc.assets.SCL && r.scl === undefined;
+      return `<tr class="${ver ? 'sel' : ''}"><td>${r.fecha}${sug && sug.fecha === r.fecha ? ' <span class="chip verde sm" title="Más reciente con menos de 10 % de nubes dentro del sector">sugerida</span>' : ''}${r.cubre === false ? ' <span title="La escena no cubre todo el sector">⚠</span>' : ''}</td><td>${r.nubes != null ? n0(r.nubes, 0) + ' %' : '–'}</td><td>${p != null ? chipNubes(p) : pendiente ? '<span class="muted">…</span>' : S.nublada && S.nublada[r.fecha] != null ? n0(S.nublada[r.fecha], 0) + ' %' : '<span class="muted">–</span>'}</td><td>${S.nublada && S.nublada[r.fecha] != null && !r.calc ? '<span class="chip coral sm">sin píxeles</span>' : r.calc ? `<span class="chip verde sm">calculada</span> ${ver ? '' : `<button class="btn sm" data-sp-ver="${r.fecha}">Ver</button>`}` : r.esc ? `<button class="btn sm ${sug && sug.fecha === r.fecha ? 'primary' : ''}" data-sp-calc="${r.fecha}" ${S.calculando ? 'disabled' : ''}>${calc ? '…' : 'Calcular'}</button>` : ''}</td></tr>`;
+    }).join('')}</tbody></table></div>${S.soloDesp && !filas.length ? '<p class="muted small">Ninguna fecha despejada en el período; desmarca el filtro o amplía el período.</p>' : ''}`;
     box.innerHTML = ctl + cuerpo + `<div id="sp-prog"></div>`;
     $('[data-sp-d]', box).onchange = e => { S.dias = +e.target.value; S.escenas = null; buscarEscenas(); };
+    $('[data-sp-o]', box).onchange = e => { S.orden = e.target.value; pintarFechas(); };
+    $('[data-sp-desp]', box).onchange = e => { S.soloDesp = e.target.checked; pintarFechas(); };
     $('[data-sp-todos]', box).onchange = e => { S.solo = !e.target.checked; };
     $$('[data-sp-ver]', box).forEach(b => b.onclick = () => { S.fecha = b.dataset.spVer; pintar(); pintarFechas(); });
     $$('[data-sp-calc]', box).forEach(b => b.onclick = () => calcular(b.dataset.spCalc));
   }
+  const sclDeAlguna = filas => filas.some(r => r.scl != null);
   async function calcular(fecha) {
     if (!S || S.calculando) return; const s = sector(), r = filasFechas().find(x => x.fecha === fecha); if (!r || !r.esc) return;
     S.calculando = fecha; pintarFechas();
@@ -185,11 +233,14 @@
     prog(3, 'conectando con la imagen…'); const t0 = performance.now();
     try {
       const sectores = S.solo ? [s] : A.P.sectores;
-      const res = await Geo.indicesEscena(r.esc, sectores, A.P.ndvi.indicesSel || ['ndvi'], t => { const mm = /(\d+) de (\d+)/.exec(t); prog(mm ? 8 + +mm[1] / +mm[2] * 72 : 6, t); });
+      const res = await Geo.indicesEscena(r.esc, sectores, A.P.ndvi.indicesSel || ['ndvi'], t => { const mm = /(\d+) de (\d+)/.exec(t); prog(mm ? 8 + +mm[1] / +mm[2] * 72 : 6, t); }, A.opcionesCalc());
       prog(88, 'agrupando por silueta (k-medias óptimo)…'); await new Promise(r_ => setTimeout(r_, 15));
       const d = res.porSector[s.id];
       if (!d || d.vals.length < 3) { S.nublada = S.nublada || {}; S.nublada[fecha] = d && d.total ? d.nubes / d.total * 100 : 100; toast(`${fecha}: el sector no tiene píxeles sin nubes (${n0(S.nublada[fecha], 0)} % cubierto). Prueba otra fecha.`, 'error'); }
-      else { A.registrarNDVI(res, 'Sentinel-2'); const mp = A.P.ndvi.mapas[res.fecha]; if (mp) mp.escena = { id: r.esc.id, tile: r.esc.tile, nubes: r.esc.nubes }; }
+      else {
+        A.registrarNDVI(res, 'Sentinel-2'); const mp = A.P.ndvi.mapas[res.fecha]; if (mp) mp.escena = { id: r.esc.id, tile: r.esc.tile, nubes: r.esc.nubes };
+        if (d.margen && d.margen.sinMargen) toast(`${fecha}: con margen de ${n0(d.margen.pedido, 0)} m quedaban menos de 10 píxeles; se usó el sector completo sin margen.`, 'error');
+      }
       A.cambio(); if (!S) return; if (d && d.vals.length >= 3) { S.cambio = true; S.fecha = res.fecha; } prog(100, `listo en ${((performance.now() - t0) / 1000).toFixed(1)} s`);
     } catch (e) { console.error(e); toast(`${fecha}: ${e.message}`, 'error'); }
     if (!S) return; S.calculando = null; await pintar(); pintarFechas();

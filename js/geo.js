@@ -262,13 +262,31 @@
     return (i >= 0 && j >= 0 && i < v.w && j < v.h) ? v.data[j * v.w + i] : null;
   }
   const SCL_DESCARTE = [0, 1, 3, 8, 9, 10, 11]; // sin dato, saturado, sombra de nube, nubes media/alta, cirros, nieve
+  /** Función (x, y) → true si el punto cae en una clase SCL descartada (o fuera de la ventana), con las clases dilatadas `dilatar` píxeles de SCL (20 m) */
+  function mascaraNubes(scl, dilatar) {
+    const m = new Uint8Array(scl.w * scl.h); for (let i = 0; i < m.length; i++) m[i] = SCL_DESCARTE.includes(scl.data[i]) ? 1 : 0;
+    const d = root.Engine.dilatarMascara(m, scl.w, scl.h, dilatar);
+    return (x, y) => { const i = Math.floor((x - scl.ox) / scl.rx) - scl.x0, j = Math.floor((y - scl.oy) / scl.ry) - scl.y0; return !(i >= 0 && j >= 0 && i < scl.w && j < scl.h) || d[j * scl.w + i] === 1; };
+  }
+  /** % de nubes dentro del polígono de UN sector leyendo solo la banda SCL (20 m, ventana del sector). Devuelve {pct, total} o null si la escena no trae SCL */
+  async function nubesSectorEscena(esc, sector, dilatar) {
+    if (!esc.assets || !esc.assets.SCL || !sector.geom) return null;
+    if (!root.GeoTIFF) await IO.loadScript(IO.CDN.geotiff);
+    await ensureProj4();
+    const pr = projector(esc.epsg), rings = anillos(sector.geom).map(r => r.map(([lo, la]) => pr.fwd(lo, la)));
+    let bb = [Infinity, Infinity, -Infinity, -Infinity]; rings.forEach(r => r.forEach(([x, y]) => { bb = [Math.min(bb[0], x), Math.min(bb[1], y), Math.max(bb[2], x), Math.max(bb[3], y)]; }));
+    const v = await leerVentana(await firmar(esc.assets.SCL.href, esc.proveedor), [bb[0] - 40, bb[1] - 40, bb[2] + 40, bb[3] + 40]), mk = mascaraNubes(v, dilatar);
+    let total = 0, nub = 0;
+    for (let x = Math.floor(bb[0] / 10) * 10 + 5; x <= bb[2]; x += 10) for (let y = Math.floor(bb[1] / 10) * 10 + 5; y <= bb[3]; y += 10) { if (!dentroGeom(x, y, rings)) continue; total++; if (mk(x, y)) nub++; }
+    return total ? { pct: nub / total * 100, total } : null;
+  }
   /**
    * Índices espectrales por píxel (10 m) para todos los sectores en una escena Sentinel-2 L2A.
    * claves: índices a calcular (ver Engine.INDICES). Las bandas de 20 m se toman del píxel que contiene al de 10 m.
    * Devuelve {fecha, epsg, res, claves, pix:[{x,y,v (NDVI),sid,ind:{clave:valor}}], porSector:{sid:{vals,total,nubes,ind:{clave:[valores]}}}}
    */
-  async function indicesEscena(esc, sectores, claves, progreso) {
-    const E = root.Engine;
+  async function indicesEscena(esc, sectores, claves, progreso, opts) {
+    const E = root.Engine; opts = opts || {}; const margenM = Math.max(0, +opts.margenM || 0), dilatar = Math.max(0, Math.min(2, Math.round(+opts.dilatar || 0)));
     claves = (claves && claves.length ? claves : ['ndvi']).filter(k => E.INDICES[k]);
     if (!claves.includes('ndvi')) claves.unshift('ndvi');
     if (!root.GeoTIFF) await IO.loadScript(IO.CDN.geotiff);
@@ -293,14 +311,15 @@
     }));
     const esc_ = {}; nombres.forEach(b => esc_[b] = escalaBanda(esc.assets[b], esc.baseline, esc.offsetAplicado));
     const ref = ventanas.B04, scl = ventanas.SCL;
-    const pix = [], porSector = {};
-    secs.forEach(s => { porSector[s.id] = { vals: [], total: 0, nubes: 0, ind: {} }; claves.forEach(k => porSector[s.id].ind[k] = []); });
+    const pix = [], porSector = {}, cands = {};
+    secs.forEach(s => { porSector[s.id] = { vals: [], total: 0, nubes: 0, borde: 0, ind: {} }; cands[s.id] = []; claves.forEach(k => porSector[s.id].ind[k] = []); });
+    const mascara = scl ? mascaraNubes(scl, dilatar) : null;
     const refl = {};
     for (let j = 0; j < ref.h; j++) for (let i = 0; i < ref.w; i++) {
       const x = ref.ox + (ref.x0 + i + 0.5) * ref.rx, y = ref.oy + (ref.y0 + j + 0.5) * ref.ry;
       const s = secs.find(q => dentroGeom(x, y, q.rings)); if (!s) continue;
       const ps = porSector[s.id]; ps.total++;
-      if (scl) { const c = muestra(scl, x, y); if (c == null || SCL_DESCARTE.includes(c)) { ps.nubes++; continue; } }
+      if (mascara && mascara(x, y)) { ps.nubes++; continue; }
       let ok = true;
       for (const b of nombres) {
         const w = ventanas[b]; if (!w) { refl[b] = NaN; continue; }
@@ -311,11 +330,19 @@
       if (!ok) continue;
       const ind = E.calcIndices(refl, claves);
       if (!isFinite(ind.ndvi)) continue;
-      const p = { x, y, v: +ind.ndvi.toFixed(4), sid: s.id, ind: {} };
-      claves.forEach(k => { const v = ind[k]; p.ind[k] = isFinite(v) ? +v.toFixed(4) : null; if (isFinite(v)) ps.ind[k].push(v); });
-      pix.push(p); ps.vals.push(ind.ndvi);
+      cands[s.id].push({ x, y, ind, d: margenM > 0 ? E.distBorde(x, y, s.rings) : Infinity });
     }
-    return { fecha: esc.fecha, epsg: esc.epsg, res: Math.abs(ref.rx), claves, faltan, pix, porSector };
+    // margen interior: se excluyen los píxeles a menos de B m del borde del polígono (si quedarían < 10, se usa el sector completo y se avisa)
+    secs.forEach(s => {
+      const ps = porSector[s.id], f = E.filtrarMargen(cands[s.id], margenM, 10);
+      ps.margen = { B: f.B, sinMargen: f.sinMargen, pedido: margenM }; ps.borde = f.excluidos;
+      f.sel.forEach(c => {
+        const p = { x: c.x, y: c.y, v: +c.ind.ndvi.toFixed(4), sid: s.id, ind: {} };
+        claves.forEach(k => { const v = c.ind[k]; p.ind[k] = isFinite(v) ? +v.toFixed(4) : null; if (isFinite(v)) ps.ind[k].push(v); });
+        pix.push(p); ps.vals.push(c.ind.ndvi);
+      });
+    });
+    return { fecha: esc.fecha, epsg: esc.epsg, res: Math.abs(ref.rx), claves, faltan, pix, porSector, opciones: { margenM, dilatar } };
   }
   /** Solo NDVI (compatibilidad) */
   function ndviEscena(esc, sectores, progreso) { return indicesEscena(esc, sectores, ['ndvi'], progreso); }
@@ -414,5 +441,5 @@
     return { fecha: op.fecha, epsg: epsgOut, res: resM, pix, porSector };
   }
 
-  root.Geo = { LIB, STAC, areaHa, anillos, dentro, dentroGeom, bboxGeoms, centroide, ensureProj4, projector, epsgUTM, ensureLeaflet, pmActivo, initMap, dibujarSectores, encuadrar, irA, capaPixeles, capaImagenes, capaLineas, capaPuntos, mostrarCapa, etiquetasSectores, rellenoSectores, buscarLugar, leerPoligonos, buscarEscenas, ndviEscena, indicesEscena, ndviDesdeArchivo, grillaSectores, puntosDesdeRaster, colorVariedad, get map() { return map; } };
+  root.Geo = { LIB, STAC, areaHa, anillos, dentro, dentroGeom, bboxGeoms, centroide, ensureProj4, projector, epsgUTM, ensureLeaflet, pmActivo, initMap, dibujarSectores, encuadrar, irA, capaPixeles, capaImagenes, capaLineas, capaPuntos, mostrarCapa, etiquetasSectores, rellenoSectores, buscarLugar, leerPoligonos, buscarEscenas, ndviEscena, indicesEscena, nubesSectorEscena, ndviDesdeArchivo, grillaSectores, puntosDesdeRaster, colorVariedad, get map() { return map; } };
 })(window);
