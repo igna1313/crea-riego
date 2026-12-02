@@ -61,12 +61,12 @@ const assert = require('assert'), fs = require('fs'), path = require('path'), K 
   const pmP = (nom, campos, geom, col) => `<Placemark><name>${nom}</name><description>${tabla(campos)}</description>${col ? `<Style><PolyStyle><color>${col}</color></PolyStyle></Style>` : ''}${geom}</Placemark>`;
   const dx = 0.0009, dy = 0.0009; // ≈ 90 m × 100 m
   const kmlA = `<?xml version="1.0"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>T</name>
-    <Folder><name>Calicatas</name>${[1, 2].map(i => `<Placemark><name>${i}</name><description>${tabla([['FID', i - 1], ['Calicatas', i], ['Este', '274689,1'], ['Norte', '6600441,2']])}</description><Point><coordinates>-71.35,-30.7${i},0</coordinates></Point></Placemark>`).join('')}</Folder>
+    <Folder><name>Calicatas</name>${[1, 2].map(i => `<Placemark><name>${i}</name><description>${tabla([['FID', i - 1], ['Calicatas', i], ['Este', '300000,1'], ['Norte', '6500000,2']])}</description><Point><coordinates>-71.35,-30.7${i},0</coordinates></Point></Placemark>`).join('')}</Folder>
     <Folder><name>Contorno_X</name>${pmP('1', [['FID', 0], ['Id', 1], ['Has', '0,9']], cuad(-71.35, -30.70, dx, dy))}${pmP('2', [['FID', 1], ['Id', 2], ['Has', '0,9']], cuad(-71.349, -30.70, dx, dy))}</Folder>
     <Folder><name>CEM 150</name><Folder><name>CEM150_S_Sector7_Dic</name>${pmP('10,5', [['FID', 0], ['Lower', '10,5'], ['Upper', '13,5'], ['Clases', 1], ['Perimeter', '300,2'], ['Area', '4000'], ['Hectares', '0,4']], cuad(-71.35, -30.70, dx / 2, dy))}${pmP('13,5', [['FID', 1], ['Lower', '13,5'], ['Upper', '20,5'], ['Clases', 2], ['Perimeter', '300,2'], ['Area', '4000'], ['Hectares', '0,4']], cuad(-71.35 + dx / 2, -30.70, dx / 2, dy))}</Folder></Folder>
     <Folder><name>CEM 75</name><Folder><name>CEM75_S_Sector7_Dic</name>${pmP('3', [['Lower', '3'], ['Upper', '5'], ['Clases', 1], ['Hectares', '0,9']], cuad(-71.35, -30.70, dx, dy))}</Folder></Folder></Document></kml>`;
   const ka = K.parseKML(kmlA), an = K.analizarEstructura(ka.placemarks);
-  assert.deepStrictEqual(ka.placemarks[0].campos, { FID: '0', Calicatas: '1', Este: '274689,1', Norte: '6600441,2' }, 'tabla anidada de ArcGIS: claves limpias y coma decimal');
+  assert.deepStrictEqual(ka.placemarks[0].campos, { FID: '0', Calicatas: '1', Este: '300000,1', Norte: '6500000,2' }, 'tabla anidada de ArcGIS: claves limpias y coma decimal');
   assert.deepStrictEqual(ka.placemarks[0].carpeta, ['Calicatas']); assert.deepStrictEqual(ka.placemarks[5].carpeta, ['CEM 150', 'CEM150_S_Sector7_Dic']);
   assert.strictEqual(an.contornos.length, 2); assert.deepStrictEqual(an.contornos.map(c => c.nombre), ['Sector 1', 'Sector 2']); assert(Math.abs(an.contornos[0].haCalc - 0.9) < 0.1, 'ha calculada ' + an.contornos[0].haCalc); assert.strictEqual(an.contornos[0].haArchivo, 0.9);
   assert.deepStrictEqual(an.capas.map(c => [c.nombre, c.prof, c.subs.length, c.pms.length]), [['CEM 150', [0, 150], 1, 2], ['CEM 75', [0, 75], 1, 1]]);

@@ -281,7 +281,7 @@
     let m = /(\d{1,3})\s*[-–a]\s*(\d{1,3})\s*cm/i.exec(nombre); if (m && +m[2] > +m[1]) return [+m[1], +m[2]];
     m = /(\d{2,3})\s*cm/i.exec(nombre) || /(?:cem|cea|eca|ec|ce)[\s_-]*(\d{2,3})(?!\d)/i.exec(nombre); return m && +m[1] >= 10 && +m[1] <= 300 ? [0, +m[1]] : null;
   }
-  /** Número o nombre de sector de una subcarpeta ("CEM150_Parcela35_Sector3_Dic2018" → "3") */
+  /** Número o nombre de sector de una subcarpeta ("CEM150_Predio_Sector3_2018" → "3") */
   function sectorDeCarpeta(nombre) { const m = /(?:sector|sect|cuartel|potrero|bloque)[\s_-]*0*(\d+)/i.exec(nombre) || /(?:^|[_\s-])s0*(\d+)(?:[_\s-]|$)/i.exec(nombre); return m ? m[1] : null; }
   /**
    * Analiza los placemarks y los reparte en: contornos (polígonos de sectores), capas (carpeta de primer nivel con polígonos de clases con Lower/Upper,
