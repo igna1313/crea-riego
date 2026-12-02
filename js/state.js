@@ -216,7 +216,7 @@
     const txt = (x, n) => String(x ?? '').slice(0, n || 120);
     N.finca.nombre = txt(N.finca.nombre, 120); N.finca.ubicacion = txt(N.finca.ubicacion, 200);
     ['lat', 'lon', 'elev'].forEach(k => { const v = +N.finca[k]; N.finca[k] = isFinite(v) ? v : (k === 'elev' ? 200 : null); });
-    N.sectores = N.sectores.filter(esObj).map(s => { s.nombre = txt(s.nombre, 60) || 'Sector'; s.variedad = txt(s.variedad, 40); s.notas = txt(s.notas, 1000); s.id = txt(s.id, 20) || uid(); return s; });
+    N.sectores = N.sectores.filter(esObj).map(s => { s.nombre = txt(s.nombre, 60) || 'Sector'; s.variedad = txt(s.variedad, 40); s.notas = txt(s.notas, 1000); s.id = txt(s.id, 20) || uid(); if (s.grupoRiego != null) s.grupoRiego = txt(s.grupoRiego, 12); return s; });
     if (N.clima && !Array.isArray(N.clima.dias)) N.clima.dias = [];
     if (N.sondas && !Array.isArray(N.sondas)) N.sondas = [];
     if (N.historico && !Array.isArray(N.historico)) N.historico = [];
@@ -233,6 +233,7 @@
     if (N.muestreo != null) {
       const m = esObj(N.muestreo) ? N.muestreo : {}; N.muestreo = {};
       Object.keys(m).slice(0, 500).forEach(sid => { if (!Array.isArray(m[sid]) || ['__proto__', 'constructor', 'prototype'].includes(sid)) return; N.muestreo[txt(sid, 20)] = m[sid].filter(x => esObj(x) && Array.isArray(x.puntos)).slice(0, 12).map(x => ({ id: txt(x.id, 20), sid: txt(x.sid, 20), fecha: txt(x.fecha, 12), creado: txt(x.creado, 12), fuente: txt(x.fuente, 12), etiqueta: txt(x.etiqueta, 120), indice: txt(x.indice, 40), epsg: num(x.epsg), modo: x.modo === 'zona' ? 'zona' : 'total', n: num(x.n, 1), sepM: num(x.sepM, 20), k: num(x.k, 2), ver: !!x.ver, faltan: num(x.faltan, 0),
+        colores: esObj(x.colores) ? Object.fromEntries(Object.entries(x.colores).slice(0, 12).filter(([k, v]) => /^#[0-9a-f]{6}$/i.test(v)).map(([k, v]) => [txt(k, 3), v])) : undefined,
         zonas: (Array.isArray(x.zonas) ? x.zonas : []).filter(esObj).slice(0, 12).map(z => ({ zona: num(z.zona, 0), areaHa: num(z.areaHa, 0), cuota: num(z.cuota, 0), colocados: num(z.colocados, 0), nManchas: num(z.nManchas, 0), manchaHa: num(z.manchaHa, 0) })),
         puntos: x.puntos.filter(p => esObj(p) && isFinite(+p.lat) && isFinite(+p.lon)).slice(0, 100).map(p => ({ n: num(p.n, 0), zona: num(p.zona, 0), lat: +p.lat, lon: +p.lon, valor: num(p.valor, 0), mediana: num(p.mediana, 0), zonaHa: num(p.zonaHa, 0), manchaHa: num(p.manchaHa, 0), dBordeM: num(p.dBordeM, 0), huso: txt(p.huso, 4), este: num(p.este, 0), norte: num(p.norte, 0), x: num(p.x, 0), y: num(p.y, 0) })) })); });
     }

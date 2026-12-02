@@ -132,7 +132,9 @@
   const RAMPA5 = ['#d7262b', '#f18a26', '#f7d83a', '#7cc243', '#1b8a4b'];
   /** Color de un grupo de k-medias (rojo = menor vigor … verde oscuro = mayor): rampa fija de 5 colores repartida según k (k=2: rojo/verde oscuro, k=3: rojo/amarillo/verde oscuro) */
   A.colorCluster = (c, k) => RAMPA5[k > 1 ? Math.max(0, Math.min(4, Math.round(c * 4 / (k - 1)))) : 3];
-  const rampaDe = D => D && (D.rampa === 'agua' || D.rampa === 'suelo') ? D.rampa : undefined;
+  /** Color de una zona: capas CEM → paleta según la media de la zona; índices de vegetación → rampa de vigor por orden */
+  A.colorZona = (cap, ver, si, c, k) => { if (cap && cap.tipo === 'cem' && cap.colorMedia) { const m = cap.mediaZona(ver, si, c); if (m != null && isFinite(m)) return cap.colorMedia(m); } return A.colorCluster(c, k); };
+  const rampaDe = D => D && (D.rampa === 'agua' || (E.PALETAS && E.PALETAS[D.rampa])) ? D.rampa : undefined;
   function entradaSerie(sid, f) { const r = (A.P.ndvi.porSector || {})[sid]; return r && r.serie ? r.serie.find(x => x.fecha === f) : null; }
   A.entradaSerie = entradaSerie;
   /** Modo de visualización normalizado: valores | grupos (silueta por sector) | campo (segmentos de todo el campo) | zonas | ninguna */
@@ -227,9 +229,9 @@
   function sectoresDe(cap) { const por = cap.sids.map(() => []); cap.pix.forEach((p, i) => { if (p[2] >= 0 && p[2] < por.length && cap.vals[i] != null && isFinite(cap.vals[i])) por[p[2]].push(i); }); return por; }
   /** Superficies finas de todos los sectores de la capa (en caché por fecha / índice / σ) */
   function superficiesDe(cap) {
-    const cfg = suaveCfg(), ch = cacheDe(cap), clave = `fino:${cap.clave}:${cfg.sigma}`, hit = ch.get(clave);
+    const cfg = suaveCfg(), ch = cacheDe(cap), clave = `fino:${cap.clave}:${cap.sigma ?? cfg.sigma}`, hit = ch.get(clave);
     if (hit && hit.res === cap.res && hit.n === cap.pix.length) return hit.sup;
-    const por = sectoresDe(cap), sup = cap.sids.map((sid, si) => { const sec = A.P.sectores.find(s => s.id === sid); return sec && sec.geom && por[si].length >= 3 ? Object.assign(superficieSector(cap, si, por[si], sec, cfg.sigma), { idx: por[si] }) : null; });
+    const por = sectoresDe(cap), sup = cap.sids.map((sid, si) => { const sec = A.P.sectores.find(s => s.id === sid); return sec && sec.geom && por[si].length >= 3 ? Object.assign(superficieSector(cap, si, por[si], sec, cap.sigma ?? cfg.sigma), { idx: por[si] }) : null; });
     ch.set(clave, { res: cap.res, n: cap.pix.length, sup }); return sup;
   }
   /**
@@ -239,7 +241,7 @@
    */
   function zonasSuaves(cap, ver) {
     const lab = ver === 'campo' ? cap.labelsCampo : cap.labels; if (!lab) return null;
-    const cfg = suaveCfg(), ch = cacheDe(cap), clave = `zs:${ver}:${cap.clave}:${cfg.sigma}:${cfg.islaM2}`, hit = ch.get(clave);
+    const cfg = suaveCfg(), ch = cacheDe(cap), clave = `zs:${ver}:${cap.clave}:${cap.sigma ?? cfg.sigma}:${cfg.islaM2}:${cap.paleta || ''}`, hit = ch.get(clave);
     if (hit && hit.res === cap.res && hit.n === cap.pix.length) return hit;
     const sup = superficiesDe(cap), kSec = cap.sids.map(sid => { const x = cap.sector(sid); return x && x.grupos ? x.grupos.k : 1; });
     const kCampo = cap.resumenCampo ? cap.resumenCampo.k : 1 + Math.max(0, ...lab.filter(x => x != null));
@@ -260,7 +262,7 @@
       }
       L = E.sieve(L, sf.W, sf.H, { radio: Math.max(1, Math.round(SUAVE.mayoriaM / sf.f)), pasadas: 1, minCeldas: Math.round(cfg.islaM2 / (sf.f * sf.f)) });
       // imagen de relleno y contornos
-      const rgba = new Uint8ClampedArray(sf.W * sf.H * 4), cols = []; for (let c = 0; c < Math.max(k, 8); c++) cols[c] = hexRgb(A.colorCluster(c, k));
+      const rgba = new Uint8ClampedArray(sf.W * sf.H * 4), cols = []; for (let c = 0; c < Math.max(k, 8); c++) cols[c] = hexRgb(A.colorZona(cap, ver, si, c, k));
       for (let i = 0; i < L.length; i++) if (L[i] >= 0) { const c = cols[L[i]] || cols[0]; rgba[i * 4] = c[0]; rgba[i * 4 + 1] = c[1]; rgba[i * 4 + 2] = c[2]; rgba[i * 4 + 3] = 255; }
       const lin = new Uint8ClampedArray(sf.W * sf.H * 4), W = sf.W, H = sf.H;
       for (let j = 0; j < H - 1; j++) for (let i = 0; i < W - 1; i++) { const q = j * W + i, c = L[q]; if (c < 0) continue; if ((L[q + 1] >= 0 && L[q + 1] !== c) || (L[q + W] >= 0 && L[q + W] !== c)) for (const z of [q, q + 1, q + W]) { lin[z * 4] = 18; lin[z * 4 + 1] = 48; lin[z * 4 + 2] = 42; lin[z * 4 + 3] = 215; } }
@@ -276,7 +278,7 @@
   }
   /** Umbrales exactos del agrupamiento (en el espacio de los valores suavizados) cuando se agrupó con el mismo σ que usa el mapa: las zonas dibujadas coinciden con los clusters */
   function umbralesGuardados(g, cap) {
-    if (!g || cap.tipo !== 'indice' || !g.umb || !(g.sig > 0) || Math.abs(g.sig - suaveCfg().sigma) > 1e-9 || g.umb.length !== Math.max(0, g.k - 1)) return null;
+    if (!g || !g.umb || !(g.sig > 0) || Math.abs(g.sig - (cap.sigma ?? suaveCfg().sigma)) > 1e-9 || g.umb.length !== Math.max(0, g.k - 1)) return null;
     return { ids: Array.from({ length: g.k }, (_, j) => j), umbrales: g.umb };
   }
   /** Umbrales (puntos medios entre medias consecutivas de cada grupo, con los valores originales) y los ids de grupo presentes */
@@ -319,7 +321,7 @@
       if (zs) {
         const kSec = cap.sids.map(sid => { const x = cap.sector(sid); return x && x.grupos ? x.grupos.k : 1; });
         if (zs.suave) { Geo.capaImagenes('clusters', zs.imgs, true, true); Geo.capaImagenes('bordes', zs.contornos, A.temp.contornos !== false, false, -1); }
-        else { Geo.capaPixeles('clusters', cap.pix.map((p, i) => ({ x: p[0], y: p[1], c: zs.lab[i], s: p[2] })).filter(p => p.c != null), cap.epsg, cap.res, p => A.colorCluster(p.c, kSec[p.s]), true); Geo.capaLineas('bordes', zs.segs, cap.epsg, A.temp.contornos !== false); }
+        else { Geo.capaPixeles('clusters', cap.pix.map((p, i) => ({ x: p[0], y: p[1], c: zs.lab[i], s: p[2] })).filter(p => p.c != null), cap.epsg, cap.res, p => A.colorZona(cap, 'grupos', p.s, p.c, kSec[p.s]), true); Geo.capaLineas('bordes', zs.segs, cap.epsg, A.temp.contornos !== false); }
         info = { ver, hay: true, cap, D: cap.D, zs };
       } else info = { ver, hay: false, cap, D: cap.D, sinGrupos: true };
     } else if (cap && ver === 'campo') {
@@ -327,7 +329,7 @@
       if (zs) {
         const k = cap.resumenCampo ? cap.resumenCampo.k : 1 + Math.max(0, ...cap.labelsCampo.filter(x => x != null));
         if (zs.suave) { Geo.capaImagenes('clusters', zs.imgs, true, true); Geo.capaImagenes('bordes', zs.contornos, A.temp.contornos !== false, false, -1); }
-        else { Geo.capaPixeles('clusters', cap.pix.map((p, i) => ({ x: p[0], y: p[1], c: zs.lab[i] })).filter(p => p.c != null), cap.epsg, cap.res, p => A.colorCluster(p.c, k), true); Geo.capaLineas('bordes', zs.segs, cap.epsg, A.temp.contornos !== false); }
+        else { Geo.capaPixeles('clusters', cap.pix.map((p, i) => ({ x: p[0], y: p[1], c: zs.lab[i] })).filter(p => p.c != null), cap.epsg, cap.res, p => A.colorZona(cap, 'campo', 0, p.c, k), true); Geo.capaLineas('bordes', zs.segs, cap.epsg, A.temp.contornos !== false); }
         info = { ver, hay: true, cap, D: cap.D, k, zs };
       } else info = { ver, hay: false, cap, D: cap.D, sinCampo: true };
     } else if (ver === 'zonas' && A.P.zonasPix && A.P.zonasPix.labels) {
@@ -407,7 +409,7 @@
         <div class="chips">${idx.map(k => btn('i:' + k, E.INDICES[k].nombre, capaOn && fuente === 'indice' && A.indiceMapa(m) === k, E.INDICES[k].titulo)).join('')}${capasCEM.map(c => btn('c:' + c.id, 'CEM · ' + esc(c.nombre), capaOn && fuente === 'cem' && cemSel === c.id, 'Conductividad eléctrica aparente del suelo')).join('')}${extras.map(k => btn(k, 'Zonas de manejo', ver === k, 'Zonas que combinan CEM e índices (k por silueta)')).join('')}${op.ninguna ? btn('ninguna', 'Sin capa', ver === 'ninguna') : ''}</div>
         <div class="seg" role="group" aria-label="Qué mostrar">${btn('v:valores', 'Valores', ver === 'valores', 'Valor en cada píxel')}${btn('v:grupos', 'Grupos por sector', ver === 'grupos', 'k-medias dentro de cada sector; k elegido por coeficiente silueta')}${cap && cap.labelsCampo !== undefined ? btn('v:campo', 'Segmentos del campo', ver === 'campo', 'k-medias con todos los píxeles del campo; k elegido por coeficiente silueta') : ''}</div></div>`
       : `<div class="aviso agua small">Aún no hay capas para el mapa. Calcula índices en <a href="#satelite">Satélite · índices</a> o importa CEM en <a href="#suelo">Suelo · CEM</a>.</div>${op.ninguna ? `<div class="chips">${btn('ninguna', 'Sin capa', true)}</div>` : ''}`) +
-      (hayAlgo ? `<div class="row wrap pc-fila"><div class="seg" role="group" aria-label="Estilo del mapa"><span class="muted small">Estilo:</span>${btn('s:suave', 'Zonas suaves', estiloSuave(), 'Superficie suavizada (gaussiano + bilineal), recortada al sector')}${btn('s:pix', 'Píxeles', !estiloSuave(), 'Píxeles Sentinel-2 de 10 m tal cual')}</div><label class="chk sm"><input type="checkbox" data-pc-cont ${A.temp.contornos === false ? '' : 'checked'}><span>Contornos</span></label></div>` : '') + `<div class="row wrap pc-fila"><div class="leyenda-ndvi" data-pc-ley></div>${hayAlgo ? `<label class="chk sm"><input type="checkbox" data-pc-esc ${A.temp.escalaAjustada ? 'checked' : ''}><span>Escala ajustada al campo</span></label><label class="chk sm"><input type="checkbox" data-pc-etq ${A.temp.etiquetas === false ? '' : 'checked'}><span>Datos por sector</span></label>` : ''}</div>`;
+      (hayAlgo ? `<div class="row wrap pc-fila"><div class="seg" role="group" aria-label="Estilo del mapa"><span class="muted small">Estilo:</span>${btn('s:suave', 'Zonas suaves', estiloSuave(), 'Superficie suavizada (gaussiano + bilineal), recortada al sector')}${btn('s:pix', 'Píxeles', !estiloSuave(), 'Píxeles Sentinel-2 de 10 m tal cual')}</div><label class="chk sm"><input type="checkbox" data-pc-cont ${A.temp.contornos === false ? '' : 'checked'}><span>Contornos</span></label></div>` : '') + `<div class="row wrap pc-fila"><div class="leyenda-ndvi" data-pc-ley></div>${hayAlgo ? `${hayAlgo && fuente === 'cem' && capasCEM.length ? `<label class="fld inline"><span>Paleta CEM</span><select data-pc-pal>${Object.entries(E.PALETAS).map(([k, q]) => `<option value="${k}" ${A.paletaCEM() === k ? 'selected' : ''}>${esc(q.nombre)}</option>`).join('')}</select></label>` : ''}<label class="chk sm"><input type="checkbox" data-pc-esc ${A.temp.escalaAjustada ? 'checked' : ''}><span>Escala ajustada al campo</span></label><label class="chk sm"><input type="checkbox" data-pc-etq ${A.temp.etiquetas === false ? '' : 'checked'}><span>Datos por sector</span></label>` : ''}</div>`;
     const repintar = () => {
       const info = pintarCapas() || {}, lg = box.querySelector('[data-pc-ley]');
       if (!lg) return;
@@ -416,6 +418,7 @@
       else if (info.sinCampo) lg.innerHTML = '<span class="aviso sol small">Sin segmentos del campo para esta capa.</span>';
       else if (!info.hay) lg.innerHTML = '';
       else if (info.ver === 'valores') { const gr = Array.from({ length: 11 }, (_, i) => C.rampa(i / 10, rampaDe(D))).join(','); lg.innerHTML = `<b>${esc(D.nombre)}</b><span>${n0(info.lo, 2)}</span><i style="background:linear-gradient(90deg,${gr})"></i><span>${n0(info.hi, 2)}${uni}</span>`; }
+      else if (info.cap && info.cap.tipo === 'cem' && (info.ver === 'grupos' || info.ver === 'campo')) { const gr = Array.from({ length: 11 }, (_, i) => C.rampa(i / 10, rampaDe(D))).join(','); lg.innerHTML = `<b>${info.ver === 'campo' ? `Segmentos ${esc(D.nombre)} · k=${info.k}` : 'Zonas ' + esc(D.nombre)}</b><span>${esc(D.bajo)} · ${n0(D.rango[0], 1)}</span><i style="background:linear-gradient(90deg,${gr})"></i><span>${n0(D.rango[1], 1)}${uni} · ${esc(D.alto)}</span><span class="muted">· cada zona se pinta con la paleta según su media · k por silueta${info.ver === 'campo' && info.cap.resumenCampo ? ' (S ' + n0(info.cap.resumenCampo.silueta, 2) + ')' : ''}</span>`; }
       else if (info.ver === 'grupos' || info.ver === 'campo') lg.innerHTML = `<b>${info.ver === 'campo' ? `Segmentos ${esc(D.nombre)} · k=${info.k}` : 'Grupos ' + esc(D.nombre)}</b><span class="pc-g"><i style="background:${A.colorCluster(0, 2, rp)}"></i>${esc(D.bajo)}</span>${info.ver === 'campo' && info.k === 2 ? '' : `<span class="pc-g"><i style="background:${A.colorCluster(1, 3, rp)}"></i>intermedio</span>`}<span class="pc-g"><i style="background:${A.colorCluster(1, 2, rp)}"></i>${esc(D.alto)}</span><span class="muted">· k por silueta${info.ver === 'campo' && info.cap.resumenCampo ? ' (S ' + n0(info.cap.resumenCampo.silueta, 2) + ')' : ''}</span>${info.ver === 'grupos' ? resumenZonasHtml(info) : ''}`;
       else if (info.ver === 'zonas') lg.innerHTML = `<b>Zonas de manejo · k=${info.zonas.k}</b>${info.zonas.clusters.map((c, i) => `<span class="pc-g"><i style="background:${C.CLUSTER_COLORS[(i + 2) % 7]}"></i>Z${i + 1}</span>`).join('')}<span class="muted">· ${esc(info.zonas.vars.join(' + '))} · S ${n0(info.zonas.silueta, 2)}</span>`;
     };
@@ -430,6 +433,7 @@
     });
     const sf = box.querySelector('[data-pc-f]'); if (sf) sf.onchange = () => { A.temp.fechaMapa = sf.value; A.temp.fuenteMapa = 'indice'; panelCapas(box, op); if (op.onCambio) op.onCambio(); };
     const se = box.querySelector('[data-pc-esc]'); if (se) se.onchange = () => { A.temp.escalaAjustada = se.checked; repintar(); };
+    const sp = box.querySelector('[data-pc-pal]'); if (sp) sp.onchange = () => { A.P.cem.paleta = sp.value; A.cambio(); repintar(); if (op.onCambio) op.onCambio(); };
     const sc = box.querySelector('[data-pc-cont]'); if (sc) sc.onchange = () => { A.temp.contornos = sc.checked; repintar(); };
     const st = box.querySelector('[data-pc-etq]'); if (st) st.onchange = () => { A.temp.etiquetas = st.checked; repintar(); };
     repintar();
@@ -531,7 +535,8 @@
     render(el) {
       const P = A.P;
       el.innerHTML = cab('Sectores de riego', 'Cada sector es una unidad de riego independiente. Completa su variedad, marco de plantación y equipo de riego.', `<button class="btn primary" id="b-add">${ico('mas')} Agregar sector</button>`) +
-        (P.sectores.length ? card('', `<div class="tabla-wrap"><table class="tbl edit"><thead><tr>${COLS.map(c => `<th>${c[1]}</th>`).join('')}<th>Precip. sistema</th><th>Plantas/ha</th><th>Zona</th><th></th></tr></thead><tbody>${P.sectores.map(s => `<tr data-id="${s.id}">${COLS.map(([k, , t, op]) => `<td>${t === 'sel' ? `<select data-s="${k}" ${k === 'prioridad' ? 'data-num' : ''}>${op.map(o => { const [v, tx] = Array.isArray(o) ? o : [o, o]; return `<option value="${v}" ${String(s[k]) === String(v) ? 'selected' : ''}>${tx}</option>`; }).join('')}</select>` : `<input data-s="${k}" ${t === 'num' ? 'type="number" step="any" min="0"' : 'type="text" maxlength="60"'} value="${esc(k === 'areaHa' ? (+s[k] || 0).toFixed(3) : s[k])}" ${k === 'lamMaxRiego' ? `placeholder="${P.programa.lamMaxRiego}"` : ''} ${k === 'areaHa' && s.geom && !s.areaManual ? 'title="Calculada desde el polígono"' : ''}>`}</td>`).join('')}<td data-o="pp">${E.ppSistema(s).toFixed(2)} mm/h</td><td data-o="ph">${n0(10000 / ((+s.entreHilera || 2.2) * (+s.sobreHilera || 0.8)))}</td><td>${s.zonaManejo ? `<span class="cl dom" style="--c:${C.CLUSTER_COLORS[(s.zonaManejo + 1) % 7]}">Z${s.zonaManejo}</span>` : '–'}</td><td><button class="icon-btn" data-dup="${s.id}" title="Duplicar">${ico('mas')}</button><button class="icon-btn" data-del="${s.id}" title="Eliminar">${ico('basura')}</button></td></tr>`).join('')}</tbody></table></div><p class="muted small">Precipitación del sistema = caudal × líneas / (distancia entre goteros × entre hilera). La lámina máxima por riego se toma de la sonda (NLL − PR) si existe; si no, del valor general del programa.</p>`) : sinSectores()) +
+        (P.sectores.length >= 3 ? card('Agrupar sectores de riego', `<p class="muted small">Junta sectores parecidos por variedad, vigor y suelo (CEM) para regarlos como grupo. ${P.sectores.some(s => s.grupoRiego) ? 'Grupos de riego actuales: ' + [...new Set(P.sectores.map(s => s.grupoRiego).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es', { numeric: true })).map(g => `<span class="chip sm">${esc(g)}: ${P.sectores.filter(s => s.grupoRiego === g).map(s => esc(s.nombre)).join(', ')}</span>`).join(' ') : 'Aún no usas grupos de riego.'}</p><a class="btn sm" href="#agrupar">${ico('sectores')} Agrupar sectores</a>`) : '') +
+        (P.sectores.length ? card('', `<div class="tabla-wrap"><table class="tbl edit"><thead><tr>${COLS.map(c => `<th>${c[1]}</th>`).join('')}<th>Precip. sistema</th><th>Plantas/ha</th><th>Grupo</th><th>Zona</th><th></th></tr></thead><tbody>${P.sectores.map(s => `<tr data-id="${s.id}">${COLS.map(([k, , t, op]) => `<td>${t === 'sel' ? `<select data-s="${k}" ${k === 'prioridad' ? 'data-num' : ''}>${op.map(o => { const [v, tx] = Array.isArray(o) ? o : [o, o]; return `<option value="${v}" ${String(s[k]) === String(v) ? 'selected' : ''}>${tx}</option>`; }).join('')}</select>` : `<input data-s="${k}" ${t === 'num' ? 'type="number" step="any" min="0"' : 'type="text" maxlength="60"'} value="${esc(k === 'areaHa' ? (+s[k] || 0).toFixed(3) : s[k])}" ${k === 'lamMaxRiego' ? `placeholder="${P.programa.lamMaxRiego}"` : ''} ${k === 'areaHa' && s.geom && !s.areaManual ? 'title="Calculada desde el polígono"' : ''}>`}</td>`).join('')}<td data-o="pp">${E.ppSistema(s).toFixed(2)} mm/h</td><td data-o="ph">${n0(10000 / ((+s.entreHilera || 2.2) * (+s.sobreHilera || 0.8)))}</td><td>${s.grupoRiego ? `<span class="chip sm" title="Grupo de riego (Agrupar sectores)">${esc(s.grupoRiego)}</span>` : '–'}</td><td>${s.zonaManejo ? `<span class="cl dom" style="--c:${C.CLUSTER_COLORS[(s.zonaManejo + 1) % 7]}">Z${s.zonaManejo}</span>` : '–'}</td><td><button class="icon-btn" data-dup="${s.id}" title="Duplicar">${ico('mas')}</button><button class="icon-btn" data-del="${s.id}" title="Eliminar">${ico('basura')}</button></td></tr>`).join('')}</tbody></table></div><p class="muted small">Precipitación del sistema = caudal × líneas / (distancia entre goteros × entre hilera). La lámina máxima por riego se toma de la sonda (NLL − PR) si existe; si no, del valor general del programa.</p>`) : sinSectores()) +
         `<div id="detalles">${P.sectores.map(s => detalleSector(s)).join('')}</div>`;
       $('#b-add').onclick = () => { const s = S.sectorNuevo({ nombre: 'Sector ' + (P.sectores.length + 1), areaHa: 1, areaManual: true }); P.sectores.push(s); A.cambio(); this.render(el); A.enlazar(el); };
       $$('tr[data-id] [data-s]', el).forEach(i => i.addEventListener('change', () => {

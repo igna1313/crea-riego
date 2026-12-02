@@ -19,14 +19,14 @@
   }
   function pin(txt, color, forma) { return root.L.divIcon({ className: 'pin-ico', html: pinSVG(txt, color, forma), iconSize: [30, 42], iconAnchor: [15, 40], popupAnchor: [0, -36] }); }
   A.pinIcon = pin; A.pinSVG = pinSVG;
-  const colorZona = (z, k) => A.colorCluster ? A.colorCluster(z, Math.max(2, k || 2)) : '#c0392b';
+  const colorZona = (z, k, set) => (set && set.colores && set.colores[z]) || (A.colorCluster ? A.colorCluster(z, Math.max(2, k || 2)) : '#c0392b');
   const COLOR_REF = '#8A5A2B';
 
   /* ---------- Conjuntos de puntos de muestreo guardados ---------- */
   A.muestreoSets = sid => (ML()[sid] || []);
   /** Pone pines de un conjunto en un grupo de capas de Leaflet */
   function pinesDe(set, nombre, grupo) {
-    set.puntos.forEach(p => root.L.marker([p.lat, p.lon], { icon: pin(p.n, colorZona(p.zona, set.k)), title: `P${p.n}`, riseOnHover: true }).bindPopup(popupPunto(set, p, nombre)).addTo(grupo));
+    set.puntos.forEach(p => root.L.marker([p.lat, p.lon], { icon: pin(p.n, colorZona(p.zona, set.k, set)), title: `P${p.n}`, riseOnHover: true }).bindPopup(popupPunto(set, p, nombre)).addTo(grupo));
   }
   const popupPunto = (set, p, nombre) => `<b>${esc(nombre || 'Sector')} · punto ${p.n}</b><br>Zona Z${p.zona + 1} (${n0(p.zonaHa, 2)} ha)<br>${esc(set.etiqueta)}: ${n0(p.valor, 3)}<br>${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}<br>UTM ${esc(p.huso || '')} ${n0(p.este, 0)} E ${n0(p.norte, 0)} N<br><small>${esc(set.fecha)}</small>`;
   /** Dibuja en el mapa principal los conjuntos visibles y los puntos de referencia */
@@ -55,7 +55,7 @@
     if (prm.modo === 'zona') o.porZona = Math.max(1, Math.min(5, Math.floor(+prm.n || 1))); else o.total = Math.max(1, Math.min(20, Math.floor(+prm.n || 1)));
     const r = M.generar(G, o), pr = Geo.projector(ctx.cap.epsg), k = Math.max(2, ...r.zonas.map(z => z.zona + 1));
     const puntos = r.puntos.map(q => { const [lon, lat] = pr.inv(q.x, q.y), u = utm(lon, lat); return { n: q.n, zona: q.zona, lat: +lat.toFixed(7), lon: +lon.toFixed(7), valor: +q.valor.toFixed(4), mediana: +q.mediana.toFixed(4), zonaHa: +q.areaHa.toFixed(3), manchaHa: +q.manchaHa.toFixed(3), dBordeM: Math.round(q.dBordeM), huso: u.huso, este: u.este, norte: u.norte, x: +q.x.toFixed(1), y: +q.y.toFixed(1) }; });
-    return { id: 'm' + Date.now().toString(36), sid: ctx.sid, fecha: ctx.fecha, creado: new Date().toISOString().slice(0, 10), fuente: ctx.tipo, etiqueta: ctx.etiqueta, indice: ctx.cap.D ? ctx.cap.D.nombre : '', epsg: ctx.cap.epsg, modo: prm.modo, n: +prm.n, sepM: o.sepM, k, ver: true, faltan: r.faltan, zonas: r.zonas.map(z => ({ zona: z.zona, areaHa: +z.areaHa.toFixed(3), cuota: z.cuota, colocados: z.colocados, nManchas: z.nManchas, manchaHa: +z.manchaHa.toFixed(3) })), puntos };
+    return { id: 'm' + Date.now().toString(36), sid: ctx.sid, fecha: ctx.fecha, creado: new Date().toISOString().slice(0, 10), fuente: ctx.tipo, etiqueta: ctx.etiqueta, indice: ctx.cap.D ? ctx.cap.D.nombre : '', epsg: ctx.cap.epsg, colores: ctx.cap.colorMedia && ctx.zs && ctx.zs.zonas[ctx.si] ? Object.fromEntries(ctx.zs.zonas[ctx.si].map(z => [z.c, ctx.cap.colorMedia(z.media)])) : undefined, modo: prm.modo, n: +prm.n, sepM: o.sepM, k, ver: true, faltan: r.faltan, zonas: r.zonas.map(z => ({ zona: z.zona, areaHa: +z.areaHa.toFixed(3), cuota: z.cuota, colocados: z.colocados, nManchas: z.nManchas, manchaHa: +z.manchaHa.toFixed(3) })), puntos };
   };
   /** Guarda el conjunto en el proyecto (reemplaza el del mismo sector, fuente y fecha) y deja visible solo este */
   A.guardarMuestreo = function (sid, set) {
@@ -91,7 +91,7 @@
     const set = sets.find(x => x.id === st.act);
     const pintar = () => { A.pintarPuntosMapa(); if (ctx && ctx.onPintar) ctx.onPintar(); else if (A.pm2Pintar) A.pm2Pintar(); };
     const nIn = st.modo === 'zona' ? `<input type="number" data-pm="n" min="1" max="5" step="1" value="${Math.min(5, st.nz)}">` : `<input type="number" data-pm="n" min="1" max="20" step="1" value="${Math.min(20, st.n)}">`;
-    const refs = RF(), tabla = set ? `<div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>N°</th><th>Zona</th><th>Superficie de la zona</th><th>Latitud</th><th>Longitud</th><th>UTM (huso, este, norte)</th><th>${esc(set.indice || 'Valor')}</th></tr></thead><tbody>${set.puntos.map(p => `<tr data-pn="${p.n}"><td><b>${p.n}</b></td><td><i class="sw" style="background:${colorZona(p.zona, set.k)}"></i>Z${p.zona + 1}</td><td>${n0(p.zonaHa, 2)} ha</td><td>${p.lat.toFixed(6).replace('.', ',')}</td><td>${p.lon.toFixed(6).replace('.', ',')}</td><td>${esc(p.huso)} · ${n0(p.este, 0)} · ${n0(p.norte, 0)}</td><td>${n0(p.valor, 3)}</td></tr>`).join('')}</tbody></table></div>
+    const refs = RF(), tabla = set ? `<div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>N°</th><th>Zona</th><th>Superficie de la zona</th><th>Latitud</th><th>Longitud</th><th>UTM (huso, este, norte)</th><th>${esc(set.indice || 'Valor')}</th></tr></thead><tbody>${set.puntos.map(p => `<tr data-pn="${p.n}"><td><b>${p.n}</b></td><td><i class="sw" style="background:${colorZona(p.zona, set.k, set)}"></i>Z${p.zona + 1}</td><td>${n0(p.zonaHa, 2)} ha</td><td>${p.lat.toFixed(6).replace('.', ',')}</td><td>${p.lon.toFixed(6).replace('.', ',')}</td><td>${esc(p.huso)} · ${n0(p.este, 0)} · ${n0(p.norte, 0)}</td><td>${n0(p.valor, 3)}</td></tr>`).join('')}</tbody></table></div>
       <p class="muted small">Zonas: ${set.zonas.map(z => `Z${z.zona + 1} ${n0(z.areaHa, 2)} ha → ${z.colocados} punto${z.colocados === 1 ? '' : 's'}${z.cuota !== z.colocados ? ` (pedidos ${z.cuota})` : ''}`).join(' · ')}.${set.faltan ? ` <span class="sol">No cupieron ${set.faltan} punto(s) con la separación de ${set.sepM} m.</span>` : ''}</p>
       <div class="row wrap"><button class="btn sm" data-pmx="csv">CSV</button><button class="btn sm" data-pmx="xlsx">Excel</button><button class="btn sm" data-pmx="gpx">GPX</button><button class="btn sm" data-pmx="kml">KML</button>${refs.length && ctx ? '<button class="btn sm" data-pmx="cmp">Comparar con calicatas</button>' : ''}</div><div data-pmcmp></div>` : '';
     box.innerHTML = `<p class="muted small">Elige cuántos puntos quieres en <b>todo el sector</b> (se reparten entre las zonas según su superficie, mínimo 1 por zona si alcanzan) o cuántos <b>por zona</b>. En cada zona se usa su mancha contigua más grande y el punto cae donde el valor está más cerca de la mediana de la zona y lejos del borde.</p>

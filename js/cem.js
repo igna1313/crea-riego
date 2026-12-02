@@ -3,22 +3,25 @@
   'use strict';
   const A = root.APP, E = root.Engine, C = root.Charts, Geo = root.Geo, IO = root.IO, K = root.KML, S = root.Estado;
   const { $, $$, esc, n0, ico, toast, card, cab, pedirArchivo, COL } = A;
-  const RES = 10;
+  const RES = 10, SIGMA_CEM = 1.2; // σ = 12 m sobre la grilla de 10 m
+  const esPorClases = c => c.origen === 'clases' || !!c.porClases;
 
   /* ---------- Datos ---------- */
   /** Pasa el formato antiguo (P.cem.puntos) a capas */
   function migrar(P) {
     P.cem = P.cem || {};
-    if (!Array.isArray(P.cem.capas)) {
+    if (!Array.isArray(P.cem.capas) || (!P.cem.capas.length && P.cem.puntos && P.cem.puntos.length)) { // también el ejemplo, que trae puntos sueltos y capas vacías por la fusión con el proyecto base
       P.cem.capas = (P.cem.puntos && P.cem.puntos.length) ? [{ id: 'cem1', nombre: P.cem.campo || 'CEa', unidad: P.cem.unidad || 'mS/m', origen: 'puntos', fecha: '', puntos: P.cem.puntos }] : [];
     }
     P.cem.porSector = P.cem.porSector || {}; P.cem.campoGr = P.cem.campoGr || {}; P.cem.refs = Array.isArray(P.cem.refs) ? P.cem.refs : [];
   }
   A.migrarCEM = migrar;
   const capas = () => (A.P.cem && A.P.cem.capas) || [];
+  /** Paleta elegida para los mapas de CEM (P.cem.paleta): espectral | viridis | suelo | grises */
+  A.paletaCEM = () => { const p = A.P && A.P.cem && A.P.cem.paleta; return p && E.PALETAS[p] ? p : 'espectral'; };
   function defCapa(c, vals) {
     const vs = (vals || []).filter(v => v != null && isFinite(v));
-    return { nombre: c.nombre, titulo: 'Conductividad eléctrica aparente del suelo', unidad: c.unidad || '', rampa: 'suelo', bajo: 'CEM baja', alto: 'CEM alta', rango: vs.length ? [E.quantile(vs, 0.02), E.quantile(vs, 0.98)] : [0, 1] };
+    return { nombre: c.nombre, titulo: 'Conductividad eléctrica aparente del suelo', unidad: c.unidad || '', rampa: A.paletaCEM(), bajo: 'CEM baja', alto: 'CEM alta', rango: vs.length ? [E.quantile(vs, 0.02), E.quantile(vs, 0.98)] : [0, 1] };
   }
   function epsgTrabajo() {
     const P = A.P, ms = Object.values(P.ndvi.mapas || {});
@@ -38,21 +41,33 @@
     g.vals = {}; g.gr = {};
     const celdas = g.pix.map(p => [p[0], p[1]]), pixelHa = RES * RES / 10000;
     P.cem.porSector = {}; P.cem.campoGr = {};
+    const px0 = Math.min(...g.pix.map(p => p[0])), py0 = Math.min(...g.pix.map(p => p[1])), cel = new Map(), kc = (i, j) => i * 100003 + j;
+    g.pix.forEach((p, i) => cel.set(kc(Math.round((p[0] - px0) / RES), Math.round((p[1] - py0) / RES)), i));
+    const celdaDe = (x, y) => { const j = cel.get(kc(Math.round((x - px0) / RES), Math.round((y - py0) / RES))); return j == null ? -1 : j; };
+    const cfg = A.cfgAgrupar(), sigma = cfg.suave ? SIGMA_CEM : 0, xs = g.pix.map(p => p[0]), ys = g.pix.map(p => p[1]), gs = g.pix.map(p => p[2]);
+    P.cem.sigma = sigma; P.cem.algo = 2;
     for (const c of cs) {
       const pts = (c.puntos || []).map(p => { const [x, y] = pr.fwd(p.lon, p.lat); return { x, y, v: p.v }; });
       const vals = E.interpolarIDW(pts, celdas, ['raster', 'clases', 'sector', 'imagen'].includes(c.origen) ? { radio: Math.max(RES * 1.5, (c.resM || RES) * 1.5) } : {}).map(v => isFinite(v) ? +v.toFixed(3) : null);
       g.vals[c.id] = vals; g.gr[c.id] = vals.map(() => null);
+      // se agrupa sobre la superficie suavizada (gauss normalizado por sector); medias, mínimos y máximos salen de los valores de la capa
+      const sm = sigma > 0 ? E.suavizarPix(xs, ys, gs, vals, RES, sigma) : vals;
+      // capas por clases: valor de clase de cada punto (5 m) dentro de cada sector (se cuenta con los puntos del archivo y no con la grilla, que mezcla clases vecinas al interpolar)
+      const clasesSec = esPorClases(c) ? g.sids.map(() => []) : null, clasesTodo = [];
+      if (clasesSec) pts.forEach(q => { const j = celdaDe(q.x, q.y); if (j >= 0) { clasesSec[g.pix[j][2]].push(q.v); clasesTodo.push(q.v); } });
+      const nClases = (pos, si) => clasesSec ? E.clasesPresentes(si == null ? clasesTodo : clasesSec[si], si == null ? clasesTodo : clasesSec[si], 0.01) : null;
+      const agrupar = (pos, si) => { const nc = nClases(pos, si), kMax = nc == null ? cfg.kMax : E.kMaxClases(nc, cfg.kMax), cl = E.clusterAuto(pos.map(i => [sm[i]]), Object.assign({}, cfg, { kMax, pixelHa, valsOrig: pos.map(i => vals[i]) })); cl.sigma = sigma; cl.kMaxUsado = kMax; if (nc != null) cl.nClases = nc; return cl; };
       g.sids.forEach((sid, si) => {
         const pos = []; g.pix.forEach((p, i) => { if (p[2] === si && vals[i] != null) pos.push(i); });
         const ps = P.cem.porSector[sid] = P.cem.porSector[sid] || {};
         if (!pos.length) return;
         const st = E.statsIndice(pos.map(i => vals[i]));
         let grupos = null;
-        if (pos.length >= 4) { const cl = E.clusterAuto(pos.map(i => [vals[i]]), Object.assign(A.cfgAgrupar(), { pixelHa })); pos.forEach((i, j) => g.gr[c.id][i] = cl.labels[j]); grupos = resumen(cl); }
+        if (pos.length >= 4) { const cl = agrupar(pos, si); pos.forEach((i, j) => g.gr[c.id][i] = cl.labels[j]); grupos = resumen(cl); }
         ps[c.id] = { stats: redondear(st), grupos, n: pos.length, cobertura: +(pos.length / g.pix.filter(p => p[2] === si).length * 100).toFixed(1) };
       });
       const todos = []; vals.forEach((v, i) => { if (v != null) todos.push(i); });
-      if (todos.length >= 4) { const cl = E.clusterAuto(todos.map(i => [vals[i]]), Object.assign(A.cfgAgrupar(), { pixelHa })); const lab = vals.map(() => null); todos.forEach((i, j) => lab[i] = cl.labels[j]); P.cem.campoGr[c.id] = Object.assign(resumen(cl), { labels: lab }); }
+      if (todos.length >= 4) { const cl = agrupar(todos, null); const lab = vals.map(() => null); todos.forEach((i, j) => lab[i] = cl.labels[j]); P.cem.campoGr[c.id] = Object.assign(resumen(cl), { labels: lab }); }
     }
     P.cem.grilla = g;
     const c0 = cs[0];
@@ -62,7 +77,7 @@
   }
   A.construirCEM = construir;
   function resumen(c) {
-    return { k: c.k, silueta: c.silueta != null ? +c.silueta.toFixed(4) : null, silScores: (c.silScores || []).map(q => ({ k: q.k, s: +q.s.toFixed(4), ok: q.ok })), dominante: c.dominante, domMedia: +c.clusters[c.dominante].media.toFixed(3),
+    return { k: c.k, silueta: c.silueta != null ? +c.silueta.toFixed(4) : null, silScores: (c.silScores || []).map(q => ({ k: q.k, s: +q.s.toFixed(4), ok: q.ok })), kAuto: c.kAuto, silAuto: c.silAuto != null ? +c.silAuto.toFixed(4) : null, umb: (c.umbrales || []).map(u => +u.toFixed(5)), sig: c.sigma, kMaxUsado: c.kMaxUsado, nClases: c.nClases, homogeneo: c.homogeneo || undefined, dominante: c.dominante, domMedia: +c.clusters[c.dominante].media.toFixed(3),
       clusters: c.clusters.map(q => ({ id: q.id, n: q.n, areaHa: +q.areaHa.toFixed(3), media: +q.media.toFixed(3), min: +q.min.toFixed(3), max: +q.max.toFixed(3), sd: +q.sd.toFixed(3) })) };
   }
   function redondear(st) { const o = {}; Object.entries(st).forEach(([k, v]) => o[k] = typeof v === 'number' && isFinite(v) ? +v.toFixed(3) : v); return o; }
@@ -74,8 +89,12 @@
     const c = cs.find(x => x.id === A.temp.cemSel) || cs[0];
     const todas = cs.map(t => ({ id: t.id, nombre: t.nombre, unidad: t.unidad, vals: g.vals[t.id], labels: g.gr[t.id], grupos: sid => sid && P.cem.porSector[sid] && P.cem.porSector[sid][t.id] && P.cem.porSector[sid][t.id].grupos }));
     const cg = P.cem.campoGr[c.id];
+    const D = defCapa(c, g.vals[c.id]), rgbHex = q => '#' + q.map(v => v.toString(16).padStart(2, '0')).join(''), pal = D.rampa;
     return {
-      tipo: 'cem', clave: c.id, D: defCapa(c, g.vals[c.id]), epsg: g.epsg, res: g.res, sids: g.sids, pix: g.pix, vals: g.vals[c.id], labels: g.gr[c.id],
+      tipo: 'cem', clave: c.id, D, paleta: pal, sigma: P.cem.sigma > 0 ? P.cem.sigma : undefined,
+      /** Color de una zona según su media (paleta de la capa entre el p2 y el p98) */
+      colorMedia: m => rgbHex(E.colorPaleta((m - D.rango[0]) / ((D.rango[1] - D.rango[0]) || 1), pal)),
+      mediaZona: (ver, si, z) => { if (ver === 'campo') { const q = cg && cg.clusters[z]; return q ? q.media : null; } const x = P.cem.porSector[g.sids[si]] && P.cem.porSector[g.sids[si]][c.id], q = x && x.grupos && x.grupos.clusters[z]; return q ? q.media : null; }, epsg: g.epsg, res: g.res, sids: g.sids, pix: g.pix, vals: g.vals[c.id], labels: g.gr[c.id],
       labelsCampo: cg ? cg.labels : null, resumenCampo: cg, todas,
       sector: sid => { const x = P.cem.porSector[sid] && P.cem.porSector[sid][c.id]; return x ? { media: x.stats.media, grupos: x.grupos } : null; }
     };
@@ -426,7 +445,7 @@
   A.vistas.suelo = {
     render(el) {
       const P = A.P; migrar(P);
-      if (capas().length && !P.cem.grilla && P.sectores.some(s => s.geom)) { construir().then(() => this.render(el)); el.innerHTML = '<div class="map-load">Calculando grilla de suelo…</div>'; return; }
+      if (capas().length && (!P.cem.grilla || P.cem.algo !== 2) && P.sectores.some(s => s.geom)) { construir().then(() => { A.cambio(); this.render(el); }); el.innerHTML = '<div class="map-load">Calculando grilla de suelo…</div>'; return; }
       el.innerHTML = cab('Suelo · CEM y zonas de manejo', 'La conductividad eléctrica aparente (CEM/CEa) muestra la variabilidad del suelo: textura, humedad y sales. Cada capa se lleva a una grilla de 10 m, se agrupa con k-medias eligiendo k por coeficiente silueta (en cada sector y en todo el campo) y se combina con los índices satelitales para definir zonas de manejo.',
         `<button class="btn primary" id="b-cem">${ico('subir')} CEM puntos (CSV / Excel)</button><button class="btn" id="b-cemk">${ico('subir')} Mapa KMZ / KML</button><button class="btn" id="b-cemr">${ico('subir')} Mapa CEM (GeoTIFF)</button>`) +
         `<div data-out="capas"></div><div data-out="refs"></div>
@@ -483,9 +502,10 @@
       const P = A.P, o = $('[data-out="sectores"]'); if (!o) return;
       const cs = capas().filter(c => P.cem.grilla && P.cem.grilla.vals[c.id]); if (!cs.length) { o.innerHTML = ''; return; }
       const c = cs.find(x => x.id === A.temp.cemSel) || cs[0], filas = P.sectores.map(s => ({ s, x: P.cem.porSector[s.id] && P.cem.porSector[s.id][c.id] }));
+      const capDesc = (() => { const prev = A.temp.cemSel; A.temp.cemSel = c.id; const d = A.cemDescriptor(); A.temp.cemSel = prev; return d; })();
       const sSel = A.temp.secCem && P.sectores.find(s => s.id === A.temp.secCem) ? A.temp.secCem : (filas.find(f => f.x) || {}).s && filas.find(f => f.x).s.id;
-      o.innerHTML = card(`Grupos por silueta en cada sector · ${esc(c.nombre)}`, `<p class="muted small">Dentro de cada sector los píxeles de CEM se agrupan con k-medias probando de 2 a 5 grupos; se elige el k de mayor coeficiente silueta. Grupo 1 = CEM más baja. Elige la capa en los botones del mapa.</p>
-        <div class="tabla-wrap"><table class="tbl compacta clickable"><thead><tr><th>Sector</th><th>Píxeles</th><th>Cobertura</th><th>Media</th><th>p10 – p90</th><th>CV</th><th>k</th><th>Silueta</th><th>Grupos (media · superficie)</th></tr></thead><tbody>${filas.map(({ s, x }) => x ? `<tr data-scem="${esc(s.id)}" class="${s.id === sSel ? 'sel' : ''}"><td>${esc(s.nombre)}</td><td>${x.n}</td><td>${n0(x.cobertura, 0)}%</td><td><b>${n0(x.stats.media, 1)}</b></td><td>${n0(x.stats.p10, 1)} – ${n0(x.stats.p90, 1)}</td><td>${n0(x.stats.cv, 0)}%</td><td>${x.grupos ? x.grupos.k : '–'}</td><td>${x.grupos && x.grupos.silueta != null ? n0(x.grupos.silueta, 2) : '–'}</td><td><div class="chips">${x.grupos ? x.grupos.clusters.map((q, j) => `<span class="cl ${j === x.grupos.dominante ? 'dom' : ''}" style="--c:${A.colorCluster(j, x.grupos.k, 'suelo')}">${n0(q.media, 1)} · ${n0(q.areaHa, 2)} ha</span>`).join('') : ''}</div></td></tr>` : `<tr><td>${esc(s.nombre)}</td><td colspan="8" class="muted">${s.geom ? 'La capa no cubre este sector' : 'Sector sin polígono'}</td></tr>`).join('')}</tbody></table></div>
+      o.innerHTML = card(`Grupos por silueta en cada sector · ${esc(c.nombre)}`, `<p class="muted small">Dentro de cada sector los píxeles de CEM se agrupan con k-medias sobre la superficie suavizada (σ 12 m), probando de 2 a 8 grupos (en capas por clases, como máximo las clases presentes − 1); se elige el k de mayor coeficiente silueta. Las medias son las de la capa. Grupo 1 = CEM más baja; cada grupo se pinta con la paleta según su media. Elige la capa en los botones del mapa.</p>
+        <div class="tabla-wrap"><table class="tbl compacta clickable"><thead><tr><th>Sector</th><th>Píxeles</th><th>Cobertura</th><th>Media</th><th>p10 – p90</th><th>CV</th><th>k</th><th>Silueta</th><th>Grupos (media · superficie)</th></tr></thead><tbody>${filas.map(({ s, x }) => x ? `<tr data-scem="${esc(s.id)}" class="${s.id === sSel ? 'sel' : ''}"><td>${esc(s.nombre)}</td><td>${x.n}</td><td>${n0(x.cobertura, 0)}%</td><td><b>${n0(x.stats.media, 1)}</b></td><td>${n0(x.stats.p10, 1)} – ${n0(x.stats.p90, 1)}</td><td>${n0(x.stats.cv, 0)}%</td><td>${x.grupos ? x.grupos.k : '–'}</td><td>${x.grupos && x.grupos.silueta != null ? n0(x.grupos.silueta, 2) : '–'}</td><td><div class="chips">${x.grupos ? x.grupos.clusters.map((q, j) => `<span class="cl ${j === x.grupos.dominante ? 'dom' : ''}" style="--c:${capDesc.colorMedia(q.media)}">${n0(q.media, 1)} · ${n0(q.areaHa, 2)} ha</span>`).join('') : ''}</div></td></tr>` : `<tr><td>${esc(s.nombre)}</td><td colspan="8" class="muted">${s.geom ? 'La capa no cubre este sector' : 'Sector sin polígono'}</td></tr>`).join('')}</tbody></table></div>
         <div class="grid2 mt"><div><h4>Silueta por número de grupos · <span>${esc((P.sectores.find(s => s.id === sSel) || {}).nombre || '')}</span></h4><div id="ch-csil"></div></div><div><h4>Distribución de ${esc(c.nombre)} en el sector</h4><div id="ch-chist"></div></div></div>`);
       $$('[data-scem]', o).forEach(tr => tr.onclick = () => { A.temp.secCem = tr.dataset.scem; this.salidasSector(); });
       const x = sSel && P.cem.porSector[sSel] && P.cem.porSector[sSel][c.id];
@@ -496,7 +516,7 @@
       if (x && x.grupos && px.length) {
         let lo = Math.min(...px.map(q => q[0])), hi = Math.max(...px.map(q => q[0])); if (hi - lo < 1e-6) { lo -= 0.5; hi += 0.5; }
         const nb = 30, w = (hi - lo) / nb, bins = Array.from({ length: nb }, (_, b) => lo + b * w);
-        C.chart($('#ch-chist'), { x: bins.map(b => n0(b + w / 2, 1)), height: 200, stacked: true, yLabel: 'píxeles', series: Array.from({ length: x.grupos.k }, (_, k) => ({ name: 'Grupo ' + (k + 1) + (k === x.grupos.dominante ? ' (dominante)' : ''), type: 'bar', color: A.colorCluster(k, x.grupos.k, 'suelo'), values: bins.map((b, bi) => px.filter(q => q[1] === k && q[0] >= b && (q[0] < b + w || (bi === nb - 1 && q[0] <= hi))).length) })) });
+        C.chart($('#ch-chist'), { x: bins.map(b => n0(b + w / 2, 1)), height: 200, stacked: true, yLabel: 'píxeles', series: Array.from({ length: x.grupos.k }, (_, k) => ({ name: 'Grupo ' + (k + 1) + (k === x.grupos.dominante ? ' (dominante)' : ''), type: 'bar', color: x.grupos.clusters[k] ? capDesc.colorMedia(x.grupos.clusters[k].media) : A.colorCluster(k, x.grupos.k), values: bins.map((b, bi) => px.filter(q => q[1] === k && q[0] >= b && (q[0] < b + w || (bi === nb - 1 && q[0] <= hi))).length) })) });
       } else $('#ch-chist').innerHTML = '<p class="muted">Sin píxeles.</p>';
     },
     salidasZonas() {

@@ -149,7 +149,7 @@
   /** Pines con número de los conjuntos visibles del sector en el mapa del panel */
   function dibujarPuntos() {
     const st = S(), s = A.spSector(); if (!st || !st.lyrP || !s) return; st.lyrP.clearLayers();
-    A.muestreoSets(s.id).forEach(set => { if (set.ver) set.puntos.forEach(p => root.L.marker([p.lat, p.lon], { icon: A.pinIcon(p.n, A.colorCluster(p.zona, Math.max(2, set.k))), title: `P${p.n}`, riseOnHover: true }).bindPopup(`<b>${esc(s.nombre)} · punto ${p.n}</b><br>Zona Z${p.zona + 1} (${n0(p.zonaHa, 2)} ha)<br>${esc(set.etiqueta)}: ${n0(p.valor, 3)}<br>${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}`).addTo(st.lyrP)); });
+    A.muestreoSets(s.id).forEach(set => { if (set.ver) set.puntos.forEach(p => root.L.marker([p.lat, p.lon], { icon: A.pinIcon(p.n, ((set.colores && set.colores[p.zona]) || A.colorCluster(p.zona, Math.max(2, set.k)))), title: `P${p.n}`, riseOnHover: true }).bindPopup(`<b>${esc(s.nombre)} · punto ${p.n}</b><br>Zona Z${p.zona + 1} (${n0(p.zonaHa, 2)} ha)<br>${esc(set.etiqueta)}: ${n0(p.valor, 3)}<br>${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}`).addTo(st.lyrP)); });
   }
   A.pm2Pintar = dibujarPuntos;
   /** Contexto de zonas del panel para generar puntos: {sid, cap, zs, si, tipo, etiqueta, fecha} */

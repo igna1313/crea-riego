@@ -822,6 +822,105 @@
   }
 
   /* ---------------------------------------------------------------
+     Paletas de color (CEM) y utilidades para mapas "por clases"
+     --------------------------------------------------------------- */
+  const hexA = h => [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16));
+  const PALETAS = {
+    espectral: { nombre: 'Espectral (azul→rojo)', stops: ['#2b83ba', '#74add1', '#abdda4', '#ffffbf', '#fdae61', '#d7191c'] },
+    viridis: { nombre: 'Viridis', stops: ['#440154', '#3b528b', '#21918c', '#5ec962', '#fde725'] },
+    suelo: { nombre: 'Suelo (amarillo→café)', stops: ['#ffe28c', '#f5a046', '#c85a28', '#692616'] },
+    grises: { nombre: 'Grises', stops: ['#f2f2f2', '#9a9a9a', '#1a1a1a'] }
+  };
+  /** Color [r,g,b] de la paleta (nombre) para t en [0,1], interpolación continua entre las paradas equidistantes */
+  function colorPaleta(t, nombre) {
+    const P = PALETAS[nombre] || PALETAS.espectral, st = P.stops, n = st.length - 1;
+    t = Number.isFinite(t) ? Math.max(0, Math.min(1, t)) : 0;
+    const x = t * n, i = Math.min(n - 1, Math.floor(x)), f = x - i, a = P.rgb ? P.rgb[i] : hexA(st[i]), b = P.rgb ? P.rgb[i + 1] : hexA(st[i + 1]);
+    return a.map((v, q) => Math.round(v + (b[q] - v) * f));
+  }
+  /** Cantidad de clases (valores de la leyenda) realmente presentes en un sector: valores de la capa que coinciden con alguno de los valores de clase y cubren al menos minFrac de las celdas */
+  function clasesPresentes(vals, clases, minFrac) {
+    const v = vals.filter(x => x != null && isFinite(x)); if (!v.length) return 0;
+    const cl = [...new Set(clases.filter(x => x != null && isFinite(x)).map(x => +(+x).toFixed(3)))], cnt = new Map(cl.map(c => [c, 0]));
+    v.forEach(x => { const r = +(+x).toFixed(3); if (cnt.has(r)) cnt.set(r, cnt.get(r) + 1); });
+    return cl.filter(c => cnt.get(c) / v.length >= (minFrac ?? 0.01)).length;
+  }
+  /** k máximo de un sector de una capa "por clases": mín(kMax, clases presentes − 1), al menos 1 (1 = sector de una sola zona) */
+  const kMaxClases = (nClases, kMax) => Math.max(1, Math.min(kMax || 8, nClases - 1));
+
+  /**
+   * Agrupa sectores de riego por variedad, vigor, suelo (CEM) y heterogeneidad interna.
+   * sectores: [{id, nombre, variedad, ha, vigor, suelo, cv, kc}] (valores numéricos o null).
+   * o.vars: subconjunto de ['vigor','suelo','cv'] · o.variedad: 'no' | 'peso' (one-hot × o.peso) | 'dentro' (nunca mezcla variedades) · o.kMax (8) · o.kFijo (manual, opcional).
+   * Variables numéricas estandarizadas (z). k-means++ (10 reinicios, semilla fija) y k = 2..min(kMax, n−1) elegido por silueta exacta;
+   * con una sola variable numérica y sin variedad, k-medias 1D óptimo (Ckmeans) con silueta exacta.
+   */
+  function agruparSectores(secs, o) {
+    o = o || {};
+    const vars = (o.vars || []).filter(v => ['vigor', 'suelo', 'cv'].includes(v)), mv = o.variedad || 'no', peso = o.peso ?? 1;
+    const excl = [], v = [];
+    if (!vars.length && mv === 'no') return { ok: false, msg: 'Elige al menos una variable (variedad, vigor, suelo o heterogeneidad).', excluidos: [] };
+    secs.forEach(s => {
+      const falta = vars.filter(q => !esNum(s[q])), sinVar = false; // sin variedad = una categoría más
+      if (falta.length || sinVar) excl.push({ id: s.id, nombre: s.nombre, motivo: 'sin ' + (falta.map(q => ({ vigor: 'vigor', suelo: 'CEM', cv: 'CV' }[q])).concat(sinVar ? ['variedad'] : [])).join(' ni ') }); else v.push(s);
+    });
+    const n = v.length;
+    if (n < 3) return { ok: false, msg: `Se necesitan al menos 3 sectores con datos de todas las variables elegidas (hay ${n}).`, excluidos: excl };
+    const kMax = Math.max(2, Math.min(o.kMax || 8, n - 1)), cats = [...new Set(v.map(s => s.variedad || ''))].sort();
+    const col = q => v.map(s => +s[q]), Zn = vars.map(q => { const c = col(q), m = mean(c), d = sd(c); return c.map(x => d > 1e-12 ? (x - m) / d : 0); });
+    const filaNum = i => Zn.map(c => c[i]);
+    const cats1h = mv === 'peso' && cats.length > 1 ? cats : [];
+    const Z = v.map((s, i) => filaNum(i).concat(cats1h.map(c => (s.variedad || '') === c ? peso : 0)));
+    const dist = (a, b) => Math.sqrt(a.reduce((t, x, q) => t + (x - b[q]) ** 2, 0));
+    let labels = new Array(n).fill(0), silScores = [], k = 1, kAuto = 1, metodo = '', silueta = null, porVariedad = null;
+    const todosIguales = Z.every(r => dist(r, Z[0]) < 1e-9);
+    const elegir = (X, kmx, kFijo, uno) => { // devuelve {labels, k, kAuto, scores, sil}
+      const nn = X.length; kmx = Math.min(kmx, nn - 1);
+      if (nn < 3 || kmx < 2 || X.every(r => dist(r, X[0]) < 1e-9)) return { labels: new Array(nn).fill(0), k: 1, kAuto: 1, scores: [], sil: null };
+      const sc = [], et = {};
+      if (uno) {
+        const c = clusterAuto(X.map(r => [r[0]]), { kMax: kmx, minFrac: 0, minHa: 0, pixelHa: 1 });
+        c.silScores.forEach(q => { sc.push({ k: q.k, s: q.s }); });
+        // etiquetas por k: se recalculan con ckmeans para poder fijar k a mano
+        const xs = X.map((r, i) => [r[0], i]).sort((a, b) => a[0] - b[0] || a[1] - b[1]), ck = ckmeans1d(Float64Array.from(xs, q => q[0]), kmx);
+        sc.forEach(q => { const ini = ck.cortes(q.k), lab = new Array(nn); ini.forEach((j, c2) => { const fin = c2 + 1 < q.k ? ini[c2 + 1] : nn; for (let t = j; t < fin; t++) lab[xs[t][1]] = c2; }); et[q.k] = lab; });
+      } else {
+        for (let kk = 2; kk <= kmx; kk++) {
+          const km = kmeans(X, kk, { seed: 11 + kk, reps: 10 }), cnt = new Array(kk).fill(0); km.labels.forEach(l => cnt[l]++);
+          if (cnt.some(c => c === 0)) continue; sc.push({ k: kk, s: silhouette(X, km.labels) }); et[kk] = km.labels;
+        }
+      }
+      if (!sc.length) return { labels: new Array(nn).fill(0), k: 1, kAuto: 1, scores: [], sil: null };
+      const best = sc.reduce((b, q) => !b || q.s > b.s + 1e-12 ? q : b, null), kA = best.k, kk = kFijo && et[kFijo] ? kFijo : kA;
+      return { labels: et[kk], k: kk, kAuto: kA, scores: sc, sil: sc.find(q => q.k === kk).s };
+    };
+    if (todosIguales) { metodo = 'sin diferencias'; }
+    else if (mv === 'dentro') {
+      metodo = 'k-means dentro de cada variedad'; let nx = 0; porVariedad = []; labels = new Array(n).fill(0);
+      cats.forEach(c => {
+        const idx = v.map((s, i) => i).filter(i => (v[i].variedad || '') === c), X = idx.map(i => filaNum(i));
+        const r = vars.length ? elegir(X, Math.min(kMax, idx.length - 1), null, vars.length === 1) : { labels: idx.map(() => 0), k: 1, scores: [], sil: null };
+        if (r.sil != null && r.sil < 0.25) { r.labels = idx.map(() => 0); r.k = 1; r.sinEstructura = true; } // silueta < 0,25: sin estructura clara dentro de la variedad, un solo grupo
+        idx.forEach((i, j) => labels[i] = nx + r.labels[j]); porVariedad.push({ variedad: c || '(sin variedad)', n: idx.length, k: r.k, silueta: r.sil, silScores: r.scores, sinEstructura: !!r.sinEstructura }); nx += r.k;
+      });
+      k = nx; kAuto = nx;
+      silueta = null; // la silueta se informa por variedad
+    } else {
+      const uno = vars.length === 1 && !cats1h.length; metodo = uno ? 'Ckmeans 1D (óptimo exacto)' : 'k-means++ (10 reinicios)';
+      const r = elegir(Z, kMax, o.kFijo, uno); labels = r.labels; k = r.k; kAuto = r.kAuto; silScores = r.scores; silueta = r.sil;
+    }
+    // grupos ordenados por el primer criterio numérico (o por variedad si solo hay variedad); G1 = el menor
+    const ids = [...new Set(labels)], clave = g => { const ii = v.map((s, i) => i).filter(i => labels[i] === g); return vars.length ? mean(ii.map(i => +v[i][vars[0]])) : (ii.length ? cats.indexOf(v[ii[0]].variedad || '') + ii[0] * 1e-6 : 0); };
+    const orden = ids.sort((a, b) => clave(a) - clave(b) || a - b), nuevo = new Map(orden.map((g, i) => [g, i + 1]));
+    const pm = (ii, q) => { const w = ii.filter(i => esNum(v[i][q])); const ha = w.map(i => +v[i].ha || 1); return w.length ? sum(w.map((i, j) => +v[i][q] * ha[j])) / sum(ha) : null; };
+    const grupos = orden.map(g => {
+      const ii = v.map((s, i) => i).filter(i => labels[i] === g), vh = new Map(); ii.forEach(i => vh.set(v[i].variedad || '(sin variedad)', (vh.get(v[i].variedad || '(sin variedad)') || 0) + (+v[i].ha || 0)));
+      return { id: nuevo.get(g), etiqueta: 'G' + nuevo.get(g), sectores: ii.map(i => v[i].id), nombres: ii.map(i => v[i].nombre), ha: +sum(ii.map(i => +v[i].ha || 0)).toFixed(2), variedades: [...vh.keys()], vigor: pm(ii, 'vigor'), suelo: pm(ii, 'suelo'), cv: pm(ii, 'cv'), kc: pm(ii, 'kc') };
+    });
+    return { ok: true, k: grupos.length, kAuto, silueta, silScores, grupos, asignacion: v.map((s, i) => ({ id: s.id, grupo: nuevo.get(labels[i]) })), excluidos: excl, vars, variedad: mv, metodo, homogeneo: grupos.length === 1, porVariedad, n, manual: !!(o.kFijo && o.kFijo === k && k !== kAuto) };
+  }
+
+  /* ---------------------------------------------------------------
      Sondas de capacitancia: consumo diario, líneas de gestión y FI
      --------------------------------------------------------------- */
   /**
@@ -1342,7 +1441,7 @@
     Ra, etoPM, u2From, evapValiantzas, evapVolumen, completarDia, serieTemporada, pef,
     afBrote, iaf, kcIAF, kcNDVI, INDICES, INDICES_CLAVES, bandasIndices, calcIndices, statsIndice, interpolarIDW, etapa, ETAPAS, FENO, FENO_S, UMBRALES_GDD, GDD_METODOS, gddDia, fenologiaDia, kcTabulado, sueloSector, balanceSuelo, turnoMes, reglasDefecto, pctEstrategia, kcDia, ppSistema, semanas, demanda,
     ofertaCanalDia, ofertaPozoDia, oferta, ofertaResumen, simular, optimizar, programa, capacidad,
-    kmeans, silhouette, ckmeans1d, silueta1D, suavizarPix, estandarizar, clusterAuto, idw, zonasSectores, suavizarZonas, resumenZonas, bordesZonas, gaussNorm, bilineal, remuestrearBilineal, umbralesMedias, clasificarUmbrales, sieve, puntoInteriorGrilla,
+    kmeans, silhouette, ckmeans1d, silueta1D, suavizarPix, estandarizar, clusterAuto, idw, zonasSectores, agruparSectores, PALETAS, colorPaleta, clasesPresentes, kMaxClases, suavizarZonas, resumenZonas, bordesZonas, gaussNorm, bilineal, remuestrearBilineal, umbralesMedias, clasificarUmbrales, sieve, puntoInteriorGrilla,
     claveCelda, mediasPorZona, etiquetasSuaves, distSegmento, distBorde, filtrarMargen, dilatarMascara, pctNubes, apilarTemporada, zonasTemporada, rampaDivergente, diferenciaCampos, puntosMuestreo, areaAnillo, simplificarDP, vectorizarZonas, laminaZona,
     procesarSonda, factorIrrigacion, frecuenciaSonda, tPareada, compararHistorico, recomendaciones, calcular
   };
