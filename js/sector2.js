@@ -145,18 +145,19 @@
     box.insertAdjacentHTML('afterend', `<p class="muted small" id="sp-evo-n">Media del ${esc(cap.D.nombre)} de cada zona (${zc.tipo === 'temporada' ? 'de temporada' : 'de ' + st.fecha}) aplicada a cada fecha calculada (${filas.length}); en cada fecha solo cuentan los píxeles sin nubes.</p>`);
   }
 
-  /* ---------- Puntos de muestreo ---------- */
-  function calcularPuntos(zc) {
-    const st = S(), s = A.spSector(), cap = zc.cap, px = [], py = [], lab = [], vals = [];
-    cap.pix.forEach((p, i) => { if (p[2] === zc.si && zc.zs.lab[i] != null && cap.vals[i] != null && isFinite(cap.vals[i])) { px.push(p[0]); py.push(p[1]); lab.push(zc.zs.lab[i]); vals.push(cap.vals[i]); } });
-    const pts = E.puntosMuestreo(px, py, lab, vals, cap.res, { n: st.nPts || 2 }), pr = Geo.projector(cap.epsg);
-    return pts.map((q, i) => { const [lon, lat] = pr.inv(q.x, q.y); return { n: i + 1, zona: q.zona, lat, lon, valor: q.valor, media: q.media, interior: q.interior, nombre: `${s.nombre} P${i + 1}` }; });
+  /* ---------- Puntos de muestreo (v2.6: ver js/puntos.js y js/muestreo.js) ---------- */
+  /** Pines con número de los conjuntos visibles del sector en el mapa del panel */
+  function dibujarPuntos() {
+    const st = S(), s = A.spSector(); if (!st || !st.lyrP || !s) return; st.lyrP.clearLayers();
+    A.muestreoSets(s.id).forEach(set => { if (set.ver) set.puntos.forEach(p => root.L.marker([p.lat, p.lon], { icon: A.pinIcon(p.n, A.colorCluster(p.zona, Math.max(2, set.k))), title: `P${p.n}`, riseOnHover: true }).bindPopup(`<b>${esc(s.nombre)} · punto ${p.n}</b><br>Zona Z${p.zona + 1} (${n0(p.zonaHa, 2)} ha)<br>${esc(set.etiqueta)}: ${n0(p.valor, 3)}<br>${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}`).addTo(st.lyrP)); });
   }
-  function dibujarPuntos(pts) {
-    const st = S(); if (!st || !st.lyrP) return; st.lyrP.clearLayers();
-    pts.forEach(p => L.marker([p.lat, p.lon], { interactive: false, icon: L.divIcon({ className: 'pm-pt', html: `<span>${p.n}</span>`, iconSize: [22, 22], iconAnchor: [11, 11] }) }).addTo(st.lyrP));
+  A.pm2Pintar = dibujarPuntos;
+  /** Contexto de zonas del panel para generar puntos: {sid, cap, zs, si, tipo, etiqueta, fecha} */
+  function ctxMuestreo(zc, s) {
+    if (!zc || !zc.zs) return null; const st = S(), nom = zc.cap.D ? zc.cap.D.nombre : '';
+    const etiqueta = zc.tipo === 'temporada' ? `${nom} · zonas de temporada (${zc.fechas.length} fechas, hasta ${zc.fechas[zc.fechas.length - 1]})` : `${nom} · ${zc.fechas[0]}`;
+    return { sid: s.id, nombre: s.nombre, cap: zc.cap, zs: zc.zs, si: zc.si, tipo: zc.tipo, etiqueta, fecha: zc.fechas[zc.fechas.length - 1], onPintar: dibujarPuntos };
   }
-  const filasPuntos = (pts, zc, s) => [['N°', 'Sector', 'Zona', 'Latitud', 'Longitud', `${zc.cap.D.nombre} del píxel`, 'Media de la zona', 'Fecha / temporada', 'Interior de la zona']].concat(pts.map(p => [p.n, s.nombre, 'Z' + (p.zona + 1), +p.lat.toFixed(7), +p.lon.toFixed(7), +p.valor.toFixed(4), +p.media.toFixed(4), zc.tipo === 'temporada' ? zc.fechas.join(' ') : zc.fechas[0], p.interior ? 'sí' : 'no (zona pequeña)']));
 
   /* ---------- Exportar zonas ---------- */
   /** Vectoriza las zonas de la grilla fina del sector: marching squares → Douglas–Peucker (~1 m) → lon/lat. items = [{polis:[{ext, holes}], props}] */
@@ -228,7 +229,7 @@
     const cal = A.spFechasCalc().slice().sort(), sel = new Set(seleccion(s.id)), zt = (A.P.ndvi.zonasTemporada || {})[s.id];
     const filasT = cal.map(f => { const e = A.entradaSerie(s.id, f), p = e && e.nubesPct, fin = A.P.finca || {}, fuera = (fin.inicio && f < fin.inicio) || (fin.fin && f > fin.fin); return `<label class="chk sm"><input type="checkbox" data-zt="${f}" ${sel.has(f) ? 'checked' : ''}><span>${f}${p != null ? ` · ${n0(p, 0)} % nubes` : ''}${fuera ? ' · fuera de la temporada' : ''}</span></label>`; }).join('');
     const resT = zt ? `<p class="small"><b>Guardadas:</b> k=${zt.k} (silueta ${n0(zt.silueta, 2)}${zt.manual ? ', k manual' : ', automático'}) · ${zt.n} píxeles comunes · ${zt.fechas.length} fechas (${zt.fechas.join(', ')}) · ${(E.INDICES[zt.indice] || {}).nombre || zt.indice} · ${zt.creado}</p>${zt.k > 1 || zt.silScores.length ? `<div class="sil-wrap">${A.silSvg({ k: zt.k, silScores: zt.silScores })}</div>` : ''}` : '';
-    const pts = st.puntosOn && zc && zc.zs ? calcularPuntos(zc) : null; if (pts) { st.pts = pts; dibujarPuntos(pts); } else if (st.lyrP) st.lyrP.clearLayers();
+    dibujarPuntos();
     const hayZ = zc && zc.zs;
     const abiertos = $$('details.sp-sec', box).map(d => d.open);
     box.innerHTML = `<details class="sp-sec" ${zt || st.zmodo === 'temporada' ? 'open' : ''}><summary>Zonas estables de temporada</summary>
@@ -236,25 +237,14 @@
         ${cal.length ? `<div class="sp-chk">${filasT}</div>` : '<p class="muted small">Calcula al menos 2 fechas despejadas (lista de abajo).</p>'}
         <div class="row wrap"><button class="btn sm primary" id="sp-ztb" ${sel.size >= 2 ? '' : 'disabled'}>Calcular zonas de temporada (${sel.size} fecha${sel.size === 1 ? '' : 's'})</button>${sel.size < 2 ? '<span class="muted small">Marca al menos 2 fechas.</span>' : ''}</div>${resT}</details>
       <details class="sp-sec" open><summary>Evolución por zona</summary>${hayZ ? '<div id="sp-evo" class="sp-evo"></div>' : '<p class="muted small">Necesita zonas en pantalla.</p>'}</details>
-      <details class="sp-sec" ${pts ? 'open' : ''}><summary>Puntos de muestreo</summary>
-        <div class="row wrap"><label class="fld inline"><span>Puntos por zona</span><select data-pm-n>${[1, 2, 3].map(n => `<option value="${n}" ${(st.nPts || 2) === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label><button class="btn sm ${pts ? 'on' : ''}" id="sp-pm" ${hayZ ? '' : 'disabled'}>${pts ? 'Recalcular' : 'Puntos de muestreo'}</button>${pts ? '<button class="btn sm" id="sp-pm-x">Ocultar</button>' : ''}</div>
-        ${pts ? `<p class="muted small">En cada zona: píxeles con valor más cercano a la media de la zona y a ≥ 1 píxel del borde de la zona, separados al menos 20 m.</p><div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>N°</th><th>Zona</th><th>Latitud</th><th>Longitud</th><th>${esc(zc.cap.D.nombre)}</th></tr></thead><tbody>${pts.map(p => `<tr><td><b>${p.n}</b></td><td>Z${p.zona + 1}</td><td>${p.lat.toFixed(6).replace('.', ',')}</td><td>${p.lon.toFixed(6).replace('.', ',')}</td><td>${n0(p.valor, 3)}${p.interior ? '' : ' <small class="muted" title="Zona pequeña: sin píxeles a 1 píxel del borde">*</small>'}</td></tr>`).join('')}</tbody></table></div>
-        <div class="row wrap"><button class="btn sm" data-pm-x="csv">CSV</button><button class="btn sm" data-pm-x="xlsx">Excel</button><button class="btn sm" data-pm-x="gpx">GPX</button></div>` : ''}</details>
+      <details class="sp-sec" ${A.muestreoSets(s.id).length ? 'open' : ''}><summary>Puntos de muestreo</summary><div id="sp-pm-box"></div></details>
       <details class="sp-sec"><summary>Exportar zonas</summary>
         <p class="muted small">Vectoriza las zonas de la grilla fina (marching squares, simplificación de ~1 m, recorte a la grilla del polígono). Atributos: sector, zona, media, mín., máx., ha, Kc, fecha, k y silueta.</p>
         <div class="row wrap"><button class="btn sm" data-ex="geojson" ${hayZ ? '' : 'disabled'}>GeoJSON</button><button class="btn sm" data-ex="kml" ${hayZ ? '' : 'disabled'}>KML</button><button class="btn sm" data-ex="shp" ${hayZ ? '' : 'disabled'}>Shapefile (.zip)</button><button class="btn sm" data-ex="png" ${hayZ || st.leyenda ? '' : 'disabled'}>PNG del mapa</button></div></details>`;
     if (abiertos.length) $$('details.sp-sec', box).forEach((d, i) => { if (abiertos[i] != null) d.open = abiertos[i]; });
     $$('[data-zt]', box).forEach(c => c.onchange = () => { st.tsel = new Set($$('[data-zt]', box).filter(x => x.checked).map(x => x.dataset.zt)); render(zc); });
     const bz = $('#sp-ztb', box); if (bz) bz.onclick = calcularTemporada;
-    const nsel = $('[data-pm-n]', box); if (nsel) nsel.onchange = () => { st.nPts = +nsel.value; if (st.puntosOn) render(zc); };
-    const bp = $('#sp-pm', box); if (bp) bp.onclick = () => { st.puntosOn = true; render(zc); };
-    const bx = $('#sp-pm-x', box); if (bx) bx.onclick = () => { st.puntosOn = false; st.pts = null; render(zc); };
-    $$('[data-pm-x]', box).forEach(b => b.onclick = async () => {
-      const q = st.pts; if (!q) return; const filas = filasPuntos(q, zc, s), nom = `puntos_muestreo_${slug(s.nombre)}`;
-      if (b.dataset.pmX === 'csv') IO.download(nom + '.csv', '﻿' + filas.map(r => r.map(c => { const t = typeof c === 'number' ? String(c).replace('.', ',') : String(c ?? ''); return /[;"\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; }).join(';')).join('\r\n'), 'text/csv;charset=utf-8');
-      else if (b.dataset.pmX === 'xlsx') await IO.exportXLSX(nom + '.xlsx', { 'Puntos de muestreo': filas });
-      else IO.download(nom + '.gpx', X.gpx(q.map(p => ({ lat: p.lat, lon: p.lon, nombre: p.nombre, desc: `Zona Z${p.zona + 1} · ${zc.cap.D.nombre} ${p.valor.toFixed(3)} (media de la zona ${p.media.toFixed(3)})` })), `Puntos de muestreo ${s.nombre}`), 'application/gpx+xml');
-    });
+    A.muestreoUI($('#sp-pm-box', box), ctxMuestreo(zc, s), s);
     $$('[data-ex]', box).forEach(b => b.onclick = () => exportar(b.dataset.ex));
     if (hayZ) evolucion(zc);
   }

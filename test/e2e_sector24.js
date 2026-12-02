@@ -43,12 +43,12 @@ const { chromium } = require('playwright'), fs = require('fs');
   await p.evaluate(() => document.querySelector('.sp-b').scrollTo(0, 0)); await p.screenshot({ path: '/home/claude/v24_05_diferencia.png' });
   // volver a zonas (fecha) y muestreo
   await p.click('[data-sp="m:zonas"]'); await p.waitForTimeout(1500);
-  await p.evaluate(() => { document.querySelectorAll('.sp-sec').forEach(d => d.open = true); }); await p.click('#sp-pm'); await p.waitForTimeout(1500);
-  console.log('puntos', await p.evaluate(() => (APP.spS().pts || []).map(q => q.n + ':Z' + (q.zona + 1) + ':' + q.valor.toFixed(3)).join(' ')));
+  await p.evaluate(() => { document.querySelectorAll('.sp-sec').forEach(d => d.open = true); }); await p.fill('#sp-pm-box [data-pm="n"]', '7'); await p.dispatchEvent('#sp-pm-box [data-pm="n"]', 'change'); await p.click('#sp-pm-box [data-pm="gen"]'); await p.waitForSelector('#sp-pm-box [data-pmx="gpx"]'); await p.waitForTimeout(1500);
+  console.log('puntos', await p.evaluate(() => ((APP.P.muestreo[APP.spSector().id] || [{ puntos: [] }])[0].puntos).map(q => q.n + ':Z' + (q.zona + 1) + ':' + q.valor.toFixed(3)).join(' ')));
   await p.evaluate(() => document.querySelector('.sp-b').scrollTo(0, 0)); await p.screenshot({ path: '/home/claude/v24_06_puntos.png' });
   const bajar = async (sel, nombre) => { const [d] = await Promise.all([p.waitForEvent('download', { timeout: 60000 }), p.click(sel)]); const path = '/home/claude/v24_' + d.suggestedFilename(); await d.saveAs(path); console.log('descarga', d.suggestedFilename(), fs.statSync(path).size, 'bytes'); return path; };
-  await bajar('[data-pm-x="csv"]'); await bajar('[data-pm-x="gpx"]');
-  try { await bajar('[data-pm-x="xlsx"]'); } catch (e) { console.log('xlsx', e.message.slice(0, 80)); }
+  await bajar('#sp-pm-box [data-pmx="csv"]'); await bajar('#sp-pm-box [data-pmx="gpx"]');
+  try { await bajar('#sp-pm-box [data-pmx="xlsx"]'); } catch (e) { console.log('xlsx', e.message.slice(0, 80)); }
   const gj = await bajar('[data-ex="geojson"]'); const J = JSON.parse(fs.readFileSync(gj, 'utf8')); console.log('GeoJSON válido (JSON) features', J.features.length, JSON.stringify(J.features.map(f => f.properties)).slice(0, 400));
   await bajar('[data-ex="kml"]'); await bajar('[data-ex="shp"]'); t = t0(); await bajar('[data-ex="png"]'); T.png_ms = t0() - t;
   console.log('tiempos', JSON.stringify(T)); console.log('ERR', JSON.stringify(errs)); await b.close();

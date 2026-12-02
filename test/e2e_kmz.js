@@ -7,7 +7,7 @@ const { chromium } = require('playwright'), fs = require('fs'), path = require('
   const ctx = await b.newContext({ viewport: { width: 1280, height: 950 }, ignoreHTTPSErrors: true, acceptDownloads: true }), p = await ctx.newPage();
   const errs = []; p.on('pageerror', e => errs.push('PAGEERR ' + e.message)); p.on('console', m => { if (m.type() === 'error' && !/ERR_|net::|Failed to load resource|tile/.test(m.text())) errs.push('CONSOLE ' + m.text().slice(0, 300)); });
   await p.goto(URL); await p.waitForSelector('#lg-nombre'); await p.fill('#lg-nombre', 'X'); await p.click('#lg-localform button'); await p.waitForSelector('#btn-demo'); await p.click('#btn-demo'); await p.waitForTimeout(1000);
-  console.log('version', await p.evaluate(() => APP.VERSION)); assert.strictEqual(await p.evaluate(() => APP.VERSION), '2.5.0');
+  console.log('version', await p.evaluate(() => APP.VERSION)); assert.strictEqual(await p.evaluate(() => APP.VERSION), '2.6.0');
   await p.evaluate(() => location.hash = 'suelo'); await p.waitForSelector('#b-cemk'); await p.waitForSelector('.leaflet-container'); await p.waitForTimeout(2500);
   const btn = t => p.click(`.modal-f button:has-text("${t}")`);
   const subir = async f => { const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('#b-cemk')]); await fc.setFiles(path.join(D, f)); };

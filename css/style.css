@@ -450,3 +450,7 @@ body.solo-lectura .leaflet-pm-toolbar { pointer-events: none; opacity: .55; }
 .agr summary { cursor: pointer; font-weight: 800; font-size: .86rem; }
 .det-zonas { margin: 10px 0; }
 @media (max-width: 560px) { .sp-mapa { height: 240px; } .sp-b { padding: 8px 10px 28px; } }
+
+/* v2.6 · pines de puntos de muestreo y calicatas */
+.pin-ico { background: none; border: none; filter: drop-shadow(0 1px 2px rgba(0,0,0,.45)); }
+.pin-ico svg { display: block; }

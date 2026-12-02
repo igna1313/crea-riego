@@ -80,7 +80,11 @@
     capas.sectores = L.featureGroup().addTo(map);
     capas.ndvi = L.layerGroup(); capas.clusters = L.layerGroup(); capas.cem = L.layerGroup(); capas.zonas = L.layerGroup();
     capas.etiquetas = L.layerGroup(); capas.bordes = L.layerGroup();
-    capas.control = L.control.layers(capas.base, { 'Etiquetas': etiquetas, 'Sectores': capas.sectores, 'Índice (píxeles)': capas.ndvi, 'Clusters de vigor': capas.clusters, 'CEM suelo': capas.cem, 'Zonas de manejo': capas.zonas }, { collapsed: true }).addTo(map);
+    // Puntos de muestreo y de referencia (calicatas): capas que el usuario puede ocultar; el estado se recuerda mientras la app está abierta
+    const tmp = (root.APP && root.APP.temp) || {}; capas.muestreo = L.layerGroup(); capas.refs = L.layerGroup();
+    if (tmp.verPM !== false) capas.muestreo.addTo(map); if (tmp.verRef !== false) capas.refs.addTo(map);
+    map.on('overlayadd overlayremove', e => { const T = (root.APP && root.APP.temp); if (!T) return; if (e.layer === capas.muestreo) T.verPM = e.type === 'overlayadd'; if (e.layer === capas.refs) T.verRef = e.type === 'overlayadd'; });
+    capas.control = L.control.layers(capas.base, { 'Etiquetas': etiquetas, 'Sectores': capas.sectores, 'Índice (píxeles)': capas.ndvi, 'Clusters de vigor': capas.clusters, 'CEM suelo': capas.cem, 'Zonas de manejo': capas.zonas, 'Puntos de muestreo': capas.muestreo, 'Puntos de referencia (calicatas)': capas.refs }, { collapsed: true }).addTo(map);
     L.control.scale({ imperial: false }).addTo(map);
     try { map.pm.setLang('es'); } catch (e) { }
     map.pm.addControls({ position: 'topleft', drawMarker: false, drawCircleMarker: false, drawPolyline: false, drawCircle: false, drawText: false, drawRectangle: true, drawPolygon: true, editMode: true, dragMode: false, cutPolygon: false, removalMode: true, rotateMode: false });
@@ -441,5 +445,5 @@
     return { fecha: op.fecha, epsg: epsgOut, res: resM, pix, porSector };
   }
 
-  root.Geo = { LIB, STAC, areaHa, anillos, dentro, dentroGeom, bboxGeoms, centroide, ensureProj4, projector, epsgUTM, ensureLeaflet, pmActivo, initMap, dibujarSectores, encuadrar, irA, capaPixeles, capaImagenes, capaLineas, capaPuntos, mostrarCapa, etiquetasSectores, rellenoSectores, buscarLugar, leerPoligonos, buscarEscenas, ndviEscena, indicesEscena, nubesSectorEscena, ndviDesdeArchivo, grillaSectores, puntosDesdeRaster, colorVariedad, get map() { return map; } };
+  root.Geo = { capa: n => capas[n], LIB, STAC, areaHa, anillos, dentro, dentroGeom, bboxGeoms, centroide, ensureProj4, projector, epsgUTM, ensureLeaflet, pmActivo, initMap, dibujarSectores, encuadrar, irA, capaPixeles, capaImagenes, capaLineas, capaPuntos, mostrarCapa, etiquetasSectores, rellenoSectores, buscarLugar, leerPoligonos, buscarEscenas, ndviEscena, indicesEscena, nubesSectorEscena, ndviDesdeArchivo, grillaSectores, puntosDesdeRaster, colorVariedad, get map() { return map; } };
 })(window);

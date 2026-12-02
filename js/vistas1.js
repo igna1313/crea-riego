@@ -119,6 +119,7 @@
       Geo.dibujarSectores(A.P.sectores);
       if (A.P.sectores.some(s => s.geom)) Geo.encuadrar(); else Geo.irA(+A.P.finca.lat, +A.P.finca.lon, 15);
       pintarCapas(false);
+      if (A.pintarPuntosMapa) A.pintarPuntosMapa();
       return true;
     } catch (e) {
       console.error(e);

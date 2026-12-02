@@ -1,0 +1,165 @@
+/* CREA RIEGO · Puntos de muestreo (por sector y fecha, guardados en el proyecto) y puntos de referencia / calicatas.
+ * Cálculo en js/muestreo.js. Aquí: guardado en P.muestreo / P.puntosRef, pines con número en el mapa principal y en el del sector,
+ * tabla, comparación con calicatas y exportación (CSV, Excel, GPX, KML). */
+(function (root) {
+  'use strict';
+  const A = root.APP, Geo = root.Geo, IO = root.IO, X = root.Exportar, M = root.Muestreo;
+  const { $, $$, esc, n0, toast } = A;
+  const xml = t => String(t == null ? '' : t).replace(/[<>&"']/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' }[c]));
+  const slug = t => String(t || 'puntos').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '') || 'puntos';
+  const fc = (v, d) => v == null || !isFinite(v) ? '' : n0(v, d);
+  const ML = () => { A.P.muestreo = A.P.muestreo && typeof A.P.muestreo === 'object' ? A.P.muestreo : {}; return A.P.muestreo; };
+  const RF = () => { A.P.puntosRef = Array.isArray(A.P.puntosRef) ? A.P.puntosRef : []; return A.P.puntosRef; };
+  const MAX_SETS = 12;
+
+  /* ---------- Pin SVG con número ---------- */
+  function pinSVG(txt, color, forma) {
+    txt = String(txt); const fs = txt.length > 2 ? 9 : txt.length > 1 ? 11 : 13;
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="30" height="42" viewBox="0 0 30 42"><path d="M15 40C15 40 2 25 2 15a13 13 0 0 1 26 0c0 10-13 25-13 25z" fill="${color}" stroke="#fff" stroke-width="2"/>${forma === 'cuadrado' ? '<rect x="7" y="7" width="16" height="16" rx="3" fill="#fff"/>' : '<circle cx="15" cy="15" r="9" fill="#fff"/>'}<text x="15" y="${15 + fs * 0.36}" text-anchor="middle" font-family="Arial,sans-serif" font-size="${fs}" font-weight="800" fill="#1D3B33">${xml(txt)}</text></svg>`;
+  }
+  function pin(txt, color, forma) { return root.L.divIcon({ className: 'pin-ico', html: pinSVG(txt, color, forma), iconSize: [30, 42], iconAnchor: [15, 40], popupAnchor: [0, -36] }); }
+  A.pinIcon = pin; A.pinSVG = pinSVG;
+  const colorZona = (z, k) => A.colorCluster ? A.colorCluster(z, Math.max(2, k || 2)) : '#c0392b';
+  const COLOR_REF = '#8A5A2B';
+
+  /* ---------- Conjuntos de puntos de muestreo guardados ---------- */
+  A.muestreoSets = sid => (ML()[sid] || []);
+  /** Pone pines de un conjunto en un grupo de capas de Leaflet */
+  function pinesDe(set, nombre, grupo) {
+    set.puntos.forEach(p => root.L.marker([p.lat, p.lon], { icon: pin(p.n, colorZona(p.zona, set.k)), title: `P${p.n}`, riseOnHover: true }).bindPopup(popupPunto(set, p, nombre)).addTo(grupo));
+  }
+  const popupPunto = (set, p, nombre) => `<b>${esc(nombre || 'Sector')} · punto ${p.n}</b><br>Zona Z${p.zona + 1} (${n0(p.zonaHa, 2)} ha)<br>${esc(set.etiqueta)}: ${n0(p.valor, 3)}<br>${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}<br>UTM ${esc(p.huso || '')} ${n0(p.este, 0)} E ${n0(p.norte, 0)} N<br><small>${esc(set.fecha)}</small>`;
+  /** Dibuja en el mapa principal los conjuntos visibles y los puntos de referencia */
+  A.pintarPuntosMapa = function () {
+    const L = root.L, gm = Geo.capa && Geo.capa('muestreo'), gr = Geo.capa && Geo.capa('refs'); if (!L || !gm || !gr) return;
+    gm.clearLayers(); gr.clearLayers();
+    const P = A.P;
+    P.sectores.forEach(s => (ML()[s.id] || []).forEach(set => { if (set.ver) pinesDe(set, s.nombre, gm); }));
+    RF().forEach(r => { if ((P.puntosRefVer || {})[r.grupo] === false) return; L.marker([r.lat, r.lon], { icon: pin(r.n != null ? r.n : '·', COLOR_REF, 'cuadrado'), title: r.nombre, riseOnHover: true }).bindPopup(`<b>${esc(r.grupo)} · ${esc(r.nombre)}</b><br>${r.lat.toFixed(6)}, ${r.lon.toFixed(6)}`).addTo(gr); });
+  };
+
+  /* ---------- Generar y guardar ---------- */
+  function utm(lon, lat) { const e = Geo.epsgUTM(lon, lat), pr = Geo.projector(e), [x, y] = pr.fwd(lon, lat); return { huso: (e % 100) + (e < 32700 ? 'N' : 'S'), este: +x.toFixed(1), norte: +y.toFixed(1) }; }
+  /** Entrada {px, py, lab, vals, res} del sector de un contexto de zonas {cap, zs, si} */
+  function entradaGrilla(ctx) {
+    const cap = ctx.cap, px = [], py = [], lab = [], vals = [];
+    cap.pix.forEach((p, i) => { if (p[2] === ctx.si && ctx.zs.lab[i] != null && cap.vals[i] != null && isFinite(cap.vals[i])) { px.push(p[0]); py.push(p[1]); lab.push(ctx.zs.lab[i]); vals.push(cap.vals[i]); } });
+    return { px, py, lab, vals, res: cap.res };
+  }
+  /** Genera (sin guardar) los puntos de un contexto de zonas. prm = {modo: 'total'|'zona', n, sepM} */
+  A.generarMuestreo = async function (ctx, prm) {
+    await Geo.ensureProj4();
+    const G = entradaGrilla(ctx), areaHa = {}; ((ctx.zs.zonas || [])[ctx.si] || []).forEach(z => { areaHa[z.c] = z.areaHa; });
+    if (G.lab.length < 4) throw new Error('No hay píxeles con zona en este sector.');
+    const o = { sepM: Math.max(5, Math.min(300, +prm.sepM || 20)), areaHa };
+    if (prm.modo === 'zona') o.porZona = Math.max(1, Math.min(5, Math.floor(+prm.n || 1))); else o.total = Math.max(1, Math.min(20, Math.floor(+prm.n || 1)));
+    const r = M.generar(G, o), pr = Geo.projector(ctx.cap.epsg), k = Math.max(2, ...r.zonas.map(z => z.zona + 1));
+    const puntos = r.puntos.map(q => { const [lon, lat] = pr.inv(q.x, q.y), u = utm(lon, lat); return { n: q.n, zona: q.zona, lat: +lat.toFixed(7), lon: +lon.toFixed(7), valor: +q.valor.toFixed(4), mediana: +q.mediana.toFixed(4), zonaHa: +q.areaHa.toFixed(3), manchaHa: +q.manchaHa.toFixed(3), dBordeM: Math.round(q.dBordeM), huso: u.huso, este: u.este, norte: u.norte, x: +q.x.toFixed(1), y: +q.y.toFixed(1) }; });
+    return { id: 'm' + Date.now().toString(36), sid: ctx.sid, fecha: ctx.fecha, creado: new Date().toISOString().slice(0, 10), fuente: ctx.tipo, etiqueta: ctx.etiqueta, indice: ctx.cap.D ? ctx.cap.D.nombre : '', epsg: ctx.cap.epsg, modo: prm.modo, n: +prm.n, sepM: o.sepM, k, ver: true, faltan: r.faltan, zonas: r.zonas.map(z => ({ zona: z.zona, areaHa: +z.areaHa.toFixed(3), cuota: z.cuota, colocados: z.colocados, nManchas: z.nManchas, manchaHa: +z.manchaHa.toFixed(3) })), puntos };
+  };
+  /** Guarda el conjunto en el proyecto (reemplaza el del mismo sector, fuente y fecha) y deja visible solo este */
+  A.guardarMuestreo = function (sid, set) {
+    const L = ML(); L[sid] = (L[sid] || []).filter(s => !(s.fuente === set.fuente && s.etiqueta === set.etiqueta && s.fecha === set.fecha));
+    L[sid].forEach(s => { s.ver = false; }); L[sid].unshift(set); if (L[sid].length > MAX_SETS) L[sid].length = MAX_SETS;
+    if (A.bitacora) A.bitacora('suelo', `Generó ${set.puntos.length} puntos de muestreo (${set.etiqueta}, ${set.modo === 'zona' ? set.n + ' por zona' : set.n + ' en total'}) en ${(A.P.sectores.find(s => s.id === sid) || {}).nombre || sid}`);
+    A.cambio(); A.pintarPuntosMapa(); return set;
+  };
+
+  /* ---------- Exportación ---------- */
+  const COLS = ['N°', 'Sector', 'Zona', 'Superficie de la zona (ha)', 'Latitud', 'Longitud', 'Huso UTM', 'Este (m)', 'Norte (m)', 'Valor', 'Mediana de la zona', 'Mancha mayor (ha)', 'Distancia al borde de la mancha (m)', 'Origen', 'Fecha'];
+  const filas = (set, s) => [COLS].concat(set.puntos.map(p => [p.n, s.nombre, 'Z' + (p.zona + 1), p.zonaHa, p.lat, p.lon, p.huso, p.este, p.norte, p.valor, p.mediana, p.manchaHa, p.dBordeM, set.etiqueta, set.fecha]));
+  const aCSV = f => '﻿' + f.map(r => r.map(c => { const t = typeof c === 'number' ? String(c).replace('.', ',') : String(c ?? ''); return /[;"\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; }).join(';')).join('\r\n');
+  const descP = (set, p) => `Zona Z${p.zona + 1} (${n0(p.zonaHa, 2)} ha) · ${set.etiqueta}: ${n0(p.valor, 3)} · UTM ${p.huso} ${n0(p.este, 0)} E ${n0(p.norte, 0)} N`;
+  A.kmlPuntos = (pts, nombre) => `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${xml(nombre)}</name>${pts.map(p => `<Placemark><name>${xml(p.nombre)}</name><description>${xml(p.desc || '')}</description><Point><coordinates>${p.lon},${p.lat},0</coordinates></Point></Placemark>`).join('')}</Document></kml>`;
+  A.exportarMuestreo = async function (set, s, tipo) {
+    const nom = `puntos_muestreo_${slug(s.nombre)}_${set.fecha}`, pts = set.puntos.map(p => ({ lat: p.lat, lon: p.lon, nombre: `${s.nombre} P${p.n}`, desc: descP(set, p) }));
+    if (tipo === 'csv') IO.download(nom + '.csv', aCSV(filas(set, s)), 'text/csv;charset=utf-8');
+    else if (tipo === 'xlsx') await IO.exportXLSX(nom + '.xlsx', { 'Puntos de muestreo': filas(set, s), 'Zonas': [['Zona', 'Superficie (ha)', 'Puntos pedidos', 'Puntos colocados', 'Manchas', 'Mancha mayor (ha)']].concat(set.zonas.map(z => ['Z' + (z.zona + 1), z.areaHa, z.cuota, z.colocados, z.nManchas, z.manchaHa])) });
+    else if (tipo === 'gpx') IO.download(nom + '.gpx', X.gpx(pts, `Puntos de muestreo ${s.nombre}`), 'application/gpx+xml');
+    else if (tipo === 'kml') IO.download(nom + '.kml', A.kmlPuntos(pts, `Puntos de muestreo ${s.nombre}`), 'application/vnd.google-earth.kml+xml');
+  };
+
+  /* ---------- Interfaz de puntos de muestreo (panel del sector y vista Suelo) ---------- */
+  A.temp.pm = A.temp.pm || { modo: 'total', n: 6, nz: 2, sep: 20 };
+  /**
+   * Dibuja los controles, la lista de conjuntos guardados del sector y la tabla del conjunto activo.
+   * ctx = {sid, nombre, cap, zs, si, tipo, etiqueta, fecha, onPintar} | null (sin zonas).
+   */
+  A.muestreoUI = function (box, ctx, sector) {
+    if (!box) return; const st = A.temp.pm, sid = sector.id, sets = A.muestreoSets(sid);
+    if (!st.act || !sets.some(x => x.id === st.act)) st.act = (sets.find(x => x.ver) || sets[0] || {}).id;
+    const set = sets.find(x => x.id === st.act);
+    const pintar = () => { A.pintarPuntosMapa(); if (ctx && ctx.onPintar) ctx.onPintar(); else if (A.pm2Pintar) A.pm2Pintar(); };
+    const nIn = st.modo === 'zona' ? `<input type="number" data-pm="n" min="1" max="5" step="1" value="${Math.min(5, st.nz)}">` : `<input type="number" data-pm="n" min="1" max="20" step="1" value="${Math.min(20, st.n)}">`;
+    const refs = RF(), tabla = set ? `<div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>N°</th><th>Zona</th><th>Superficie de la zona</th><th>Latitud</th><th>Longitud</th><th>UTM (huso, este, norte)</th><th>${esc(set.indice || 'Valor')}</th></tr></thead><tbody>${set.puntos.map(p => `<tr data-pn="${p.n}"><td><b>${p.n}</b></td><td><i class="sw" style="background:${colorZona(p.zona, set.k)}"></i>Z${p.zona + 1}</td><td>${n0(p.zonaHa, 2)} ha</td><td>${p.lat.toFixed(6).replace('.', ',')}</td><td>${p.lon.toFixed(6).replace('.', ',')}</td><td>${esc(p.huso)} · ${n0(p.este, 0)} · ${n0(p.norte, 0)}</td><td>${n0(p.valor, 3)}</td></tr>`).join('')}</tbody></table></div>
+      <p class="muted small">Zonas: ${set.zonas.map(z => `Z${z.zona + 1} ${n0(z.areaHa, 2)} ha → ${z.colocados} punto${z.colocados === 1 ? '' : 's'}${z.cuota !== z.colocados ? ` (pedidos ${z.cuota})` : ''}`).join(' · ')}.${set.faltan ? ` <span class="sol">No cupieron ${set.faltan} punto(s) con la separación de ${set.sepM} m.</span>` : ''}</p>
+      <div class="row wrap"><button class="btn sm" data-pmx="csv">CSV</button><button class="btn sm" data-pmx="xlsx">Excel</button><button class="btn sm" data-pmx="gpx">GPX</button><button class="btn sm" data-pmx="kml">KML</button>${refs.length && ctx ? '<button class="btn sm" data-pmx="cmp">Comparar con calicatas</button>' : ''}</div><div data-pmcmp></div>` : '';
+    box.innerHTML = `<p class="muted small">Elige cuántos puntos quieres en <b>todo el sector</b> (se reparten entre las zonas según su superficie, mínimo 1 por zona si alcanzan) o cuántos <b>por zona</b>. En cada zona se usa su mancha contigua más grande y el punto cae donde el valor está más cerca de la mediana de la zona y lejos del borde.</p>
+      <div class="row wrap"><label class="fld inline"><span>Cantidad</span><select data-pm="modo"><option value="total" ${st.modo === 'total' ? 'selected' : ''}>Total por sector</option><option value="zona" ${st.modo === 'zona' ? 'selected' : ''}>Por zona</option></select></label><label class="fld inline"><span>${st.modo === 'zona' ? 'Puntos por zona (1–5)' : 'Puntos en el sector (1–20)'}</span>${nIn}</label><label class="fld inline"><span>Separación mínima (m)</span><input type="number" data-pm="sep" min="5" max="300" step="5" value="${st.sep}"></label><button class="btn sm primary" data-pm="gen" ${ctx ? '' : 'disabled'}>${set ? 'Generar de nuevo' : 'Generar puntos'}</button></div>
+      ${ctx ? `<p class="muted small">Zonas: ${esc(ctx.etiqueta)}.</p>` : '<p class="muted small">Necesita zonas en pantalla para este sector (calcula el índice o importa CEM).</p>'}
+      ${sets.length ? `<div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Guardados en este sector</th><th>Fecha</th><th>Puntos</th><th>En el mapa</th><th></th></tr></thead><tbody>${sets.map(x => `<tr class="${x.id === st.act ? 'sel' : ''}" data-set="${esc(x.id)}"><td>${esc(x.etiqueta)}</td><td>${esc(x.fecha)}</td><td>${x.puntos.length} (${x.modo === 'zona' ? x.n + ' por zona' : x.n + ' en total'}, ≥ ${x.sepM} m)</td><td><input type="checkbox" data-pver="${esc(x.id)}" ${x.ver ? 'checked' : ''}></td><td><button class="icon-btn" data-pdel="${esc(x.id)}" title="Eliminar">×</button></td></tr>`).join('')}</tbody></table></div>` : ''}
+      ${tabla}`;
+    const rd = () => A.muestreoUI(box, ctx, sector);
+    $$('[data-pm="modo"]', box).forEach(e => e.onchange = () => { st.modo = e.value; rd(); });
+    $$('[data-pm="n"]', box).forEach(e => e.onchange = () => { const v = Math.max(1, Math.min(st.modo === 'zona' ? 5 : 20, Math.floor(+e.value || 1))); if (st.modo === 'zona') st.nz = v; else st.n = v; e.value = v; });
+    $$('[data-pm="sep"]', box).forEach(e => e.onchange = () => { st.sep = Math.max(5, Math.min(300, +e.value || 20)); e.value = st.sep; });
+    const g = $('[data-pm="gen"]', box); if (g) g.onclick = async () => {
+      g.disabled = true; g.textContent = 'Calculando…';
+      try { const n = st.modo === 'zona' ? st.nz : st.n, ns = await A.generarMuestreo(ctx, { modo: st.modo, n, sepM: st.sep }); A.guardarMuestreo(sid, ns); st.act = ns.id; if (ctx.onPintar) ctx.onPintar(); toast(`${ns.puntos.length} puntos de muestreo en ${sector.nombre}${ns.faltan ? ` (no cupieron ${ns.faltan})` : ''}`); }
+      catch (e) { console.error(e); toast(e.message, 'error'); }
+      rd();
+    };
+    $$('[data-set]', box).forEach(tr => tr.onclick = e => { if (e.target.closest('[data-pver],[data-pdel]')) return; st.act = tr.dataset.set; rd(); });
+    $$('[data-pver]', box).forEach(c => c.onchange = () => { sets.find(x => x.id === c.dataset.pver).ver = c.checked; A.cambio(); pintar(); });
+    $$('[data-pdel]', box).forEach(b => b.onclick = () => { ML()[sid] = sets.filter(x => x.id !== b.dataset.pdel); A.cambio(); pintar(); rd(); });
+    $$('[data-pn]', box).forEach(tr => tr.onclick = () => { const p = set.puntos.find(q => q.n === +tr.dataset.pn); if (p && Geo.map && ctx && ctx.alMapa) ctx.alMapa(p); else if (p && Geo.map) Geo.map.setView([p.lat, p.lon], Math.max(Geo.map.getZoom(), 17)); });
+    $$('[data-pmx]', box).forEach(b => b.onclick = async () => {
+      if (b.dataset.pmx === 'cmp') return comparar(box.querySelector('[data-pmcmp]'), ctx, set, sector);
+      try { await A.exportarMuestreo(set, sector, b.dataset.pmx); } catch (e) { toast('No se pudo exportar: ' + e.message, 'error'); }
+    });
+  };
+  /** Compara las calicatas / puntos de referencia con los puntos sugeridos (zona en que cae cada una y distancia al punto sugerido más cercano de su zona) */
+  A.compararCalicatas = async function (ctx, set) {
+    await Geo.ensureProj4(); const pr = Geo.projector(ctx.cap.epsg), G = entradaGrilla(ctx);
+    const refs = RF().filter(r => (A.P.puntosRefVer || {})[r.grupo] !== false), rp = refs.map(r => { const [x, y] = pr.fwd(r.lon, r.lat); return { x, y }; });
+    const res = M.compararRefs(rp, G, set.puntos.map(p => ({ n: p.n, zona: p.zona, x: p.x, y: p.y })));
+    return refs.map((r, i) => Object.assign({ ref: r }, res[i]));
+  };
+  async function comparar(el, ctx, set, sector) {
+    const rows = (await A.compararCalicatas(ctx, set)).filter(r => r.zona != null), z = r => 'Z' + (r.zona + 1);
+    if (!rows.length) { el.innerHTML = '<p class="muted small">Ninguna calicata cae dentro de este sector.</p>'; return; }
+    const d = rows.filter(r => r.dZona != null).map(r => r.dZona), md = d.length ? d.reduce((a, b) => a + b, 0) / d.length : null;
+    el.innerHTML = `<h4>Calicatas dentro del sector frente a los puntos sugeridos</h4><div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Calicata</th><th>Zona en que cae</th><th>Punto sugerido más cercano de su zona</th><th>Distancia</th><th>Punto sugerido más cercano (cualquier zona)</th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(r.ref.grupo)} ${esc(r.ref.nombre)}</td><td>${z(r)}</td><td>${r.nZona != null ? 'P' + r.nZona : '–'}</td><td>${r.dZona != null ? n0(r.dZona, 0) + ' m' : '–'}</td><td>${r.nMin != null ? 'P' + r.nMin + ' (' + n0(r.dMin, 0) + ' m)' : '–'}</td></tr>`).join('')}</tbody></table></div>${md != null ? `<p class="muted small">${rows.length} calicata(s) en el sector · distancia media al punto sugerido de su zona: ${n0(md, 0)} m.</p>` : ''}`;
+  }
+
+  /* ---------- Puntos de referencia / calicatas ---------- */
+  /** Guarda (o reemplaza) un grupo de puntos de referencia. items = [{nombre, lon, lat, props}]; campoNum = campo que lleva la numeración (opcional). Devuelve cuántos guardó */
+  A.puntosRefAgregar = function (grupo, items, campoNum) {
+    const P = A.P, ya = RF().filter(r => r.grupo === grupo).length; P.puntosRef = RF().filter(r => r.grupo !== grupo);
+    const nuevos = items.map((it, i) => {
+      const num = campoNum && it.props && it.props[campoNum] != null ? parseFloat(String(it.props[campoNum]).replace(',', '.')) : parseFloat(String(it.nombre).replace(',', '.'));
+      const n = isFinite(num) ? Math.round(num) : i + 1, props = {}; Object.entries(it.props || {}).slice(0, 12).forEach(([k, v]) => { props[String(k).slice(0, 40)] = String(v).slice(0, 80); });
+      return { id: 'r' + Math.random().toString(36).slice(2, 8), grupo: String(grupo).slice(0, 60), n, nombre: String(it.nombre || n).slice(0, 60), lat: +(+it.lat).toFixed(7), lon: +(+it.lon).toFixed(7), props };
+    }).filter(r => isFinite(r.lat) && isFinite(r.lon)).sort((a, b) => a.n - b.n);
+    P.puntosRef.push(...nuevos); P.puntosRefVer = P.puntosRefVer || {}; P.puntosRefVer[grupo] = true;
+    if (A.bitacora) A.bitacora('suelo', `${ya ? 'Actualizó' : 'Importó'} ${nuevos.length} puntos de referencia «${grupo}»`);
+    A.pintarPuntosMapa(); return nuevos.length;
+  };
+  const filasRef = (rs) => { const u = r => utm(r.lon, r.lat); return [['Grupo', 'N°', 'Nombre', 'Latitud', 'Longitud', 'Huso UTM', 'Este (m)', 'Norte (m)']].concat(rs.map(r => { const q = u(r); return [r.grupo, r.n, r.nombre, r.lat, r.lon, q.huso, q.este, q.norte]; })); };
+  /** Tarjeta con la lista de puntos de referencia y su exportación (vista Suelo) */
+  A.puntosRefUI = function (el) {
+    if (!el) return; const P = A.P, rs = RF(); if (!rs.length) { el.innerHTML = ''; return; }
+    const grupos = [...new Set(rs.map(r => r.grupo))]; P.puntosRefVer = P.puntosRefVer || {};
+    el.innerHTML = A.card('Puntos de referencia / calicatas', `<p class="muted small">Puntos con nombre o número y sin valor de CEM (por ejemplo las calicatas propuestas). Se muestran en el mapa con su número y se guardan en el proyecto.</p>
+      ${grupos.map(g => { const l = rs.filter(r => r.grupo === g); return `<div class="row wrap"><label class="chk"><input type="checkbox" data-rgv="${esc(g)}" ${P.puntosRefVer[g] !== false ? 'checked' : ''}><span><b>${esc(g)}</b> · ${l.length} puntos</span></label><button class="btn sm" data-rgx="gpx" data-g="${esc(g)}">GPX</button><button class="btn sm" data-rgx="csv" data-g="${esc(g)}">CSV</button><button class="btn sm" data-rgx="kml" data-g="${esc(g)}">KML</button><button class="icon-btn" data-rgd="${esc(g)}" title="Eliminar el grupo">×</button></div>
+        <details class="sp-sec"><summary>Lista (${l.length})</summary><div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>N°</th><th>Nombre</th><th>Latitud</th><th>Longitud</th><th>UTM</th></tr></thead><tbody>${l.map(r => { let q = { huso: '', este: '', norte: '' }; try { q = utm(r.lon, r.lat); } catch (e) { /* proj4 aún no cargado */ } return `<tr data-rir="${esc(r.id)}"><td><b>${r.n}</b></td><td>${esc(r.nombre)}</td><td>${r.lat.toFixed(6).replace('.', ',')}</td><td>${r.lon.toFixed(6).replace('.', ',')}</td><td>${esc(q.huso)} · ${n0(q.este, 0)} · ${n0(q.norte, 0)}</td></tr>`; }).join('')}</tbody></table></div></details>`; }).join('')}`);
+    $$('[data-rgv]', el).forEach(c => c.onchange = () => { P.puntosRefVer[c.dataset.rgv] = c.checked; A.cambio(); A.pintarPuntosMapa(); });
+    $$('[data-rgd]', el).forEach(b => b.onclick = async () => { if (!await A.confirmar(`¿Eliminar los puntos de referencia <b>${esc(b.dataset.rgd)}</b>?`, 'Eliminar')) return; P.puntosRef = RF().filter(r => r.grupo !== b.dataset.rgd); A.cambio(); A.pintarPuntosMapa(); A.puntosRefUI(el); });
+    $$('[data-rgx]', el).forEach(b => b.onclick = async () => {
+      await Geo.ensureProj4(); const l = RF().filter(r => r.grupo === b.dataset.g), nom = 'puntos_ref_' + slug(b.dataset.g), pts = l.map(r => ({ lat: r.lat, lon: r.lon, nombre: `${r.grupo} ${r.nombre}`, desc: r.grupo }));
+      if (b.dataset.rgx === 'gpx') IO.download(nom + '.gpx', X.gpx(pts, b.dataset.g), 'application/gpx+xml'); else if (b.dataset.rgx === 'kml') IO.download(nom + '.kml', A.kmlPuntos(pts, b.dataset.g), 'application/vnd.google-earth.kml+xml'); else IO.download(nom + '.csv', aCSV(filasRef(l)), 'text/csv;charset=utf-8');
+    });
+    $$('[data-rir]', el).forEach(tr => tr.onclick = () => { const r = RF().find(x => x.id === tr.dataset.rir); if (r && Geo.map) Geo.map.setView([r.lat, r.lon], Math.max(Geo.map.getZoom(), 17)); });
+  };
+  A.pmFilasRef = filasRef;
+})(window);

@@ -94,8 +94,9 @@
     txt = String(txt).replace(/^﻿/, '');
     if (typeof DOMParser !== 'undefined') {
       const d = new DOMParser().parseFromString(txt, 'application/xml');
-      if (d.getElementsByTagName('parsererror').length) throw new Error('El KML tiene errores de formato XML');
-      return dom2arbol(d.documentElement);
+      if (!d.getElementsByTagName('parsererror').length) return dom2arbol(d.documentElement);
+      // ArcGIS exporta atributos con prefijos sin declarar (xsi:schemaLocation): el analizador estricto del navegador los rechaza; el mínimo los tolera
+      try { return xmlMini(txt); } catch (e) { throw new Error('El KML tiene errores de formato XML'); }
     }
     return xmlMini(txt);
   }
@@ -129,7 +130,8 @@
   function coords(txt) { return String(txt || '').trim().split(/\s+/).map(t => t.split(',').map(Number)).filter(a => a.length >= 2 && isFinite(a[0]) && isFinite(a[1]) && Math.abs(a[0]) <= 180 && Math.abs(a[1]) <= 90).map(a => [a[0], a[1]]); }
   /** Pares clave/valor de tablas HTML de la descripción (Google Earth, QGIS): <td>CEa</td><td>23.4</td> */
   function tablaDesc(html) {
-    const o = {}; String(html || '').replace(/<tr[^>]*>\s*<t[dh][^>]*>([\s\S]*?)<\/t[dh]>\s*<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi, (_, k, v) => { k = quitarHtml(k); if (k && !(k in o)) o[k] = quitarHtml(v); return ''; });
+    const o = {}, c = '((?:(?!<\\/?t[dhr][\\s>]|<\\/?table)[\\s\\S])*)'; // celdas sin tablas anidadas (ArcGIS anida una tabla dentro de otra)
+    String(html || '').replace(new RegExp('<tr[^>]*>\\s*<t[dh][^>]*>' + c + '</t[dh]>\\s*<t[dh][^>]*>' + c + '</t[dh]>', 'gi'), (_, k, v) => { k = quitarHtml(k); if (k && !(k in o)) o[k] = quitarHtml(v); return ''; });
     return o;
   }
   function estilos(raiz) {
@@ -143,8 +145,9 @@
   function parseKML(texto0) {
     const raiz = xml(texto0), E = estilos(raiz);
     const pms = [], overlays = [];
-    desc(raiz, 'Placemark').forEach(pm => {
-      const o = { nombre: texto(pm, 'name'), descripcion: texto(pm, 'description'), campos: {}, puntos: [], poligonos: [], color: null };
+    const lista = []; (function rec(n, ruta) { n.c.forEach(h => { if (h.n === 'Placemark') lista.push([h, ruta]); else if (h.n === 'Folder' || h.n === 'Document') rec(h, h.n === 'Folder' && texto(h, 'name') ? ruta.concat(texto(h, 'name')) : ruta); }); })(raiz, []);
+    lista.forEach(([pm, ruta]) => {
+      const o = { nombre: texto(pm, 'name'), descripcion: texto(pm, 'description'), campos: {}, puntos: [], poligonos: [], color: null, carpeta: ruta };
       desc(pm, 'Data').forEach(d => { const k = d.a.name; if (k) o.campos[k] = quitarHtml(texto(d, 'value')); });
       desc(pm, 'SimpleData').forEach(d => { const k = d.a.name; if (k) o.campos[k] = d.t.trim(); });
       if (o.descripcion) { const t = tablaDesc(o.descripcion); Object.keys(t).forEach(k => { if (!(k in o.campos)) o.campos[k] = t[k]; }); }
@@ -172,27 +175,37 @@
   }
 
   /* ---------------- Campos numéricos y valores ---------------- */
-  const PSEUDO_N = '(nombre del elemento)', PSEUDO_D = '(primer número de la descripción)';
+  const PSEUDO_N = '(nombre del elemento)', PSEUDO_D = '(primer número de la descripción)', PSEUDO_R = '(punto medio entre Lower y Upper)';
+  const sinTilde = t => String(t == null ? '' : t).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+  /** Campos que nunca son un valor de CEM: identificadores, superficies, perímetros, coordenadas, número de clase y límites (los límites se usan por su punto medio) */
+  const RE_NO_CEM = /^(fid|oid|objectid|gid|id|cat|has?|hectareas?|hectares?|area|areas|perimeter|perimetro|shape(_?(area|leng|length))?|clase|clases|class|este|norte|east|easting|north|northing|x|y|lat|latitud|lon|lng|longitud|elev|elevacion|z|n|no|nro|num|numero|lower|upper|inferior|superior|desde|hasta|lim_?inf|lim_?sup)$/;
+  const esNoCEM = k => RE_NO_CEM.test(sinTilde(k).replace(/[\s.°º]+/g, '_').replace(/^_+|_+$/g, '').replace(/_(\d+)$/, ''));
+  const RE_LOW = /^(lower|inferior|desde|lim_?inf|min(imo)?)$/, RE_UP = /^(upper|superior|hasta|lim_?sup|max(imo)?)$/, RE_CLASE = /^(clases?|class)$/;
+  const buscarCampo = (pm, re) => { const k = Object.keys(pm.campos).find(x => re.test(sinTilde(x))); return k ? pm.campos[k] : undefined; };
+  /** Rango de una clase: {lower, upper, v: punto medio, clase} si el elemento trae Lower y Upper numéricos; si no, null */
+  function rangoClase(pm) {
+    const lo = numEstricto(buscarCampo(pm, RE_LOW)), up = numEstricto(buscarCampo(pm, RE_UP)); if (!isFinite(lo) || !isFinite(up)) return null;
+    const cl = numEstricto(buscarCampo(pm, RE_CLASE));
+    return { lower: lo, upper: up, v: (lo + up) / 2, clase: isFinite(cl) ? cl : null };
+  }
   function valorPm(pm, clave, rango) {
+    if (clave === PSEUDO_R) { const r = rangoClase(pm); return r ? r.v : NaN; }
     if (clave === PSEUDO_N) { const v = rango ? numEstricto(pm.nombre, true) : NaN; return isFinite(v) ? v : primerNumero(pm.nombre, rango); }
     if (clave === PSEUDO_D) return primerNumero(pm.descripcion);
     return numEstricto(pm.campos[clave], rango);
   }
-  /** Campos con valores numéricos en ≥60 % de los elementos: [{clave, n, min, max, ejemplo}] */
+  /** Campos con valores numéricos en ≥60 % de los elementos: [{clave, n, min, max, ejemplo}]. Excluye identificadores, áreas y coordenadas; con Lower y Upper ofrece su punto medio */
   function camposNumericos(pms, rango) {
     const claves = new Set(); pms.forEach(p => Object.keys(p.campos).forEach(k => claves.add(k)));
-    const lista = [...claves, PSEUDO_N, PSEUDO_D], out = [];
-    lista.forEach(k => {
-      const vs = []; pms.forEach(p => { const v = valorPm(p, k, rango); if (isFinite(v)) vs.push(v); });
-      if (vs.length && vs.length >= 0.6 * pms.length) out.push({ clave: k, n: vs.length, min: Math.min(...vs), max: Math.max(...vs), ejemplo: vs[0] });
-    });
-    // El primer número de la descripción o del nombre solo se ofrece si no hay campos de datos propios
-    const reales = out.filter(c => c.clave !== PSEUDO_N && c.clave !== PSEUDO_D);
-    return reales.length ? reales : out;
+    const stats = k => { const vs = []; pms.forEach(p => { const v = valorPm(p, k, rango); if (isFinite(v)) vs.push(v); }); return vs.length && vs.length >= 0.6 * pms.length ? { clave: k, n: vs.length, min: Math.min(...vs), max: Math.max(...vs), ejemplo: vs[0] } : null; };
+    const rg = stats(PSEUDO_R); if (rg) return [rg];
+    const out = []; [...claves].filter(k => !esNoCEM(k)).forEach(k => { const x = stats(k); if (x) out.push(x); });
+    if (out.length) return out;
+    return [PSEUDO_N, PSEUDO_D].map(stats).filter(Boolean);
   }
   const RE_CEM = /cea|eca|cem|^ec|conduct|ms\/m/i;
   /** Adivina el campo de CEM por su nombre; null si ninguno coincide */
-  function adivinarCampo(campos) { const c = campos.find(x => RE_CEM.test(x.clave)); return c ? c.clave : null; }
+  function adivinarCampo(campos) { const r = campos.find(x => x.clave === PSEUDO_R); if (r) return r.clave; const c = campos.find(x => RE_CEM.test(x.clave)); return c ? c.clave : null; }
 
   /** Clases por color de polígono (sin valor numérico): [{color, n}] en orden de aparición */
   function clasesPorColor(pms) {
@@ -213,12 +226,16 @@
     const lat0 = opts.orig ? opts.orig[1] : rings[0][0][1], lon0 = opts.orig ? opts.orig[0] : rings[0][0][0], kX = kx(lat0);
     const m = rings.map(r => r.map(([lo, la]) => [(lo - lon0) * kX, (la - lat0) * KY]));
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; m[0].forEach(([x, y]) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); });
-    const out = [];
-    for (let x = Math.ceil(x0 / paso) * paso; x <= x1; x += paso) for (let y = Math.ceil(y0 / paso) * paso; y <= y1; y += paso) {
-      if (!enAnillos(x, y, m)) continue;
-      const lo = lon0 + x / kX, la = lat0 + y / KY;
-      if (opts.filtro && !opts.filtro(lo, la)) continue;
-      out.push({ lon: +lo.toFixed(7), lat: +la.toFixed(7) });
+    const out = [], aristas = []; m.forEach(r => { for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const a = r[i], b = r[j]; if (a[0] !== b[0]) aristas.push(a[0] < b[0] ? [a[0], a[1], b[0], b[1]] : [b[0], b[1], a[0], a[1]]); } });
+    // Línea vertical por columna de la grilla: cruces con las aristas (regla par-impar), de modo que el costo no depende de los puntos
+    for (let x = Math.ceil(x0 / paso) * paso; x <= x1; x += paso) {
+      const ys = []; for (const e of aristas) if (e[0] <= x && x < e[2]) ys.push(e[1] + (x - e[0]) * (e[3] - e[1]) / (e[2] - e[0]));
+      ys.sort((a, b) => a - b);
+      for (let q = 0; q + 1 < ys.length; q += 2) for (let y = Math.ceil(ys[q] / paso - 1e-9) * paso; y < ys[q + 1]; y += paso) {
+        const lo = lon0 + x / kX, la = lat0 + y / KY;
+        if (opts.filtro && !opts.filtro(lo, la)) continue;
+        out.push({ lon: +lo.toFixed(7), lat: +la.toFixed(7) });
+      }
     }
     return out;
   }
@@ -248,6 +265,88 @@
   function puntosDePuntos(pms, clave) {
     const out = []; pms.forEach(p => { if (!p.puntos.length) return; const v = valorPm(p, clave, false); if (!isFinite(v)) return; p.puntos.forEach(([lon, lat]) => out.push({ lat, lon, v })); });
     return out;
+  }
+
+  /* ---------------- Estructura de un archivo de ArcGIS / QGIS (carpetas, contornos, clases, puntos de referencia) ---------------- */
+  const shoelace = r => { let t = 0; for (let i = 0; i < r.length - 1; i++) t += r[i][0] * r[i + 1][1] - r[i + 1][0] * r[i][1]; return Math.abs(t) / 2; };
+  /** Superficie en ha de una lista de polígonos [[anillo exterior, huecos…]] en lon/lat (plano local equirrectangular, error < 0,1 % en un predio) */
+  function areaHa(pols) {
+    let a = 0; pols.forEach(rs => { const k = kx(rs[0][0][1]) * KY; a += shoelace(rs[0]) * k; rs.slice(1).forEach(h => { a -= shoelace(h) * k; }); });
+    return a / 10000;
+  }
+  const RE_CONTORNO = /contorno|l[ií]mite|limite|per[ií]metro|boundary|outline|sectores?\b|cuarteles?|potreros?|predio/i;
+  const numDe = t => { const m = /(\d+)\s*$/.exec(String(t)) || /(\d+)/.exec(String(t)); return m ? +m[1] : null; };
+  /** Profundidad que sugiere el nombre ("CEM 150", "CEa_75cm", "0-30 cm") → [desde, hasta] en cm, o null */
+  function profundidadDe(nombre) {
+    let m = /(\d{1,3})\s*[-–a]\s*(\d{1,3})\s*cm/i.exec(nombre); if (m && +m[2] > +m[1]) return [+m[1], +m[2]];
+    m = /(\d{2,3})\s*cm/i.exec(nombre) || /(?:cem|cea|eca|ec|ce)[\s_-]*(\d{2,3})(?!\d)/i.exec(nombre); return m && +m[1] >= 10 && +m[1] <= 300 ? [0, +m[1]] : null;
+  }
+  /** Número o nombre de sector de una subcarpeta ("CEM150_Parcela35_Sector3_Dic2018" → "3") */
+  function sectorDeCarpeta(nombre) { const m = /(?:sector|sect|cuartel|potrero|bloque)[\s_-]*0*(\d+)/i.exec(nombre) || /(?:^|[_\s-])s0*(\d+)(?:[_\s-]|$)/i.exec(nombre); return m ? m[1] : null; }
+  /**
+   * Analiza los placemarks y los reparte en: contornos (polígonos de sectores), capas (carpeta de primer nivel con polígonos de clases con Lower/Upper,
+   * uniendo sus subcarpetas por sector), grupos de puntos (con valor de CEM o de referencia / calicatas) y polígonos sueltos. No toca la geometría (solo la agrupa).
+   */
+  function analizarEstructura(pms) {
+    const grupos = new Map();
+    pms.forEach(p => { const clave = p.carpeta && p.carpeta.length ? p.carpeta.join(' / ') : ''; if (!grupos.has(clave)) grupos.set(clave, { ruta: p.carpeta || [], pms: [] }); grupos.get(clave).pms.push(p); });
+    const contornos = [], capasMap = new Map(), puntos = [], otros = [];
+    grupos.forEach((g, clave) => {
+      const pols = g.pms.filter(p => p.poligonos.length), pts = g.pms.filter(p => p.puntos.length && !p.poligonos.length);
+      const conRango = pols.filter(p => rangoClase(p));
+      if (conRango.length >= Math.max(1, pols.length * 0.6)) {
+        const top = g.ruta[0] || '(sin carpeta)'; if (!capasMap.has(top)) capasMap.set(top, { nombre: top, prof: profundidadDe(top), subs: [], pms: [] });
+        const L = capasMap.get(top); L.subs.push({ nombre: g.ruta.length > 1 ? g.ruta[g.ruta.length - 1] : top, sector: sectorDeCarpeta(g.ruta.slice(1).join(' ') || top), pms: conRango }); L.pms.push(...conRango);
+      } else if (pols.length && RE_CONTORNO.test(g.ruta.join(' '))) {
+        pols.forEach((p, i) => {
+          const id = buscarCampo(p, /^id$/) ?? (isFinite(numEstricto(p.nombre)) ? p.nombre : String(i + 1)), has = numEstricto(buscarCampo(p, /^(has?|hectareas?|hectares?|ha|superficie)$/));
+          contornos.push({ id: String(id), nombre: 'Sector ' + id, poligonos: p.poligonos, haArchivo: isFinite(has) ? has : null, haCalc: areaHa(p.poligonos), carpeta: g.ruta.join(' / '), color: p.color });
+        });
+      } else if (pts.length) {
+        const cands = camposNumericos(pts, false), guess = adivinarCampo(cands);
+        const campoNum = cands.length ? cands[0].clave : null;
+        puntos.push({ nombre: g.ruta[g.ruta.length - 1] || '(sin carpeta)', carpeta: clave, pms: pts, cands, campoCEM: guess, campoNumeracion: guess ? null : campoNum });
+      } else if (pols.length) otros.push({ nombre: g.ruta[g.ruta.length - 1] || '(sin carpeta)', pms: pols });
+    });
+    const capas = [...capasMap.values()].map(L => {
+      L.subs.sort((a, b) => (+a.sector || 0) - (+b.sector || 0) || a.nombre.localeCompare(b.nombre));
+      let lo = Infinity, hi = -Infinity; L.pms.forEach(p => { const r = rangoClase(p); lo = Math.min(lo, r.lower); hi = Math.max(hi, r.upper); }); L.rango = [lo, hi];
+      L.nPol = L.pms.reduce((a, p) => a + p.poligonos.length, 0); return L;
+    });
+    contornos.sort((a, b) => (+a.id || 0) - (+b.id || 0));
+    return { contornos, capas, puntos, otros, rica: !!(contornos.length || capas.length || puntos.some(g => !g.campoCEM)) };
+  }
+  /**
+   * Compara la superficie de los polígonos de clases de cada subcarpeta con la de los contornos que ocupa. La numeración de las subcarpetas
+   * («Sector3») NO tiene por qué coincidir con el Id del contorno, así que se asocian por posición: un contorno cuenta si contiene ≥ 10 % de los
+   * puntos de muestra de la subcarpeta. Devuelve [{capa, filas: [{sector, subcarpeta, haClases, haArchivo (suma de «Hectares»), contornos: [nombres], haContorno, difPct}]}]
+   */
+  function compararAreas(an) {
+    const cs = an.contornos.map(c => ({ c, pols: c.poligonos.map(rs => ({ rs, bb: bbox(rs[0]) })) }));
+    const dentro = (lo, la, x) => x.pols.some(p => lo >= p.bb[0] && lo <= p.bb[2] && la >= p.bb[1] && la <= p.bb[3] && enAnillos(lo, la, p.rs));
+    return an.capas.map(L => ({ capa: L.nombre, filas: L.subs.map(sb => {
+      const pols = sb.pms.flatMap(p => p.poligonos), cuenta = cs.map(() => 0); let tot = 0;
+      pols.forEach(rs => puntosEnAnillos(rs, 10, { orig: pols[0][0][0] }).forEach(q => { tot++; cs.forEach((x, i) => { if (dentro(q.lon, q.lat, x)) cuenta[i]++; }); }));
+      const ids = cs.map((x, i) => [x, cuenta[i] / (tot || 1)]).filter(([, f]) => f >= 0.1).map(([x]) => x.c);
+      const haClases = sb.pms.reduce((a, p) => a + areaHa(p.poligonos), 0), hz = sb.pms.map(p => numEstricto(buscarCampo(p, /^(hectares?|hectareas?|has?)$/))).filter(isFinite), haC = ids.reduce((a, c) => a + c.haCalc, 0);
+      return { sector: sb.sector, subcarpeta: sb.nombre, haClases, haArchivo: hz.length ? hz.reduce((a, b) => a + b, 0) : null, contornos: ids.map(c => c.nombre), haContorno: ids.length ? haC : null, difPct: ids.length ? (haClases - haC) / haC * 100 : null, clases: sb.pms.length };
+    }) }));
+  }
+  /** Clases de una capa [{sector, clase, lower, upper, v, ha}] (el valor es el punto medio entre Lower y Upper) */
+  function clasesDeCapa(L) {
+    const out = []; L.subs.forEach(sb => sb.pms.forEach(p => { const r = rangoClase(p); out.push({ sector: sb.sector, clase: r.clase, lower: r.lower, upper: r.upper, v: r.v, ha: +areaHa(p.poligonos).toFixed(4) }); })); return out;
+  }
+  /** Fracción (0–1) del polígono A (lista [[anillos]] en lon/lat) que cae dentro de la geometría GeoJSON B */
+  function fraccionDentro(polsA, geomB) {
+    if (!geomB) return 0; const pb = geomB.type === 'MultiPolygon' ? geomB.coordinates : [geomB.coordinates];
+    let tot = 0, dentro = 0; polsA.forEach(rs => puntosEnAnillos(rs, 10, { orig: polsA[0][0][0] }).forEach(q => { tot++; if (pb.some(b => enAnillos(q.lon, q.lat, b))) dentro++; }));
+    return tot ? dentro / tot : 0;
+  }
+  /** GeoJSON (Polygon o MultiPolygon) de una lista de polígonos [[anillos]] */
+  function aGeoJSON(pols) {
+    const orient = (r, ccw) => { let a = 0; for (let i = 0; i < r.length - 1; i++) a += r[i][0] * r[i + 1][1] - r[i + 1][0] * r[i][1]; return (a > 0) === ccw ? r : r.slice().reverse(); };
+    const ps = pols.map(rs => rs.map((r, i) => orient(r.map(([x, y]) => [+x.toFixed(7), +y.toFixed(7)]), i === 0)));
+    return ps.length === 1 ? { type: 'Polygon', coordinates: ps[0] } : { type: 'MultiPolygon', coordinates: ps };
   }
 
   /* ---------------- Imagen + leyenda ---------------- */
@@ -316,6 +415,6 @@
     return { mapa, sinCoincidencia: sin };
   }
 
-  const API = { leerZip, abrirKMZ, buscarImagen, mimeImg, xml, xmlMini, parseKML, numEstricto, primerNumero, valorPm, camposNumericos, adivinarCampo, clasesPorColor, puntosEnAnillos, estimarPuntos, puntosDePoligonos, puntosDePuntos, coloresDominantes, puntosDeImagen, resumenPuntos, claveSector, coincidirSectores, PSEUDO_N, PSEUDO_D, hex2rgb };
+  const API = { leerZip, abrirKMZ, buscarImagen, mimeImg, xml, xmlMini, parseKML, numEstricto, primerNumero, valorPm, camposNumericos, adivinarCampo, clasesPorColor, puntosEnAnillos, estimarPuntos, puntosDePoligonos, puntosDePuntos, coloresDominantes, puntosDeImagen, resumenPuntos, claveSector, coincidirSectores, PSEUDO_N, PSEUDO_D, PSEUDO_R, hex2rgb, rangoClase, areaHa, analizarEstructura, compararAreas, clasesDeCapa, fraccionDentro, aGeoJSON, profundidadDe, sectorDeCarpeta, esNoCEM };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.KML = API;
 })(typeof window !== 'undefined' ? window : globalThis);

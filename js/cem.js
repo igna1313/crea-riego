@@ -1,7 +1,7 @@
 /* CREA RIEGO · Suelo: mapas de CEM (conductividad eléctrica aparente), grilla de 10 m, grupos por silueta y zonas de manejo */
 (function (root) {
   'use strict';
-  const A = root.APP, E = root.Engine, C = root.Charts, Geo = root.Geo, IO = root.IO, K = root.KML;
+  const A = root.APP, E = root.Engine, C = root.Charts, Geo = root.Geo, IO = root.IO, K = root.KML, S = root.Estado;
   const { $, $$, esc, n0, ico, toast, card, cab, pedirArchivo, COL } = A;
   const RES = 10;
 
@@ -158,7 +158,7 @@
     const v = await A.modal({
       titulo: 'Resumen de la importación', ancho: true,
       html: `<p><b>${esc(c.nombre)}</b>${c.unidad ? ' (' + esc(c.unidad) + ')' : ''} · ${n0(r.total)} puntos leídos · <b>${n0(r.dentro)}</b> dentro de sectores${r.fuera ? ` · <span class="sol">${n0(r.fuera)} fuera de los sectores</span>` : ''}</p>
-        <ul class="lista-res">${r.porSector.map(s => `<li><b>${esc(s.nombre)}</b>: ${n0(s.n)} puntos · ${esc(c.nombre)} ${rangoTxt(s.min, s.max)}${u}</li>`).join('')}</ul>
+        <ul class="lista-res">${r.porSector.map(s => { const sc = A.P.sectores.find(x => x.id === s.id), cub = c.porClases && c.resM && sc && +sc.areaHa > 0 ? s.n * c.resM * c.resM / 10000 : null; return `<li><b>${esc(s.nombre)}</b>: ${n0(s.n)} puntos · ${esc(c.nombre)} ${rangoTxt(s.min, s.max)}${u}${cub != null ? ` · clases cubren ${n0(cub, 2)} ha de ${n0(+sc.areaHa, 2)} ha del polígono (${n0(cub / sc.areaHa * 100, 0)} %)` : ''}</li>`; }).join('')}</ul>
         ${r.porSector.length < A.P.sectores.filter(s => s.geom).length ? `<p class="muted small">${A.P.sectores.filter(s => s.geom).length - r.porSector.length} sector(es) quedan sin datos en esta capa.</p>` : ''}
         ${c.avisos ? c.avisos.map(a => `<p class="aviso sol small">${esc(a)}</p>`).join('') : ''}${nota ? `<p class="muted small">${esc(nota)}</p>` : ''}`,
       botones: [{ txt: 'Cancelar', v: 'null', cls: 'ghost' }, { txt: 'Importar capa', v: 'ok', cls: 'primary' }]
@@ -208,7 +208,7 @@
   }
 
   /* ---------- KMZ / KML ---------- */
-  const nomCampo = k => k === K.PSEUDO_N || k === K.PSEUDO_D ? 'CEa' : k;
+  const nomCampo = k => k === K.PSEUDO_N || k === K.PSEUDO_D || k === K.PSEUDO_R ? 'CEa' : k;
   async function dialogoCampo(titulo, intro, cands, defNombre, defUnidad) {
     const adiv = K.adivinarCampo(cands) || cands[0].clave, o = { nombre: nomCampo(adiv).slice(0, 40) || defNombre, unidad: defUnidad, fecha: '' };
     let sel = adiv;
@@ -223,11 +223,15 @@
     return v === 'ok' ? Object.assign(o, { clave: sel }) : null;
   }
   async function importarKMZ() {
-    if (!A.P.sectores.some(s => s.geom)) return toast('Primero dibuja los sectores en el mapa', 'error');
     const f = await pedirArchivo('.kmz,.kml'); if (!f) return;
     try {
       toast('Leyendo el archivo…');
-      const k = await K.abrirKMZ(new Uint8Array(await f.arrayBuffer())), r = K.parseKML(k.kml);
+      const T = { t0: performance.now() }; A.temp.kmzTiempos = T;
+      const k = await K.abrirKMZ(new Uint8Array(await f.arrayBuffer())); T.zip = performance.now() - T.t0;
+      const r = K.parseKML(k.kml); T.parse = performance.now() - T.t0 - T.zip;
+      const an = K.analizarEstructura(r.placemarks); T.analisis = performance.now() - T.t0 - T.zip - T.parse;
+      if (an.rica) return await asistenteKMZ(f, an, r, T);
+      if (!A.P.sectores.some(s => s.geom)) return toast('Primero dibuja los sectores en el mapa', 'error');
       const pts = r.placemarks.filter(p => p.puntos.length), pols = r.placemarks.filter(p => p.poligonos.length);
       const opc = []; if (pts.length) opc.push(['puntos', `Puntos medidos (${n0(pts.length)})`]); if (pols.length) opc.push(['poligonos', `Polígonos de clases o zonas (${n0(pols.length)})`]); if (r.overlays.length) opc.push(['imagen', `Imágenes georreferenciadas (${r.overlays.length})`]);
       if (!opc.length) return toast('El archivo no tiene puntos, polígonos ni imágenes con coordenadas', 'error');
@@ -250,7 +254,7 @@
   async function kmzPoligonos(f, pms) {
     const cands = K.camposNumericos(pms, true), filtro = filtroCaja(cajaSectores(0.004));
     let o, valores = null, avisos = [], clases = false;
-    if (cands.length) o = await dialogoCampo('Importar CEM desde KMZ (polígonos por clases)', `${esc(f.name)} · ${n0(pms.length)} polígonos. Cada polígono se llena con puntos cada 5 m con su valor (un rango como «10-15» usa el punto medio).`, cands, 'CEa', 'mS/m');
+    if (cands.length) o = await dialogoCampo('Importar CEM desde KMZ (polígonos por clases)', `${esc(f.name)} · ${n0(pms.length)} polígonos. Cada polígono se llena con puntos cada 5 m con su valor (un rango como «10-15», o Lower y Upper, usa el punto medio).`, cands, 'CEa', 'mS/m');
     else {
       const cl = K.clasesPorColor(pms);
       if (cl.length < 2) return toast('Los polígonos no traen un valor numérico (nombre, datos extendidos o descripción) ni colores distintos', 'error');
@@ -332,12 +336,13 @@
     lyRefs.addTo(map);
   }
   const origenTxt = c => ({ raster: 'GeoTIFF' + (c.resM ? ` (${n0(c.resM, 1)} m)` : ''), clases: 'KMZ por clases', sector: 'valor único por sector', imagen: 'imagen + leyenda' }[c.origen] || (/\.km[lz]$/i.test(c.archivo || '') ? 'KMZ puntos' : 'puntos'));
-  async function agregarCapa(c) {
-    const P = A.P; migrar(P);
+  async function agregarCapa(c, op) {
+    const P = A.P; migrar(P); op = op || {};
     if (!await confirmarResumen(c)) return false;
     { const base = c.nombre; let k = 2; while (P.cem.capas.some(x => x.nombre === c.nombre)) c.nombre = (base.slice(0, 34) + ' (' + k++ + ')'); }
     let id = 'cem' + (P.cem.capas.length + 1); while (P.cem.capas.some(x => x.id === id)) id += 'b';
     P.cem.capas.push(Object.assign({ id, importado: new Date().toISOString() }, c));
+    if (op.sinConstruir) { A.temp.cemSel = A.temp.cemSel || id; if (A.bitacora) A.bitacora('suelo', `Importó capa de CEM «${c.nombre}» (${c.puntos.length} puntos, ${c.origen})`); return id; }
     await construir();
     A.temp.fuenteMapa = 'cem'; A.temp.cemSel = id; A.temp.verCapa = 'valores';
     if (A.bitacora) A.bitacora('suelo', `Importó capa de CEM «${c.nombre}» (${c.puntos.length} puntos, ${c.origen})`);
@@ -345,6 +350,77 @@
     const r = c.resumen || {}; toast(`Capa «${c.nombre}» importada: ${n0(r.dentro != null ? r.dentro : c.puntos.length)} puntos en sectores${r.fuera ? ` (${n0(r.fuera)} fuera)` : ''}`);
     return true;
   }
+
+  /* ---------- Asistente para archivos de ArcGIS / QGIS con carpetas ---------- */
+  const haTxt = v => v == null ? '–' : n0(v, 2) + ' ha';
+  async function asistenteKMZ(f, an, r, T) {
+    const P = A.P, exist = P.sectores.filter(s => s.geom);
+    an.contornos.forEach(c => {
+      c.geom = K.aGeoJSON(c.poligonos);
+      const sol = exist.map(s => ({ s, fr: K.fraccionDentro(c.poligonos, s.geom) })).filter(x => x.fr > 0.05).sort((a, b) => b.fr - a.fr)[0];
+      c.solape = sol || null; c.accion = sol ? (sol.fr >= 0.5 ? 'actualizar' : 'crear') : 'crear';
+    });
+    const cmp = K.compararAreas(an), refs = an.puntos.filter(g => !g.campoCEM), cemPts = an.puntos.filter(g => g.campoCEM);
+    const sec = an.contornos.length ? `<h4>Sectores desde los contornos</h4>
+      <label class="chk"><input type="checkbox" data-w="sec" checked><span>Crear o actualizar sectores desde «${esc(an.contornos[0].carpeta)}» (${an.contornos.length} contornos)</span></label>
+      <div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Sector</th><th>Superficie calculada</th><th>Has del archivo</th><th>Diferencia</th><th>Acción</th></tr></thead><tbody>${an.contornos.map((c, i) => `<tr><td><b>${esc(c.nombre)}</b></td><td>${haTxt(c.haCalc)}</td><td>${haTxt(c.haArchivo)}</td><td>${c.haArchivo ? n0((c.haCalc - c.haArchivo) / c.haArchivo * 100, 1) + ' %' : '–'}</td><td><select data-acc="${i}"><option value="crear" ${c.accion === 'crear' ? 'selected' : ''}>Crear sector nuevo</option>${c.solape ? `<option value="actualizar" ${c.accion === 'actualizar' ? 'selected' : ''}>Actualizar «${esc(c.solape.s.nombre)}» (se superpone ${n0(c.solape.fr * 100, 0)} %)</option>` : ''}<option value="ignorar">Ignorar</option></select></td></tr>`).join('')}</tbody></table></div>
+      ${exist.length ? `<p class="muted small">Ya hay ${exist.length} sector(es) en el proyecto. Si actualizas uno, se reemplaza su polígono (se conservan nombre, variedad y datos); conviene recalcular después los mapas satelitales de ese sector.</p>` : ''}` : '';
+    const capasH = an.capas.length ? `<h4>Capas de CEM</h4><div class="fgrid"><label class="fld"><span>Unidad</span><input data-w="unidad" maxlength="12" value="mS/m"></label><label class="fld"><span>Fecha de la medición</span><input type="date" data-w="fecha"></label></div>
+      ${an.capas.map((L, i) => `<label class="chk"><input type="checkbox" data-wc="${i}" checked><span><b>${esc(L.nombre)}</b> · ${L.prof ? `profundidad ${L.prof[0]}–${L.prof[1]} cm · ` : ''}${L.subs.length} subcarpeta(s) · ${n0(L.pms.length)} clases (${n0(L.nPol)} polígonos) · rango de clases ${n0(L.rango[0], 1)} a ${n0(L.rango[1], 1)}</span></label>`).join('')}
+      <p class="muted small">Cada carpeta de primer nivel es una capa distinta; sus subcarpetas se unen y cada polígono toma el punto medio entre Lower y Upper (se guardan también la clase y el rango).</p>
+      <details class="sp-sec"><summary>Superficie de las clases frente al polígono de cada sector</summary><div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Capa</th><th>Subcarpeta</th><th>Contorno(s) que ocupa</th><th>Superficie de las clases</th><th>«Hectares» del archivo</th><th>Superficie de los contornos</th><th>Dif.</th></tr></thead><tbody>${cmp.flatMap(c => c.filas.map(x => `<tr><td>${esc(c.capa)}</td><td>${esc(x.subcarpeta)}</td><td>${esc(x.contornos.join(' + ') || '–')}</td><td>${haTxt(x.haClases)}</td><td>${haTxt(x.haArchivo)}</td><td>${haTxt(x.haContorno)}</td><td>${x.difPct == null ? '–' : n0(x.difPct, 1) + ' %'}</td></tr>`)).join('')}</tbody></table></div><p class="aviso sol small">Ojo: el número de la subcarpeta («Sector3») no es el mismo que el Id del contorno; los datos se asignan a cada sector por su posición, no por el nombre.</p></details>` : '';
+    const refH = refs.length ? `<h4>Puntos de referencia</h4>${refs.map((g, i) => `<label class="chk"><input type="checkbox" data-wr="${i}" checked><span><b>${esc(g.nombre)}</b> · ${g.pms.length} puntos sin valor de CEM${g.campoNumeracion ? ` · numeración: «${esc(g.campoNumeracion)}»` : ''}. Se guardan como puntos de referencia (calicatas), no como CEM.</span></label>`).join('')}` : '';
+    const cemP = cemPts.length ? `<p class="aviso sol small">También trae ${cemPts.map(g => `${g.pms.length} puntos con valor de CEM («${esc(g.nombre)}»)`).join(', ')}: impórtalos aparte con este mismo botón (el archivo solo con esos puntos).</p>` : '';
+    const v = await A.modal({
+      titulo: 'Contenido del archivo', ancho: true, html: `<p class="muted">${esc(f.name)} · ${n0(r.placemarks.length)} elementos · leído en ${n0((T.zip + T.parse + T.analisis) / 1000, 1)} s. Elige qué importar.</p>${sec}${capasH}${refH}${cemP}`,
+      botones: [{ txt: 'Cancelar', v: 'null', cls: 'ghost' }, { txt: 'Importar lo marcado', v: 'ok', cls: 'primary' }],
+      validar: (x, w) => {
+        const q = a => w.querySelector(a);
+        T.cfg = { sec: !!(q('[data-w="sec"]') && q('[data-w="sec"]').checked), acc: an.contornos.map((c, i) => (q(`[data-acc="${i}"]`) || {}).value || 'ignorar'), capas: an.capas.map((L, i) => !!(q(`[data-wc="${i}"]`) && q(`[data-wc="${i}"]`).checked)), refs: refs.map((g, i) => !!(q(`[data-wr="${i}"]`) && q(`[data-wr="${i}"]`).checked)), unidad: (q('[data-w="unidad"]') || { value: 'mS/m' }).value.trim().slice(0, 12), fecha: (q('[data-w="fecha"]') || { value: '' }).value };
+        const haySec = exist.length || (T.cfg.sec && T.cfg.acc.some(a => a !== 'ignorar'));
+        if (!T.cfg.sec && !T.cfg.capas.some(Boolean) && !T.cfg.refs.some(Boolean)) { toast('Marca al menos una opción', 'error'); return false; }
+        if (T.cfg.capas.some(Boolean) && !haySec) { toast('Para importar capas de CEM se necesitan sectores: marca «Crear sectores» o dibújalos antes', 'error'); return false; }
+      }
+    });
+    if (v !== 'ok') return;
+    const cfg = T.cfg; let nuevos = [], act = [];
+    // 1) sectores
+    if (cfg.sec) {
+      const sinSectores = !exist.length;
+      an.contornos.forEach((c, i) => {
+        if (cfg.acc[i] === 'ignorar') return;
+        if (cfg.acc[i] === 'actualizar' && c.solape) { const s = c.solape.s; s.geom = c.geom; if (!s.areaManual) s.areaHa = +c.haCalc.toFixed(3); act.push(s); }
+        else { const s = S.sectorNuevo({ nombre: c.nombre, geom: c.geom, areaHa: +c.haCalc.toFixed(3), notas: `Contorno del archivo ${f.name}` + (c.haArchivo ? ` (Has ${n0(c.haArchivo, 2)})` : '') }); P.sectores.push(s); nuevos.push(s); }
+      });
+      if (nuevos.length || act.length) {
+        if (A.sueloObsoleto) A.sueloObsoleto(); if (A.bitacora) A.bitacora('sectores', `Importó contornos de «${f.name}»: ${nuevos.length} sectores nuevos${act.length ? `, ${act.length} actualizados` : ''}`);
+        if (sinSectores && nuevos.length) { const cc = Geo.centroide(nuevos[0].geom); if (cc && (Math.abs(cc[0] - +P.finca.lon) > 0.05 || Math.abs(cc[1] - +P.finca.lat) > 0.05)) { P.finca.lon = +cc[0].toFixed(5); P.finca.lat = +cc[1].toFixed(5); } }
+        Geo.dibujarSectores(P.sectores); Geo.encuadrar(); A.cambio();
+      }
+    }
+    // 2) capas
+    T.capasHechas = [];
+    for (let i = 0; i < an.capas.length; i++) {
+      if (!cfg.capas[i]) continue; const L = an.capas[i], t1 = performance.now();
+      toast(`Generando puntos de «${L.nombre}»…`); await new Promise(rs => setTimeout(rs, 20));
+      const g = K.puntosDePoligonos(L.pms, K.PSEUDO_R, { paso: 5, max: 30000, filtro: filtroCaja(cajaSectores(0.004)) });
+      T.puntos = (T.puntos || 0) + performance.now() - t1;
+      const avisos = []; if (g.sinValor) avisos.push(`${g.sinValor} polígonos sin Lower/Upper se omitieron.`); if (g.paso > 5) avisos.push(`Se usó una grilla de ${n0(g.paso, 1)} m para no pasar de 30.000 puntos.`);
+      if (!g.puntos.length) { toast(`«${L.nombre}» no generó puntos dentro de los sectores`, 'error'); continue; }
+      const id = await agregarCapa({ nombre: L.nombre.slice(0, 40), unidad: cfg.unidad, origen: 'clases', porClases: true, rangoClases: true, resM: g.paso, fecha: cfg.fecha, puntos: g.puntos, archivo: f.name, avisos, profundidad: L.prof ? `${L.prof[0]}–${L.prof[1]} cm` : '', prof: L.prof || undefined, clases: K.clasesDeCapa(L) }, { sinConstruir: true });
+      if (id) T.capasHechas.push(id);
+    }
+    if (T.capasHechas.length) {
+      const t2 = performance.now(); toast('Calculando la grilla de suelo y los grupos por silueta…'); await new Promise(rs => setTimeout(rs, 20));
+      await construir(); T.construir = performance.now() - t2; A.temp.fuenteMapa = 'cem'; A.temp.cemSel = T.capasHechas[0]; A.temp.verCapa = 'valores';
+    }
+    // 3) puntos de referencia
+    refs.forEach((g, i) => { if (!cfg.refs[i]) return; const n = A.puntosRefAgregar ? A.puntosRefAgregar(g.nombre, g.pms.map(p => ({ nombre: p.nombre, lon: p.puntos[0][0], lat: p.puntos[0][1], props: p.campos })), g.campoNumeracion) : 0; T.refs = (T.refs || 0) + n; });
+    T.total = performance.now() - T.t0;
+    A.cambio(); A.vistas.suelo.render($('#view'));
+    toast(`Importado: ${nuevos.length ? nuevos.length + ' sectores nuevos' : ''}${act.length ? ', ' + act.length + ' actualizados' : ''}${T.capasHechas.length ? ' · ' + T.capasHechas.length + ' capas de CEM' : ''}${T.refs ? ' · ' + T.refs + ' puntos de referencia' : ''}`);
+  }
+  const claveSectorTxt = t => K.claveSector(t);
 
   /* ---------- Vista ---------- */
   A.vistas.suelo = {
@@ -355,12 +431,12 @@
         `<button class="btn primary" id="b-cem">${ico('subir')} CEM puntos (CSV / Excel)</button><button class="btn" id="b-cemk">${ico('subir')} Mapa KMZ / KML</button><button class="btn" id="b-cemr">${ico('subir')} Mapa CEM (GeoTIFF)</button>`) +
         `<div data-out="capas"></div><div data-out="refs"></div>
         <div class="grid2">${card('Mapa de suelo', `<div id="panel-capas"></div><div id="map-holder" class="map-holder"></div><p class="muted small">Toca un punto para ver el valor de cada capa, su grupo en el sector y su segmento del campo.</p>`, { cls: 'span2' })}</div>
-        <div data-out="sectores"></div><div data-out="zonas"></div>`;
+        <div data-out="sectores"></div><div data-out="muestreo"></div><div data-out="puntosref"></div><div data-out="zonas"></div>`;
       $('#b-cem').onclick = () => importarPuntos();
       $('#b-cemk').onclick = () => importarKMZ();
       $('#b-cemr').onclick = () => importarRaster();
       if (A.temp.verCapa === 'ninguna') A.temp.verCapa = 'valores';
-      A.montarMapa($('#map-holder')).then(ok => { if (ok) pintarRefs(); if (ok) A.panelCapas($('#panel-capas'), { extras: ['zonas'], soloCEM: !!capas().length && A.temp.fuenteMapa !== 'indice', onCambio: () => this.salidasSector() }); });
+      A.montarMapa($('#map-holder')).then(ok => { if (ok) pintarRefs(); if (ok) A.panelCapas($('#panel-capas'), { extras: ['zonas'], soloCEM: !!capas().length && A.temp.fuenteMapa !== 'indice', onCambio: () => { this.salidasSector(); this.salidasMuestreo(); } }); });
       this.salidas();
     },
     salidas() {
@@ -377,7 +453,22 @@
         $('#b-cem-csv').onclick = () => exportarCSV();
       }
       this.salidasRefs();
-      this.salidasSector(); this.salidasZonas();
+      this.salidasSector(); this.salidasMuestreo(); if (A.puntosRefUI) A.puntosRefUI($('[data-out="puntosref"]')); this.salidasZonas();
+    },
+    /** Puntos de muestreo sobre las zonas de CEM (silueta) de la capa elegida, por sector */
+    salidasMuestreo() {
+      const P = A.P, o = $('[data-out="muestreo"]'); if (!o) return;
+      const cs = capas().filter(c => P.cem.grilla && P.cem.grilla.vals[c.id]); if (!cs.length || !A.muestreoUI) { o.innerHTML = ''; return; }
+      const c = cs.find(x => x.id === A.temp.cemSel) || cs[0], con = P.sectores.filter(s => P.cem.porSector[s.id] && P.cem.porSector[s.id][c.id] && P.cem.porSector[s.id][c.id].grupos);
+      if (!con.length) { o.innerHTML = ''; return; }
+      if (!root.proj4) { o.innerHTML = ''; Geo.ensureProj4().then(() => this.salidasMuestreo()).catch(() => { }); return; } // las zonas suaves necesitan proj4
+      const sSel = con.find(s => s.id === A.temp.secPm) || con.find(s => s.id === A.temp.secCem) || con[0]; A.temp.secPm = sSel.id;
+      o.innerHTML = card(`Puntos de muestreo en las zonas de CEM · ${esc(c.nombre)}`, `<div class="row wrap"><label class="fld inline"><span>Sector</span><select data-pms>${con.map(s => `<option value="${esc(s.id)}" ${s.id === sSel.id ? 'selected' : ''}>${esc(s.nombre)}</option>`).join('')}</select></label></div><div id="pm-cem"></div>`);
+      $('[data-pms]', o).onchange = e => { A.temp.secPm = e.target.value; this.salidasMuestreo(); };
+      const prev = A.temp.cemSel; A.temp.cemSel = c.id; const cap = A.cemDescriptor(); A.temp.cemSel = prev;
+      const zs = cap && A.zonasSuaves(cap, 'grupos'), si = cap ? cap.sids.indexOf(sSel.id) : -1, ok = zs && si >= 0 && zs.zonas[si];
+      const ctx = ok ? { sid: sSel.id, nombre: sSel.nombre, cap, zs, si, tipo: 'cem', etiqueta: `Suelo · ${/cem/i.test(c.nombre) ? c.nombre : 'CEM ' + c.nombre}${c.profundidad ? ' (' + c.profundidad + ')' : ''}`, fecha: c.fecha || String(c.importado || new Date().toISOString()).slice(0, 10), onPintar: () => A.pintarPuntosMapa() } : null;
+      A.muestreoUI($('#pm-cem', o), ctx, sSel);
     },
     salidasRefs() {
       const P = A.P, o = $('[data-out="refs"]'); if (!o) return;

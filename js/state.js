@@ -226,6 +226,16 @@
     if (N.cem && N.cem.capas && !Array.isArray(N.cem.capas)) N.cem.capas = [];
     if (N.cem && Array.isArray(N.cem.capas)) N.cem.capas = N.cem.capas.filter(esObj).slice(0, 20).map(c => { c.nombre = txt(c.nombre, 40); c.unidad = txt(c.unidad, 12); c.id = txt(c.id, 20); c.puntos = Array.isArray(c.puntos) ? c.puntos.filter(q => esObj(q) && isFinite(+q.lat) && isFinite(+q.lon) && isFinite(+q.v)).slice(0, 60000) : []; return c; });
     if (N.cem && N.cem.refs != null) N.cem.refs = Array.isArray(N.cem.refs) ? N.cem.refs.filter(r => esObj(r) && Array.isArray(r.bounds) && r.bounds.length === 4 && r.bounds.every(x => isFinite(+x)) && (r.url == null || /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+\/=]+$/.test(r.url))).slice(0, 10).map(r => ({ id: txt(r.id, 20), nombre: txt(r.nombre, 40), bounds: r.bounds.map(Number), op: Math.min(1, Math.max(0.1, +r.op || 0.7)), ver: r.ver !== false, archivo: txt(r.archivo, 80), guardada: !!r.url, url: r.url || undefined })) : [];
+    // Puntos de referencia (calicatas) y puntos de muestreo guardados (v2.6)
+    const num = (x, d) => isFinite(+x) ? +x : (d == null ? null : d);
+    if (N.puntosRef != null) N.puntosRef = Array.isArray(N.puntosRef) ? N.puntosRef.filter(r => esObj(r) && isFinite(+r.lat) && isFinite(+r.lon) && Math.abs(+r.lat) <= 90 && Math.abs(+r.lon) <= 180).slice(0, 3000).map(r => ({ id: txt(r.id, 20), grupo: txt(r.grupo, 60), n: num(r.n), nombre: txt(r.nombre, 60), lat: +r.lat, lon: +r.lon, props: esObj(r.props) ? Object.fromEntries(Object.entries(r.props).slice(0, 12).map(([k, v]) => [txt(k, 40), txt(v, 80)])) : {} })) : [];
+    if (N.puntosRefVer != null && !esObj(N.puntosRefVer)) N.puntosRefVer = {};
+    if (N.muestreo != null) {
+      const m = esObj(N.muestreo) ? N.muestreo : {}; N.muestreo = {};
+      Object.keys(m).slice(0, 500).forEach(sid => { if (!Array.isArray(m[sid]) || ['__proto__', 'constructor', 'prototype'].includes(sid)) return; N.muestreo[txt(sid, 20)] = m[sid].filter(x => esObj(x) && Array.isArray(x.puntos)).slice(0, 12).map(x => ({ id: txt(x.id, 20), sid: txt(x.sid, 20), fecha: txt(x.fecha, 12), creado: txt(x.creado, 12), fuente: txt(x.fuente, 12), etiqueta: txt(x.etiqueta, 120), indice: txt(x.indice, 40), epsg: num(x.epsg), modo: x.modo === 'zona' ? 'zona' : 'total', n: num(x.n, 1), sepM: num(x.sepM, 20), k: num(x.k, 2), ver: !!x.ver, faltan: num(x.faltan, 0),
+        zonas: (Array.isArray(x.zonas) ? x.zonas : []).filter(esObj).slice(0, 12).map(z => ({ zona: num(z.zona, 0), areaHa: num(z.areaHa, 0), cuota: num(z.cuota, 0), colocados: num(z.colocados, 0), nManchas: num(z.nManchas, 0), manchaHa: num(z.manchaHa, 0) })),
+        puntos: x.puntos.filter(p => esObj(p) && isFinite(+p.lat) && isFinite(+p.lon)).slice(0, 100).map(p => ({ n: num(p.n, 0), zona: num(p.zona, 0), lat: +p.lat, lon: +p.lon, valor: num(p.valor, 0), mediana: num(p.mediana, 0), zonaHa: num(p.zonaHa, 0), manchaHa: num(p.manchaHa, 0), dBordeM: num(p.dBordeM, 0), huso: txt(p.huso, 4), este: num(p.este, 0), norte: num(p.norte, 0), x: num(p.x, 0), y: num(p.y, 0) })) })); });
+    }
     ['__proto__', 'constructor', 'prototype'].forEach(k => { delete N[k]; });
     return N;
   }
