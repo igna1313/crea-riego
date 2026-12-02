@@ -19,6 +19,8 @@
   const capas = () => (A.P.cem && A.P.cem.capas) || [];
   /** Paleta elegida para los mapas de CEM (P.cem.paleta): espectral | viridis | suelo | grises */
   A.paletaCEM = () => { const p = A.P && A.P.cem && A.P.cem.paleta; return p && E.PALETAS[p] ? p : 'espectral'; };
+  /** Escala de color de los mapas de CEM (P.cem.escala): sector (por defecto, p2–p98 de cada sector) | campo (p2–p98 de todo el campo) | cuantiles (ecualización por histograma del campo) */
+  A.escalaCEM = () => { const e = A.P && A.P.cem && A.P.cem.escala; return e === 'campo' || e === 'cuantiles' ? e : 'sector'; };
   function defCapa(c, vals) {
     const vs = (vals || []).filter(v => v != null && isFinite(v));
     return { nombre: c.nombre, titulo: 'Conductividad eléctrica aparente del suelo', unidad: c.unidad || '', rampa: A.paletaCEM(), bajo: 'CEM baja', alto: 'CEM alta', rango: vs.length ? [E.quantile(vs, 0.02), E.quantile(vs, 0.98)] : [0, 1] };
@@ -83,17 +85,27 @@
   function redondear(st) { const o = {}; Object.entries(st).forEach(([k, v]) => o[k] = typeof v === 'number' && isFinite(v) ? +v.toFixed(3) : v); return o; }
 
   /** Descriptor para el mapa (misma forma que los índices satelitales) */
-  A.cemDescriptor = function () {
+  A.cemDescriptor = function (opt) {
     const P = A.P, g = P.cem && P.cem.grilla; if (!g) return null;
     const cs = capas().filter(c => g.vals[c.id]); if (!cs.length) return null;
     const c = cs.find(x => x.id === A.temp.cemSel) || cs[0];
     const todas = cs.map(t => ({ id: t.id, nombre: t.nombre, unidad: t.unidad, vals: g.vals[t.id], labels: g.gr[t.id], grupos: sid => sid && P.cem.porSector[sid] && P.cem.porSector[sid][t.id] && P.cem.porSector[sid][t.id].grupos }));
     const cg = P.cem.campoGr[c.id];
     const D = defCapa(c, g.vals[c.id]), rgbHex = q => '#' + q.map(v => v.toString(16).padStart(2, '0')).join(''), pal = D.rampa;
+    const escala = opt && opt.escala ? opt.escala : A.escalaCEM(), vals = g.vals[c.id];
+    // rango p2–p98 de cada sector (si el sector tiene muy pocos píxeles, el del campo)
+    const rs = g.sids.map((_, si) => { const vs = []; for (let i = 0; i < g.pix.length; i++) if (g.pix[i][2] === si && vals[i] != null && isFinite(vals[i])) vs.push(vals[i]); if (vs.length < 10) return D.rango.slice(); let lo = E.quantile(vs, 0.02), hi = E.quantile(vs, 0.98); if (!(hi - lo > 1e-6)) { const m = (hi + lo) / 2, d = Math.max(Math.abs(m) * 0.01, 0.01); lo = m - d; hi = m + d; } return [lo, hi]; });
+    let ord = null; if (escala === 'cuantiles') ord = Float64Array.from(vals.filter(v => v != null && isFinite(v))).sort();
+    /** Valor → posición 0..1 en la paleta, según la escala elegida (si = índice de sector) */
+    const norm = (v, si) => {
+      if (escala === 'sector' && si != null && rs[si]) return (v - rs[si][0]) / ((rs[si][1] - rs[si][0]) || 1);
+      if (escala === 'cuantiles' && ord.length) { let a = 0, b = ord.length; while (a < b) { const m = (a + b) >> 1; if (ord[m] < v) a = m + 1; else b = m; } return a / ord.length; }
+      return (v - D.rango[0]) / ((D.rango[1] - D.rango[0]) || 1);
+    };
     return {
-      tipo: 'cem', clave: c.id, D, paleta: pal, sigma: P.cem.sigma > 0 ? P.cem.sigma : undefined,
-      /** Color de una zona según su media (paleta de la capa entre el p2 y el p98) */
-      colorMedia: m => rgbHex(E.colorPaleta((m - D.rango[0]) / ((D.rango[1] - D.rango[0]) || 1), pal)),
+      tipo: 'cem', clave: c.id, D, paleta: pal, sigma: P.cem.sigma > 0 ? P.cem.sigma : undefined, escala, rangosSector: rs, norm,
+      /** Color de una zona según su media (paleta de la capa; si = sector, para la escala por sector) */
+      colorMedia: (m, si) => rgbHex(E.colorPaleta(Math.max(0, Math.min(1, norm(m, si))), pal)),
       mediaZona: (ver, si, z) => { if (ver === 'campo') { const q = cg && cg.clusters[z]; return q ? q.media : null; } const x = P.cem.porSector[g.sids[si]] && P.cem.porSector[g.sids[si]][c.id], q = x && x.grupos && x.grupos.clusters[z]; return q ? q.media : null; }, epsg: g.epsg, res: g.res, sids: g.sids, pix: g.pix, vals: g.vals[c.id], labels: g.gr[c.id],
       labelsCampo: cg ? cg.labels : null, resumenCampo: cg, todas,
       sector: sid => { const x = P.cem.porSector[sid] && P.cem.porSector[sid][c.id]; return x ? { media: x.stats.media, grupos: x.grupos } : null; }

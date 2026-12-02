@@ -168,7 +168,7 @@
     const kcH = $('#sp-hkc'); if (kcH) kcH.textContent = '';
     if (!cs.some(c => c.id === S.cemId)) S.cemId = cs[0].id;
     if (S.modo === 'dif') S.modo = 'zonas';
-    const c = cs.find(q => q.id === S.cemId), prev = A.temp.cemSel; A.temp.cemSel = c.id; const cap = A.cemDescriptor(); A.temp.cemSel = prev;
+    const c = cs.find(q => q.id === S.cemId), prev = A.temp.cemSel; A.temp.cemSel = c.id; const cap = A.cemDescriptor({ escala: 'sector' }); A.temp.cemSel = prev;
     const btn = (id, t, on) => `<button class="btn sm ${on ? 'on' : ''}" data-spc="${id}">${t}</button>`, D = cap.D;
     $('#sp-ctrl').innerHTML = `<div class="row wrap pc-fila"><div class="chips">${cs.map(q => btn('c:' + q.id, 'CEM · ' + esc(q.nombre), q.id === c.id)).join('')}${hayMapa ? btn('sat', 'Satélite · índices', false) : ''}</div><div class="seg" role="group" aria-label="Qué mostrar">${btn('m:zonas', 'Zonas por silueta', S.modo !== 'valores')}${btn('m:valores', 'Valores', S.modo === 'valores')}</div></div>`;
     $$('[data-spc]', $('#sp-ctrl')).forEach(b => b.onclick = () => { const v = b.dataset.spc; if (v === 'sat') S.fuente = 'sat'; else if (v.startsWith('c:')) S.cemId = v.slice(2); else S.modo = v.slice(2); pintar(); });
@@ -186,7 +186,7 @@
         zs.contornos.filter(im => im.sid === s.id).forEach(im => L.imageOverlay(im.url, im.bounds, { opacity: 1, interactive: false }).addTo(S.lyr));
         const tot = E.sum(zz.map(z => z.areaHa)) || 1, k = g ? g.k : zz.length, pr = Geo.projector(cap.epsg), col = z => A.colorZona(cap, 'grupos', si, z.c, k);
         zz.forEach(z => { if (z.x == null) return; const [lo, la] = pr.inv(z.x, z.y); L.marker([la, lo], { interactive: false, icon: L.divIcon({ className: 'etq-sector etq-zona', html: `<div class="etq-in">Z${z.c + 1} · ${n0(z.media, 1)}</div>`, iconSize: [0, 0] }) }).addTo(S.lyr); });
-        ley = `<b>Zonas ${esc(D.nombre)}</b> <span class="muted small">(suavizadas; cada zona se pinta con la paleta según su media; medias con los valores de la capa)</span>`;
+        ley = `<b>Zonas ${esc(D.nombre)}</b> <span class="muted small">(suavizadas; escala propia del sector; medias con los valores reales de la capa)</span>`;
         S.leyenda = { titulo: `Zonas ${D.nombre}`, items: zz.map(z => ({ color: col(z), texto: `Z${z.c + 1} · ${n0(z.media, 1)} · ${n0(z.areaHa, 2)} ha` })) };
         filas = `<div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Zona</th><th>${esc(D.nombre)} medio</th><th>Rango</th><th>ha</th><th>%</th></tr></thead><tbody>${zz.map(z => `<tr><td><i class="sw" style="background:${col(z)}"></i>Z${z.c + 1}${g && z.c === g.dominante ? ' <small class="muted">dom.</small>' : ''}</td><td><b>${n0(z.media, 1)}</b> <small class="muted">${esc(D.unidad || '')}</small></td><td class="muted">${n0(z.min, 1)} – ${n0(z.max, 1)}</td><td>${n0(z.areaHa, 2)}</td><td>${n0(z.areaHa / tot * 100, 0)} %</td></tr>`).join('')}</tbody></table></div>`;
       } else ley = '<span class="aviso sol small">Este sector no tiene zonas para esta capa (muy pocos píxeles). Recalcula el CEM en Suelo.</span>';

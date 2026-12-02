@@ -35,7 +35,8 @@
     gm.clearLayers(); gr.clearLayers();
     const P = A.P;
     P.sectores.forEach(s => (ML()[s.id] || []).forEach(set => { if (set.ver) pinesDe(set, s.nombre, gm); }));
-    RF().forEach(r => { if ((P.puntosRefVer || {})[r.grupo] === false) return; L.marker([r.lat, r.lon], { icon: pin(r.n != null ? r.n : '·', COLOR_REF, 'cuadrado'), title: r.nombre, riseOnHover: true }).bindPopup(`<b>${esc(r.grupo)} · ${esc(r.nombre)}</b><br>${r.lat.toFixed(6)}, ${r.lon.toFixed(6)}`).addTo(gr); });
+    RF().forEach(r => { if ((P.puntosRefVer || {})[r.grupo] === false) return; L.marker([r.lat, r.lon], { icon: pin(r.n != null ? r.n : '·', COLOR_REF, 'cuadrado'), title: r.nombre, riseOnHover: true }).bindTooltip(esc(String(r.nombre || '')), { permanent: true, direction: 'right', offset: [12, -20], className: 'tt-ref' }).bindPopup(`<b>${esc(r.grupo)} · ${esc(r.nombre)}</b><br>${r.lat.toFixed(6)}, ${r.lon.toFixed(6)}`).addTo(gr); });
+    if (Geo.ordenarEtiquetas) setTimeout(Geo.ordenarEtiquetas, 0);
   };
 
   /* ---------- Generar y guardar ---------- */

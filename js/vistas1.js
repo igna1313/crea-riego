@@ -133,7 +133,7 @@
   /** Color de un grupo de k-medias (rojo = menor vigor … verde oscuro = mayor): rampa fija de 5 colores repartida según k (k=2: rojo/verde oscuro, k=3: rojo/amarillo/verde oscuro) */
   A.colorCluster = (c, k) => RAMPA5[k > 1 ? Math.max(0, Math.min(4, Math.round(c * 4 / (k - 1)))) : 3];
   /** Color de una zona: capas CEM → paleta según la media de la zona; índices de vegetación → rampa de vigor por orden */
-  A.colorZona = (cap, ver, si, c, k) => { if (cap && cap.tipo === 'cem' && cap.colorMedia) { const m = cap.mediaZona(ver, si, c); if (m != null && isFinite(m)) return cap.colorMedia(m); } return A.colorCluster(c, k); };
+  A.colorZona = (cap, ver, si, c, k) => { if (cap && cap.tipo === 'cem' && cap.colorMedia) { const m = cap.mediaZona(ver, si, c); if (m != null && isFinite(m)) return cap.colorMedia(m, ver === 'campo' ? null : si); } return A.colorCluster(c, k); };
   const rampaDe = D => D && (D.rampa === 'agua' || (E.PALETAS && E.PALETAS[D.rampa])) ? D.rampa : undefined;
   function entradaSerie(sid, f) { const r = (A.P.ndvi.porSector || {})[sid]; return r && r.serie ? r.serie.find(x => x.fecha === f) : null; }
   A.entradaSerie = entradaSerie;
@@ -241,7 +241,7 @@
    */
   function zonasSuaves(cap, ver) {
     const lab = ver === 'campo' ? cap.labelsCampo : cap.labels; if (!lab) return null;
-    const cfg = suaveCfg(), ch = cacheDe(cap), clave = `zs:${ver}:${cap.clave}:${cap.sigma ?? cfg.sigma}:${cfg.islaM2}:${cap.paleta || ''}`, hit = ch.get(clave);
+    const cfg = suaveCfg(), ch = cacheDe(cap), clave = `zs:${ver}:${cap.clave}:${cap.sigma ?? cfg.sigma}:${cfg.islaM2}:${cap.paleta || ''}:${cap.escala || ''}`, hit = ch.get(clave);
     if (hit && hit.res === cap.res && hit.n === cap.pix.length) return hit;
     const sup = superficiesDe(cap), kSec = cap.sids.map(sid => { const x = cap.sector(sid); return x && x.grupos ? x.grupos.k : 1; });
     const kCampo = cap.resumenCampo ? cap.resumenCampo.k : 1 + Math.max(0, ...lab.filter(x => x != null));
@@ -289,11 +289,11 @@
     return { ids, umbrales: E.umbralesMedias(ids.map(c => s.get(c)[0] / s.get(c)[1])) };
   }
   /** Valores en rampa continua suavizada: una imagen por sector con la superficie fina (lo, hi = escala) */
-  function imagenesValores(cap, lo, hi) {
+  function imagenesValores(cap, lo, hi, norm) {
     const sup = superficiesDe(cap), lut = lutDe(rampaDe(cap.D)), imgs = [];
     sup.forEach((sf, si) => {
       if (!sf) return; const rgba = new Uint8ClampedArray(sf.W * sf.H * 4);
-      for (let i = 0; i < sf.field.length; i++) { const v = sf.field[i]; if (!isFinite(v)) continue; const q = Math.round(Math.max(0, Math.min(1, (v - lo) / (hi - lo))) * 255); rgba[i * 4] = lut[q * 3]; rgba[i * 4 + 1] = lut[q * 3 + 1]; rgba[i * 4 + 2] = lut[q * 3 + 2]; rgba[i * 4 + 3] = 255; }
+      for (let i = 0; i < sf.field.length; i++) { const v = sf.field[i]; if (!isFinite(v)) continue; const q = Math.round(Math.max(0, Math.min(1, norm ? norm(v, si) : (v - lo) / (hi - lo))) * 255); rgba[i * 4] = lut[q * 3]; rgba[i * 4 + 1] = lut[q * 3 + 1]; rgba[i * 4 + 2] = lut[q * 3 + 2]; rgba[i * 4 + 3] = 255; }
       imgs.push({ url: recortarAUrl(sf, rgba), bounds: sf.bounds, sid: cap.sids[si] });
     });
     return imgs;
@@ -313,8 +313,9 @@
       const pix = cap.pix.map((p, i) => ({ x: p[0], y: p[1], v: cap.vals[i] })).filter(p => p.v != null && isFinite(p.v));
       let [lo, hi] = cap.D.rango;
       if ((A.temp.escalaAjustada || cap.tipo === 'cem') && pix.length > 10) { const vs = pix.map(p => p.v); lo = E.quantile(vs, 0.02); hi = E.quantile(vs, 0.98); if (hi - lo < 1e-6) { const c = (hi + lo) / 2, d = Math.max(Math.abs(c) * 0.01, 0.01); lo = c - d; hi = c + d; } }
-      if (estiloSuave()) Geo.capaImagenes('ndvi', imagenesValores(cap, lo, hi), true, true);
-      else Geo.capaPixeles('ndvi', pix, cap.epsg, cap.res, p => C.rampa((p.v - lo) / (hi - lo), rampaDe(cap.D)), true);
+      const nf = cap.tipo === 'cem' && cap.norm ? cap.norm : null;
+      if (estiloSuave()) Geo.capaImagenes('ndvi', imagenesValores(cap, lo, hi, nf), true, true);
+      else Geo.capaPixeles('ndvi', cap.pix.map((p, i) => ({ x: p[0], y: p[1], v: cap.vals[i], s: p[2] })).filter(p => p.v != null && isFinite(p.v)), cap.epsg, cap.res, p => C.rampa(nf ? nf(p.v, p.s) : (p.v - lo) / (hi - lo), rampaDe(cap.D)), true);
       info = { ver, hay: true, cap, D: cap.D, lo, hi };
     } else if (cap && ver === 'grupos') {
       const zs = zonasDe(cap, 'grupos');
@@ -409,7 +410,8 @@
         <div class="chips">${idx.map(k => btn('i:' + k, E.INDICES[k].nombre, capaOn && fuente === 'indice' && A.indiceMapa(m) === k, E.INDICES[k].titulo)).join('')}${capasCEM.map(c => btn('c:' + c.id, 'CEM · ' + esc(c.nombre), capaOn && fuente === 'cem' && cemSel === c.id, 'Conductividad eléctrica aparente del suelo')).join('')}${extras.map(k => btn(k, 'Zonas de manejo', ver === k, 'Zonas que combinan CEM e índices (k por silueta)')).join('')}${op.ninguna ? btn('ninguna', 'Sin capa', ver === 'ninguna') : ''}</div>
         <div class="seg" role="group" aria-label="Qué mostrar">${btn('v:valores', 'Valores', ver === 'valores', 'Valor en cada píxel')}${btn('v:grupos', 'Grupos por sector', ver === 'grupos', 'k-medias dentro de cada sector; k elegido por coeficiente silueta')}${cap && cap.labelsCampo !== undefined ? btn('v:campo', 'Segmentos del campo', ver === 'campo', 'k-medias con todos los píxeles del campo; k elegido por coeficiente silueta') : ''}</div></div>`
       : `<div class="aviso agua small">Aún no hay capas para el mapa. Calcula índices en <a href="#satelite">Satélite · índices</a> o importa CEM en <a href="#suelo">Suelo · CEM</a>.</div>${op.ninguna ? `<div class="chips">${btn('ninguna', 'Sin capa', true)}</div>` : ''}`) +
-      (hayAlgo ? `<div class="row wrap pc-fila"><div class="seg" role="group" aria-label="Estilo del mapa"><span class="muted small">Estilo:</span>${btn('s:suave', 'Zonas suaves', estiloSuave(), 'Superficie suavizada (gaussiano + bilineal), recortada al sector')}${btn('s:pix', 'Píxeles', !estiloSuave(), 'Píxeles Sentinel-2 de 10 m tal cual')}</div><label class="chk sm"><input type="checkbox" data-pc-cont ${A.temp.contornos === false ? '' : 'checked'}><span>Contornos</span></label></div>` : '') + `<div class="row wrap pc-fila"><div class="leyenda-ndvi" data-pc-ley></div>${hayAlgo ? `${hayAlgo && fuente === 'cem' && capasCEM.length ? `<label class="fld inline"><span>Paleta CEM</span><select data-pc-pal>${Object.entries(E.PALETAS).map(([k, q]) => `<option value="${k}" ${A.paletaCEM() === k ? 'selected' : ''}>${esc(q.nombre)}</option>`).join('')}</select></label>` : ''}<label class="chk sm"><input type="checkbox" data-pc-esc ${A.temp.escalaAjustada ? 'checked' : ''}><span>Escala ajustada al campo</span></label><label class="chk sm"><input type="checkbox" data-pc-etq ${A.temp.etiquetas === false ? '' : 'checked'}><span>Datos por sector</span></label>` : ''}</div>`;
+      (hayAlgo ? `<div class="row wrap pc-fila"><div class="seg" role="group" aria-label="Estilo del mapa"><span class="muted small">Estilo:</span>${btn('s:suave', 'Zonas suaves', estiloSuave(), 'Superficie suavizada (gaussiano + bilineal), recortada al sector')}${btn('s:pix', 'Píxeles', !estiloSuave(), 'Píxeles Sentinel-2 de 10 m tal cual')}</div><label class="chk sm"><input type="checkbox" data-pc-cont ${A.temp.contornos === false ? '' : 'checked'}><span>Contornos</span></label></div>` : '') + `<div class="row wrap pc-fila"><div class="leyenda-ndvi" data-pc-ley></div>${hayAlgo ? `${hayAlgo && fuente === 'cem' && capasCEM.length ? `<label class="fld inline"><span>Paleta CEM</span><select data-pc-pal>${Object.entries(E.PALETAS).map(([k, q]) => `<option value="${k}" ${A.paletaCEM() === k ? 'selected' : ''}>${esc(q.nombre)}</option>`).join('')}</select></label>` : ''}${hayAlgo && fuente === 'cem' && capasCEM.length ? `<label class="fld inline"><span>Escala de color</span><select data-pc-escc>${[['sector', 'Por sector (recomendado)'], ['campo', 'Todo el campo'], ['cuantiles', 'Cuantiles del campo']].map(([k, t]) => `<option value="${k}" ${A.escalaCEM() === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>` : ''}<label class="chk sm"><input type="checkbox" data-pc-esc ${A.temp.escalaAjustada ? 'checked' : ''}><span>Escala ajustada al campo</span></label><label class="chk sm"><input type="checkbox" data-pc-etq ${A.temp.etiquetas === false ? '' : 'checked'}><span>Datos por sector</span></label>` : ''}</div>`;
+    const leyEscala = cap => !cap || cap.tipo !== 'cem' ? '' : cap.escala === 'sector' ? '<span class="muted">· cada sector tiene su propia escala (p2–p98 del sector); el valor real está en la etiqueta y el popup</span>' : cap.escala === 'cuantiles' ? '<span class="muted">· colores por cuantiles del campo (cada color = igual superficie)</span>' : '<span class="muted">· una sola escala para todo el campo</span>';
     const repintar = () => {
       const info = pintarCapas() || {}, lg = box.querySelector('[data-pc-ley]');
       if (!lg) return;
@@ -417,8 +419,8 @@
       if (info.sinGrupos) lg.innerHTML = `<span class="aviso sol small">Esta capa no tiene grupos calculados. ${info.cap && info.cap.tipo === 'cem' ? 'Recalcula el CEM en Suelo.' : 'Vuelve a calcular la imagen en Satélite.'}</span>`;
       else if (info.sinCampo) lg.innerHTML = '<span class="aviso sol small">Sin segmentos del campo para esta capa.</span>';
       else if (!info.hay) lg.innerHTML = '';
-      else if (info.ver === 'valores') { const gr = Array.from({ length: 11 }, (_, i) => C.rampa(i / 10, rampaDe(D))).join(','); lg.innerHTML = `<b>${esc(D.nombre)}</b><span>${n0(info.lo, 2)}</span><i style="background:linear-gradient(90deg,${gr})"></i><span>${n0(info.hi, 2)}${uni}</span>`; }
-      else if (info.cap && info.cap.tipo === 'cem' && (info.ver === 'grupos' || info.ver === 'campo')) { const gr = Array.from({ length: 11 }, (_, i) => C.rampa(i / 10, rampaDe(D))).join(','); lg.innerHTML = `<b>${info.ver === 'campo' ? `Segmentos ${esc(D.nombre)} · k=${info.k}` : 'Zonas ' + esc(D.nombre)}</b><span>${esc(D.bajo)} · ${n0(D.rango[0], 1)}</span><i style="background:linear-gradient(90deg,${gr})"></i><span>${n0(D.rango[1], 1)}${uni} · ${esc(D.alto)}</span><span class="muted">· cada zona se pinta con la paleta según su media · k por silueta${info.ver === 'campo' && info.cap.resumenCampo ? ' (S ' + n0(info.cap.resumenCampo.silueta, 2) + ')' : ''}</span>`; }
+      else if (info.ver === 'valores') { const gr = Array.from({ length: 11 }, (_, i) => C.rampa(i / 10, rampaDe(D))).join(','); lg.innerHTML = `<b>${esc(D.nombre)}</b><span>${n0(info.lo, 2)}</span><i style="background:linear-gradient(90deg,${gr})"></i><span>${n0(info.hi, 2)}${uni}</span>${leyEscala(info.cap)}`; }
+      else if (info.cap && info.cap.tipo === 'cem' && (info.ver === 'grupos' || info.ver === 'campo')) { const gr = Array.from({ length: 11 }, (_, i) => C.rampa(i / 10, rampaDe(D))).join(','); lg.innerHTML = `<b>${info.ver === 'campo' ? `Segmentos ${esc(D.nombre)} · k=${info.k}` : 'Zonas ' + esc(D.nombre)}</b><span>${esc(D.bajo)} · ${n0(D.rango[0], 1)}</span><i style="background:linear-gradient(90deg,${gr})"></i><span>${n0(D.rango[1], 1)}${uni} · ${esc(D.alto)}</span><span class="muted">· cada zona se pinta con la paleta según su media · k por silueta</span>${leyEscala(info.cap)}<span class="muted">${info.ver === 'campo' && info.cap.resumenCampo ? ' (S ' + n0(info.cap.resumenCampo.silueta, 2) + ')' : ''}</span>`; }
       else if (info.ver === 'grupos' || info.ver === 'campo') lg.innerHTML = `<b>${info.ver === 'campo' ? `Segmentos ${esc(D.nombre)} · k=${info.k}` : 'Grupos ' + esc(D.nombre)}</b><span class="pc-g"><i style="background:${A.colorCluster(0, 2, rp)}"></i>${esc(D.bajo)}</span>${info.ver === 'campo' && info.k === 2 ? '' : `<span class="pc-g"><i style="background:${A.colorCluster(1, 3, rp)}"></i>intermedio</span>`}<span class="pc-g"><i style="background:${A.colorCluster(1, 2, rp)}"></i>${esc(D.alto)}</span><span class="muted">· k por silueta${info.ver === 'campo' && info.cap.resumenCampo ? ' (S ' + n0(info.cap.resumenCampo.silueta, 2) + ')' : ''}</span>${info.ver === 'grupos' ? resumenZonasHtml(info) : ''}`;
       else if (info.ver === 'zonas') lg.innerHTML = `<b>Zonas de manejo · k=${info.zonas.k}</b>${info.zonas.clusters.map((c, i) => `<span class="pc-g"><i style="background:${C.CLUSTER_COLORS[(i + 2) % 7]}"></i>Z${i + 1}</span>`).join('')}<span class="muted">· ${esc(info.zonas.vars.join(' + '))} · S ${n0(info.zonas.silueta, 2)}</span>`;
     };
@@ -433,6 +435,7 @@
     });
     const sf = box.querySelector('[data-pc-f]'); if (sf) sf.onchange = () => { A.temp.fechaMapa = sf.value; A.temp.fuenteMapa = 'indice'; panelCapas(box, op); if (op.onCambio) op.onCambio(); };
     const se = box.querySelector('[data-pc-esc]'); if (se) se.onchange = () => { A.temp.escalaAjustada = se.checked; repintar(); };
+    const sec = box.querySelector('[data-pc-escc]'); if (sec) sec.onchange = () => { A.P.cem.escala = sec.value; A.cambio(); repintar(); if (op.onCambio) op.onCambio(); };
     const sp = box.querySelector('[data-pc-pal]'); if (sp) sp.onchange = () => { A.P.cem.paleta = sp.value; A.cambio(); repintar(); if (op.onCambio) op.onCambio(); };
     const sc = box.querySelector('[data-pc-cont]'); if (sc) sc.onchange = () => { A.temp.contornos = sc.checked; repintar(); };
     const st = box.querySelector('[data-pc-etq]'); if (st) st.onchange = () => { A.temp.etiquetas = st.checked; repintar(); };

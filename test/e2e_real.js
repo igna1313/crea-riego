@@ -78,6 +78,13 @@ const { chromium } = require('playwright');
   const desp = await p.evaluate(() => [Object.values(APP.P.muestreo).reduce((a, v) => a + v.reduce((b, s) => b + s.puntos.length, 0), 0), APP.P.puntosRef.length, document.querySelectorAll('.pin-ico').length, APP.P.sectores.length]);
   console.log('persistencia (puntos muestreo, calicatas) antes', antes, 'después de recargar', desp); assert.deepStrictEqual(desp.slice(0, 2), antes); const vis = await p.evaluate(() => Object.values(APP.P.muestreo).reduce((a, v) => a + v.filter(x => x.ver).reduce((b, x) => b + x.puntos.length, 0), 0)); assert.strictEqual(desp[2], vis + antes[1], 'pines = puntos de muestreo visibles + calicatas');
   await p.evaluate(() => { Geo.encuadrar(); document.querySelector('#map-holder').scrollIntoView(); }); await p.waitForTimeout(1500); await p.screenshot({ path: SS + '09_tras_recargar.png' });
+  // ---- v2.7.1: escala de color del CEM por sector (zoom a sectores 1-3 y campo completo); el panel del sector usa siempre su escala
+  await p.evaluate(() => { APP.temp.fuenteMapa = 'cem'; APP.temp.cemSel = APP.P.cem.capas[0].id; APP.temp.verCapa = 'valores'; APP.P.cem.escala = 'sector'; APP.pintarCapas('valores'); });
+  assert.strictEqual(await p.evaluate(() => APP.cemDescriptor().escala), 'sector'); assert.strictEqual(await p.evaluate(() => APP.cemDescriptor({ escala: 'campo' }).escala), 'campo');
+  await p.evaluate(() => { const b = L.featureGroup(APP.P.sectores.slice(0, 3).map(s => L.geoJSON(s.geom))).getBounds(); Geo.map.fitBounds(b, { padding: [30, 30] }); document.querySelector('#map-holder').scrollIntoView(); }); await p.waitForTimeout(3000);
+  await p.screenshot({ path: '/home/claude/v271_cem.png' });
+  await p.evaluate(() => { Geo.encuadrar(); }); await p.waitForTimeout(2000); await p.screenshot({ path: '/home/claude/v271_cem_campo.png' });
+  const dis = await p.evaluate(() => { const c = APP.cemDescriptor(), cf = APP.cemDescriptor({ escala: 'campo' }); return c.rangosSector.map((r, i) => [r.map(v => +v.toFixed(1)), c.colorMedia((r[0] + r[1]) / 2, i), cf.colorMedia((r[0] + r[1]) / 2, i)]); }); console.log('rango por sector, color sector vs campo:', JSON.stringify(dis));
   console.log('ERRORES:', errs.length ? errs : 'ninguno');
   fs.writeFileSync('/tmp/real_estado.json', JSON.stringify(st));
   await b.close();

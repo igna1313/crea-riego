@@ -74,6 +74,8 @@
     const etiquetas = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, opacity: 0.85 });
     const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' });
     sat.addTo(map); etiquetas.addTo(map);
+    map.createPane('etqPane').style.zIndex = 590; map.getPane('etqPane').style.pointerEvents = 'none'; // etiquetas de sector por debajo de los pines (markerPane = 600)
+    const zc = () => cont.classList.toggle('zoom-bajo', map.getZoom() < ZOOM_NOMBRES); map.on('zoomend', zc); zc();
     let avisado = false;
     sat.on('tileerror', () => { if (avisado) return; avisado = true; const d = L.DomUtil.create('div', 'map-aviso', cont); d.textContent = 'No se pudieron cargar las imágenes satelitales (revisa tu conexión). Los polígonos y capas siguen funcionando.'; setTimeout(() => d.remove(), 9000); });
     capas.base = { 'Satélite': sat, 'Mapa calles': osm };
@@ -148,19 +150,23 @@
   /** Etiquetas fijas en el centro de cada sector: items [{lat, lon, html}] (html ya escapado) */
   function etiquetasSectores(items, mostrar) {
     if (!map) return; const lyr = capas.etiquetas; lyr.clearLayers();
-    (items || []).forEach(it => L.marker([it.lat, it.lon], { interactive: false, keyboard: false, icon: L.divIcon({ className: 'etq-sector' + (it.clase ? ' ' + it.clase : ''), html: '<div class="etq-in">' + it.html + '</div>', iconSize: [0, 0] }) }).addTo(lyr));
+    (items || []).forEach(it => L.marker([it.lat, it.lon], { interactive: false, keyboard: false, pane: 'etqPane', icon: L.divIcon({ className: 'etq-sector' + (it.clase ? ' ' + it.clase : ''), html: '<div class="etq-in">' + it.html + '</div>', iconSize: [0, 0] }) }).addTo(lyr));
     if (mostrar && items && items.length) { lyr.addTo(map); ordenarEtiquetas(); } else map.removeLayer(lyr);
     if (!map._etqZoom) { map._etqZoom = true; map.on('zoomend moveend', ordenarEtiquetas); }
   }
+  const ZOOM_NOMBRES = 17; // bajo este zoom solo se ve el pin de las calicatas, sin su nombre
   /** Oculta las etiquetas que se montan sobre otras (vuelven a aparecer al acercar el mapa) */
   function ordenarEtiquetas() {
     if (!map || !map.hasLayer(capas.etiquetas)) return;
-    const vis = [];
+    const vis = [], pines = [];
+    [capas.muestreo, capas.refs].forEach(g => g && map.hasLayer(g) && g.eachLayer(mk => { const el = mk.getElement && mk.getElement(); if (el) pines.push(el.getBoundingClientRect()); }));
+    const choca = (r, q) => r.left < q.right + 2 && r.right > q.left - 2 && r.top < q.bottom + 2 && r.bottom > q.top - 2;
     capas.etiquetas.eachLayer(mk => {
       const el = mk.getElement && mk.getElement(), inn = el && el.firstChild; if (!inn) return;
       inn.style.visibility = 'visible';
       const r = inn.getBoundingClientRect();
-      if (vis.some(q => r.left < q.right + 2 && r.right > q.left - 2 && r.top < q.bottom + 2 && r.bottom > q.top - 2)) inn.style.visibility = 'hidden'; else vis.push(r);
+      // las etiquetas de zona (pequeñas) también ceden ante los pines; las de sector quedan debajo de ellos
+      if (vis.some(q => choca(r, q)) || (el.classList.contains('etq-zona') && pines.some(q => choca(r, q)))) inn.style.visibility = 'hidden'; else vis.push(r);
     });
   }
   /** Relleno de los polígonos de sector (0 = solo borde, para ver la capa de abajo) */
@@ -445,5 +451,5 @@
     return { fecha: op.fecha, epsg: epsgOut, res: resM, pix, porSector };
   }
 
-  root.Geo = { capa: n => capas[n], LIB, STAC, areaHa, anillos, dentro, dentroGeom, bboxGeoms, centroide, ensureProj4, projector, epsgUTM, ensureLeaflet, pmActivo, initMap, dibujarSectores, encuadrar, irA, capaPixeles, capaImagenes, capaLineas, capaPuntos, mostrarCapa, etiquetasSectores, rellenoSectores, buscarLugar, leerPoligonos, buscarEscenas, ndviEscena, indicesEscena, nubesSectorEscena, ndviDesdeArchivo, grillaSectores, puntosDesdeRaster, colorVariedad, get map() { return map; } };
+  root.Geo = { ordenarEtiquetas, capa: n => capas[n], LIB, STAC, areaHa, anillos, dentro, dentroGeom, bboxGeoms, centroide, ensureProj4, projector, epsgUTM, ensureLeaflet, pmActivo, initMap, dibujarSectores, encuadrar, irA, capaPixeles, capaImagenes, capaLineas, capaPuntos, mostrarCapa, etiquetasSectores, rellenoSectores, buscarLugar, leerPoligonos, buscarEscenas, ndviEscena, indicesEscena, nubesSectorEscena, ndviDesdeArchivo, grillaSectores, puntosDesdeRaster, colorVariedad, get map() { return map; } };
 })(window);
