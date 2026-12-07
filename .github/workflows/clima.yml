@@ -1,11 +1,16 @@
-# CREA RIEGO · actualiza cada día los datos de las estaciones CEAZA-Met
+# CREA RIEGO · actualiza cada hora los datos horarios (últimas 48 h) y cada día los diarios de las estaciones CEAZA-Met
 # (CEAZA-Met, incluye la red INIA de Agrometeorología). No necesita claves.
 name: Actualizar clima de estaciones
 
 on:
   schedule:
-    - cron: "37 9 * * *"   # todos los días ~06:37 hora de Chile (09:37 UTC)
-  workflow_dispatch: {}     # permite ejecutarla a mano desde la pestaña Actions
+    - cron: "17 * * * *"   # cada hora, al minuto 17 (los datos diarios se bajan solo a las 09 UTC)
+  workflow_dispatch:        # permite ejecutarla a mano desde la pestaña Actions
+    inputs:
+      diario:
+        description: "Descargar también los datos diarios"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -18,14 +23,24 @@ concurrency:
 jobs:
   actualizar:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Descargar datos diarios
-        run: python3 scripts/actualizar_clima.py
+      - name: Descargar datos diarios (una vez al día, desde las 09 UTC)
+        env:
+          FORZAR: ${{ inputs.diario }}
+        run: |
+          hoy=$(date -u +%F)
+          if [ "$FORZAR" = "true" ] || { [ "$(date -u +%H)" -ge 9 ] && ! grep -q "\"actualizado\": \"$hoy" data/clima/estaciones.json; }; then
+            python3 scripts/actualizar_clima.py --modo diario
+          else
+            echo "Datos diarios ya actualizados hoy"
+          fi
+      - name: Descargar datos horarios
+        run: python3 scripts/actualizar_clima.py --modo horario
       - name: Guardar cambios
         run: |
           git config user.name "crea-riego-bot"
@@ -34,7 +49,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "Sin datos nuevos"
           else
-            git commit -m "Clima: datos de estaciones al $(date -u +%Y-%m-%d)"
+            git commit -m "Clima: datos de estaciones al $(date -u +%Y-%m-%d\ %H:%M)"
             for i in 1 2 3; do git push && break; sleep 10; git pull --rebase origin main; done
             echo "publicar=si" >> "$GITHUB_OUTPUT"
           fi

@@ -102,6 +102,37 @@
     const eto = (0.408 * delta * rn + gam * 900 / (T + 273) * u2 * (es - ea)) / (delta + gam * (1 + 0.34 * u2));
     return Math.max(0, eto);
   }
+  /**
+   * ETo horaria Penman-Monteith FAO-56 (ec. 53), mm por hora.
+   * filas: [{fecha:'YYYY-MM-DDTHH:00' (inicio de la hora), ta (°C), hr (%), u2 (m/s a 2 m), rs (W/m²)}] en orden cronológico.
+   * lzDeg: meridiano del huso horario en °W (UTC-4 → 60). Devuelve un arreglo con mm/h (null si faltan datos).
+   * Con sol bajo la nubosidad (Rs/Rso) se toma de la última hora con sol alto (FAO-56 §Rnl nocturno).
+   */
+  function etoHoraria(filas, latDeg, lonDeg, elev, lzDeg) {
+    const lz = esNum(lzDeg) ? lzDeg : 60, lm = Math.abs(lonDeg), phi = latDeg * Math.PI / 180;
+    const P = 101.3 * Math.pow((293 - 0.0065 * (elev || 0)) / 293, 5.26), gam = 0.000665 * P;
+    let ratio = 0.7;
+    return (filas || []).map(f => {
+      const T = f.ta, hr = f.hr, rsW = f.rs;
+      if (!esNum(T) || !esNum(hr) || !esNum(rsW)) return null;
+      const u2 = esNum(f.u2) ? f.u2 : 2;
+      const j = doy(f.fecha.slice(0, 10)), hh = +f.fecha.slice(11, 13) + 0.5;
+      const dr = 1 + 0.033 * Math.cos(2 * Math.PI * j / 365), dec = 0.409 * Math.sin(2 * Math.PI * j / 365 - 1.39);
+      const b = 2 * Math.PI * (j - 81) / 364, sc = 0.1645 * Math.sin(2 * b) - 0.1255 * Math.cos(b) - 0.025 * Math.sin(b);
+      const w = Math.PI / 12 * (hh + 0.06667 * (lz - lm) + sc - 12), w1 = w - Math.PI / 24, w2 = w + Math.PI / 24;
+      const ws = Math.acos(clamp(-Math.tan(phi) * Math.tan(dec), -1, 1));
+      const ra = Math.max(0, 12 * 60 / Math.PI * 0.0820 * dr * ((w2 - w1) * Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * (Math.sin(w2) - Math.sin(w1))));
+      const rs = rsW * 0.0036; // W/m² medio de la hora → MJ/m²/h
+      const rso = (0.75 + 2e-5 * (elev || 0)) * ra;
+      const dia = w > -ws && w < ws && ra > 0.05; // sol sobre el horizonte
+      if (dia && Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(w) > 0.3 && rso > 0) ratio = clamp(rs / rso, 0.3, 1);
+      const es = esat(T), ea = es * clamp(hr, 1, 100) / 100;
+      const rns = 0.77 * rs, rnl = 2.043e-10 * Math.pow(T + 273.16, 4) * (0.34 - 0.14 * Math.sqrt(Math.max(ea, 0))) * (1.35 * ratio - 0.35);
+      const rn = rns - rnl, g = rn > 0 ? 0.1 * rn : 0.5 * rn, delta = 4098 * es / Math.pow(T + 237.3, 2);
+      const eto = (0.408 * delta * (rn - g) + gam * 37 / (T + 273) * u2 * (es - ea)) / (delta + gam * (1 + 0.34 * u2));
+      return Math.max(0, eto);
+    });
+  }
   /** Ec. 2 · Evaporación de superficie libre, Penman simplificada (Valiantzas, 2006), mm/d */
   function evapValiantzas(T, RH, Rs, ra) {
     if (!esNum(T) || !esNum(Rs) || !esNum(ra) || ra <= 0) return NaN;
@@ -1438,7 +1469,7 @@
 
   const API = {
     iso, ms, addDays, diffDays, doy, month, daysInMonth, rangeDays, fmtCorta, MESES, parseFecha, num, clamp, sum, mean, sd, quantile, interp,
-    Ra, etoPM, u2From, evapValiantzas, evapVolumen, completarDia, serieTemporada, pef,
+    Ra, etoPM, etoHoraria, u2From, evapValiantzas, evapVolumen, completarDia, serieTemporada, pef,
     afBrote, iaf, kcIAF, kcNDVI, INDICES, INDICES_CLAVES, bandasIndices, calcIndices, statsIndice, interpolarIDW, etapa, ETAPAS, FENO, FENO_S, UMBRALES_GDD, GDD_METODOS, gddDia, fenologiaDia, kcTabulado, sueloSector, balanceSuelo, turnoMes, reglasDefecto, pctEstrategia, kcDia, ppSistema, semanas, demanda,
     ofertaCanalDia, ofertaPozoDia, oferta, ofertaResumen, simular, optimizar, programa, capacidad,
     kmeans, silhouette, ckmeans1d, silueta1D, suavizarPix, estandarizar, clusterAuto, idw, zonasSectores, agruparSectores, PALETAS, colorPaleta, clasesPresentes, kMaxClases, suavizarZonas, resumenZonas, bordesZonas, gaussNorm, bilineal, remuestrearBilineal, umbralesMedias, clasificarUmbrales, sieve, puntoInteriorGrilla,

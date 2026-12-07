@@ -10,9 +10,11 @@ estaciones de la Región de Coquimbo, incluidas las de la red INIA
 Genera, dentro de la carpeta del sitio:
   data/clima/estaciones.json   índice de estaciones (nombre, coordenadas, fechas)
   data/clima/<codigo>.json     datos diarios: tmin, tmax, tmed, hr, rs, u2, pp, eto
+  data/clima/hora/<codigo>.json  datos HORARIOS de las últimas 48 h (ta, hr, u2, rs, pp), solo estaciones activas
 
-Uso:  python3 scripts/actualizar_clima.py [--desde 2021-08-01] [--provincias 043]
-Lo ejecuta una vez al día la tarea de GitHub Actions (.github/workflows/clima.yml).
+Uso:  python3 scripts/actualizar_clima.py [--modo todo|diario|horario] [--desde 2021-08-01] [--provincias 043]
+Lo ejecuta cada hora la tarea de GitHub Actions (.github/workflows/clima.yml): cada hora el modo
+horario y, una vez al día, también el diario.
 Solo usa la biblioteca estándar de Python.
 """
 import argparse
@@ -24,6 +26,7 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 WS = "https://www.ceazamet.cl/ws/pop_ws.php"
 UA = "CREA-RIEGO/1.0 (plataforma de riego, github.com/igna1313/crea-riego)"
@@ -42,7 +45,7 @@ SENSORES = {
 }
 
 
-def pedir(params, intentos=3):
+def pedir(params, intentos=3, pausa=0.6):
     q = dict(params, user="crea-riego")
     url = WS + "?" + urllib.parse.urlencode(q)
     for i in range(intentos):
@@ -50,7 +53,7 @@ def pedir(params, intentos=3):
             req = urllib.request.Request(url, headers={"User-Agent": UA})
             with urllib.request.urlopen(req, timeout=90) as r:
                 txt = r.read().decode("utf-8", errors="replace")
-            time.sleep(0.6)  # ser amables con el servidor
+            time.sleep(pausa)  # ser amables con el servidor
             return txt
         except Exception as e:  # noqa: BLE001
             if i == intentos - 1:
@@ -102,7 +105,7 @@ def estaciones(provincias):
         if (f.get("e_ultima_lectura") or "")[:10] < hace2:
             continue  # estación inactiva
         out.append({"cod": f["e_cod"], "nombre": f["e_nombre"].strip(), "lat": num(f["e_lat"]), "lon": num(f["e_lon"]),
-                    "alt": num(f["e_altitud"]), "primera": (f.get("e_primera_lectura") or "")[:10], "red": "CEAZA-Met"})
+                    "alt": num(f["e_altitud"]), "primera": (f.get("e_primera_lectura") or "")[:10], "ultima": (f.get("e_ultima_lectura") or "")[:19], "red": "CEAZA-Met"})
     return out
 
 
@@ -173,11 +176,124 @@ def actualizar_estacion(est, desde_global, hasta):
     return previo, ruta
 
 
+# ---------------------------------------------------------------- datos horarios
+SALIDA_H = os.path.join(SALIDA, "hora")
+COLS_H = ["t", "ta", "hr", "u2", "rs", "pp"]
+HORAS = 48
+PRESUPUESTO_S = 240  # tiempo máximo del modo horario; lo que falte se completa en la próxima hora
+# clave de la plataforma → (variable de sensor, campo del JSON horario)
+CAMPOS_H = {"ta": ("ta", "prom"), "hr": ("hr", "prom"), "vv": ("vv", "prom"), "rs": ("rs", "prom"), "pp": ("pp", "max")}
+
+
+def ahora_ceaza():
+    """CEAZA-Met entrega las horas en UTC-4 fijo (gmt-4)."""
+    return dt.datetime.now(dt.timezone.utc).replace(tzinfo=None) - dt.timedelta(hours=4)
+
+
+def serie_hora(s_cod, desde, hasta):
+    txt = pedir({"fn": "GetSerieSensor", "interv": "hora", "valor_nan": "nan", "tipo_resp": "json", "s_cod": s_cod,
+                 "fecha_inicio": desde, "fecha_fin": hasta}, pausa=0.4)
+    try:
+        d = json.loads(txt[txt.index("{"):])
+    except ValueError:
+        return {}
+    return {f["fecha"][:13]: f for f in (d.get("serie") or []) if f.get("fecha")}
+
+
+def actualizar_hora(est, ahora):
+    ruta = os.path.join(SALIDA_H, est["cod"] + ".json")
+    previo = {}
+    if os.path.exists(ruta):
+        try:
+            with open(ruta, encoding="utf-8") as fh:
+                previo = json.load(fh)
+        except ValueError:
+            previo = {}
+    sens = previo.get("sens") or {}
+    if not sens or previo.get("sens_fecha", "") < (ahora - dt.timedelta(hours=24)).strftime("%Y-%m-%d"):
+        sens = {k: v for k, v in sensores(est["cod"]).items() if k in CAMPOS_H}
+        sens_fecha = ahora.strftime("%Y-%m-%d")
+    else:
+        sens_fecha = previo["sens_fecha"]
+    if "ta" not in sens:
+        return None
+    limite = ahora - dt.timedelta(hours=HORAS)
+    desde, hasta = limite.strftime("%Y-%m-%d"), (ahora + dt.timedelta(days=1)).strftime("%Y-%m-%d")
+    datos = {k: serie_hora(s["s_cod"], desde, hasta) for k, s in sens.items()}
+    horas = sorted(set().union(*[set(d) for d in datos.values()]))
+    z = (sens.get("vv") or {}).get("altura")
+    filas = []
+    for h in horas:
+        t = dt.datetime.strptime(h, "%Y-%m-%d %H")
+        if t <= limite or t > ahora + dt.timedelta(hours=1):
+            continue
+        fila = [h.replace(" ", "T") + ":00"]
+        for k in ("ta", "hr", "vv", "rs", "pp"):
+            f = datos.get(k, {}).get(h)
+            v = num(f.get(CAMPOS_H[k][1])) if f else None
+            if v is not None and k == "vv":
+                v = u2_desde(v, z)
+            fila.append(None if v is None else round(v, 2 if k != "ta" else 1))
+        if any(v is not None for v in fila[1:]):
+            filas.append(fila)
+    if not filas:
+        return None
+    if previo.get("h") == filas and previo.get("sens") == sens:
+        return previo  # sin cambios: no se reescribe el archivo
+    return {"cod": est["cod"], "nombre": est["nombre"], "lat": est["lat"], "lon": est["lon"], "alt": est["alt"], "tz": "UTC-4",
+            "actualizado": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"), "sens": sens, "sens_fecha": sens_fecha,
+            "cols": COLS_H, "h": filas}
+
+
+def modo_horario(lista):
+    os.makedirs(SALIDA_H, exist_ok=True)
+    t0 = time.time()
+    ahora = ahora_ceaza()
+    umbral = (ahora - dt.timedelta(days=4)).strftime("%Y-%m-%d")
+    activas = [e for e in lista if (e.get("ultima") or "")[:10] >= umbral]
+    # primero las que no tienen archivo o tienen el más antiguo (si se agota el tiempo, la próxima hora sigue por ahí)
+    def antig(e):
+        r = os.path.join(SALIDA_H, e["cod"] + ".json")
+        return os.path.getmtime(r) if os.path.exists(r) else 0
+    activas.sort(key=antig)
+    print(f"Horario: {len(activas)} estaciones activas de {len(lista)}")
+    ok = 0
+
+    def una(est):
+        if time.time() - t0 > PRESUPUESTO_S:
+            return "tiempo"
+        try:
+            doc = actualizar_hora(est, ahora)
+        except Exception as e:  # noqa: BLE001
+            print(f"  ! {est['cod']} {est['nombre']}: {e}", file=sys.stderr)
+            return "error"
+        if doc is None:
+            return "vacia"
+        ruta = os.path.join(SALIDA_H, est["cod"] + ".json")
+        nuevo = json.dumps(doc, ensure_ascii=False, separators=(",", ":"))
+        try:
+            with open(ruta, encoding="utf-8") as fh:
+                if fh.read() == nuevo:
+                    return "igual"
+        except OSError:
+            pass
+        with open(ruta, "w", encoding="utf-8") as fh:
+            fh.write(nuevo)
+        return "ok"
+
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        res = list(ex.map(una, activas))
+    for r in sorted(set(res)):
+        print(f"  {r}: {res.count(r)}")
+    print(f"Horario listo en {time.time() - t0:.0f} s")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--desde", default="2021-08-01")
     ap.add_argument("--provincias", default="", help="códigos de provincia separados por coma (043 = Limarí); vacío = todas")
     ap.add_argument("--solo", default="", help="códigos de estación separados por coma (opcional)")
+    ap.add_argument("--modo", default="todo", choices=["todo", "diario", "horario"])
     a = ap.parse_args()
     os.makedirs(SALIDA, exist_ok=True)
     hasta = (dt.date.today() - dt.timedelta(days=1)).isoformat()
@@ -186,6 +302,9 @@ def main():
     if a.solo:
         quiero = {c.strip() for c in a.solo.split(",")}
         lista = [e for e in lista if e["cod"] in quiero]
+    if a.modo == "horario":
+        modo_horario(lista)
+        return
     indice = []
     for est in lista:
         try:
@@ -211,6 +330,8 @@ def main():
         json.dump({"actualizado": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"), "fuente": "CEAZA-Met / red INIA", "estaciones": indice},
                   fh, ensure_ascii=False, indent=1)
     print(f"Listo: {len(indice)} estaciones")
+    if a.modo == "todo":
+        modo_horario(lista)
 
 
 if __name__ == "__main__":

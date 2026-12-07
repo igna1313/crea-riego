@@ -22,6 +22,8 @@ jobs:
         run: for f in js/*.js sw.js config.js; do node --check "$f"; done
       - name: Motor de cálculo (FAO-56, Kc, índices, silueta, IDW)
         run: node test/engine.test.js > /dev/null && echo "motor ok"
+      - name: ETo horaria y archivos horarios (v2.8)
+        run: node test/v28.test.js
       - name: Versión y archivos sin conexión
         run: node test/version.test.js
       - name: Datos JSON válidos

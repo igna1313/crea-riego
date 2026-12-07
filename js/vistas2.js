@@ -9,7 +9,7 @@
     render(el) {
       const P = A.P;
       el.innerHTML = cab('Clima y evapotranspiración', 'La ETo (FAO-56 Penman-Monteith) y los grados-día (base 10 °C) mueven toda la demanda. Para los días futuros se usa el promedio histórico de los datos cargados.') +
-        `<div class="grid2">
+        `<div id="est-actual"></div>${A.ahoraCard()}<div class="grid2">
         ${card(`${ico('clima')} Estaciones INIA y CEAZA (conexión automática)`, `<p class="small">La plataforma descarga cada día los datos de estaciones meteorológicas (red INIA de Agrometeorología y CEAZA-Met). Se muestran las que están a menos de 150 km de tu campo; elige la más cercana y se cargará sola. Cada vez que abras la plataforma se agregan los días nuevos.</p>
           <div id="est-lista" class="est-lista"><p class="muted small">Buscando estaciones…</p></div>
           <label class="chk"><input type="checkbox" id="est-reemplazar"><span>Reemplazar el clima que ya tengo cargado</span></label>
@@ -23,7 +23,7 @@
       $('#b-om').onclick = () => this.openMeteo();
       $('#b-est').onclick = () => this.importar();
       $('#b-agro').onclick = () => this.importar('Agromet INIA');
-      this.estaciones();
+      this.estaciones(); A.pintarEstacionActual(); A.llenarAhora(el);
       $('#b-ev').onclick = () => { P.oferta.lluviasAtipicas.push({ fecha: P.finca.inicio, mm: 10, nota: '' }); this.eventos(); A.cambio(); };
       this.eventos(); this.salidas(el);
     },
@@ -42,7 +42,7 @@
       $('#b-est-usar').onclick = async () => {
         const cod = (box.querySelector('input[name=est]:checked') || {}).value; if (!cod) return;
         const b = $('#b-est-usar'); b.disabled = true; b.textContent = 'Descargando…';
-        try { const n = await A.usarEstacion(cod, { reemplazar: $('#est-reemplazar').checked }); toast(`Estación conectada: ${n} días de clima cargados`); this.render($('#view')); A.enlazar($('#view')); }
+        try { const n = await A.usarEstacion(cod, { reemplazar: $('#est-reemplazar').checked, manual: true }); toast(`Estación conectada: ${n} días de clima cargados`); this.render($('#view')); A.enlazar($('#view')); }
         catch (e) { toast('No se pudo cargar la estación: ' + e.message, 'error'); b.disabled = false; b.textContent = 'Usar estación seleccionada'; }
       };
     },
@@ -183,25 +183,149 @@
   A.usarEstacion = async function (cod, op) {
     op = op || {}; const P = A.P;
     const { meta, dias } = await descargarEstacion(cod);
-    if (op.reemplazar) P.clima = { fuente: '', dias: [] };
+    const sintetico = /sint[eé]tico/i.test(P.clima.fuente || '');
+    if (op.reemplazar || (op.auto && sintetico)) P.clima = { fuente: '', dias: [] };
     const fuente = `Estación ${meta.nombre} (${meta.cod}) · CEAZA-Met/INIA`;
-    fusionarClima(dias, fuente);
+    // asignación automática: no pisa días que el usuario ya cargó (solo completa los que faltan)
+    const ya = new Set((P.clima.dias || []).filter(d => !d.pron).map(d => d.fecha));
+    fusionarClima(op.auto ? dias.filter(d => !ya.has(d.fecha)) : dias, fuente);
+    P.clima.estacionManual = !!op.manual; A.temp.horaCache = {};
     P.clima.estacionAuto = cod; P.clima.estacionNombre = meta.nombre; P.clima.estacionActualizada = meta.actualizado;
     if (isFinite(+meta.alt) && meta.alt > 0 && !P.finca._elevManual) P.finca.elev = Math.round(meta.alt);
     A.procesarSondas(); A.cambio();
     return dias.length;
   };
-  /** Al abrir la plataforma: agrega los días nuevos de la estación conectada (una vez por sesión) */
+  /* ---- Estación automática: la más cercana (activa) al centroide de los sectores ---- */
+  const DIAS_SIN_DATOS = 3;
+  function puntoFinca() {
+    const P = A.P, G = root.Geo, pts = [];
+    (P.sectores || []).forEach(s => { const c = s.geom && G && G.centroide(s.geom); if (c && isFinite(c[0]) && isFinite(c[1])) pts.push(c); });
+    if (pts.length) return { lat: pts.reduce((a, c) => a + c[1], 0) / pts.length, lon: pts.reduce((a, c) => a + c[0], 0) / pts.length };
+    return { lat: +P.finca.lat, lon: +P.finca.lon };
+  }
+  const diasDesde = f => f ? (Date.now() - Date.parse(String(f).slice(0, 10) + 'T12:00:00Z')) / 864e5 : 1e9;
+  const activa = e => e.n > 30 && diasDesde(e.hasta) <= DIAS_SIN_DATOS;
+  /** Estación activa más cercana al punto; null si no hay a < 150 km */
+  A.estacionCercana = async function (pt) {
+    const idx = await cargarIndiceEstaciones(); pt = pt || puntoFinca();
+    if (!isFinite(pt.lat) || !isFinite(pt.lon)) return null;
+    let mejor = null;
+    idx.estaciones.forEach(e => { if (!activa(e)) return; const km = distKm(pt.lat, pt.lon, e.lat, e.lon); if (km <= 150 && (!mejor || km < mejor.km)) mejor = Object.assign({}, e, { km }); });
+    return mejor;
+  };
+  /** Asigna sola la estación si no hay, si la actual lleva > 3 días sin datos o si dejó de ser la más cercana (y no es manual) */
+  A.asignarEstacion = async function () {
+    const P = A.P; if (!P || !P.clima) return false;
+    const pt = puntoFinca(); A.temp.refEst = pt;
+    let cand, idx; try { idx = await cargarIndiceEstaciones(); cand = await A.estacionCercana(pt); } catch (e) { return false; }
+    if (!cand) return false;
+    const cur = P.clima.estacionAuto, info = cur && idx.estaciones.find(e => e.cod === cur);
+    const caida = !!cur && (!info || diasDesde(info.hasta) > DIAS_SIN_DATOS);
+    if (cur && !caida && (P.clima.estacionManual || cur === cand.cod)) return false;
+    await A.usarEstacion(cand.cod, { auto: true });
+    if (cur && caida) toast(`La estación anterior lleva más de ${DIAS_SIN_DATOS} días sin datos: ahora se usa ${cand.nombre}.`);
+    return true;
+  };
+  /** Si se dibujan o mueven sectores, revisa si la estación automática sigue siendo la más cercana */
+  let tRev = null;
+  A.revisarEstacion = function () {
+    const P = A.P; if (!P || !P.clima || P.clima.estacionManual || !A.temp.estacionRevisada) return;
+    clearTimeout(tRev);
+    tRev = setTimeout(() => {
+      const pt = puntoFinca(), r = A.temp.refEst;
+      if (!r || distKm(pt.lat, pt.lon, r.lat, r.lon) < 0.3) return;
+      A.asignarEstacion().then(c => { if (c) { A.pintarEstacionActual(); A.llenarAhora($('#view')); } });
+    }, 1500);
+  };
+  /** Al abrir la plataforma: asigna la estación y agrega los días nuevos (una vez por sesión) */
   A.actualizarEstacionAuto = async function () {
-    const P = A.P; if (!P || !P.clima || !P.clima.estacionAuto || A.temp.estacionRevisada === P.id) return;
+    const P = A.P; if (!P || !P.clima || A.temp.estacionRevisada === P.id) return;
     A.temp.estacionRevisada = P.id;
+    try { await A.asignarEstacion(); } catch (e) { console.warn('Asignar estación', e); }
+    if (!P.clima.estacionAuto) return;
     try {
       const ult = (P.clima.dias || []).reduce((m, d) => d.fecha > m ? d.fecha : m, '');
       const { meta, dias } = await descargarEstacion(P.clima.estacionAuto);
       const nuevos = dias.filter(d => d.fecha > E.addDays(ult || '1900-01-01', -5));
       if (nuevos.length) { fusionarClima(nuevos, `Estación ${meta.nombre} (${meta.cod}) · CEAZA-Met/INIA`); P.clima.estacionActualizada = meta.actualizado; A.procesarSondas(); A.cambio(); }
     } catch (e) { console.warn('Actualización de estación', e); }
+    const v = $('#view'); if (v) { A.pintarEstacionActual(); A.llenarAhora(v); }
   };
+
+  /* ---- Datos horarios (data/clima/hora/<cod>.json, se regeneran cada hora) ---- */
+  A.temp.horaCache = A.temp.horaCache || {};
+  async function cargarHora(cod, fresco) {
+    const c = A.temp.horaCache[cod];
+    if (c && !fresco && Date.now() - c.t < 5 * 60000) return c.j;
+    if (!/^[A-Za-z0-9_-]{1,20}$/.test(cod)) return null;
+    let base = '';
+    try { const ix = await cargarIndiceEstaciones(); const e = ix.estaciones.find(x => x.cod === cod); if (e && /^inia\//.test(e.archivo || '')) base = 'inia/'; } catch (e) { /* sin índice */ }
+    let j = null;
+    try { const r = await fetch(`data/clima/${base}hora/${cod}.json?t=${Math.floor(Date.now() / 6e5)}`, { cache: 'no-store' }); if (r.ok) j = await r.json(); } catch (e) { /* sin red */ }
+    if (j && (!Array.isArray(j.h) || !Array.isArray(j.cols))) j = null;
+    A.temp.horaCache[cod] = { j, t: Date.now() };
+    return j;
+  }
+  const tsHora = t => Date.parse(t + ':00-04:00'); // CEAZA-Met entrega UTC-4 fijo
+  function haceTxt(ms) { const m = Math.max(0, Math.round((Date.now() - ms) / 60000)); return m < 60 ? `hace ${m} min` : `hace ${Math.floor(m / 60)} h ${m % 60} min`; }
+  const fmtHora = t => t.slice(8, 10) + '-' + t.slice(5, 7) + '-' + t.slice(0, 4) + ' ' + t.slice(11, 16);
+  /** Resumen "ahora" de un archivo horario: últimos valores, lluvia y ETo acumulada del día */
+  A.resumenAhora = function (j) {
+    const col = j.cols, filas = j.h.map(f => { const o = {}; col.forEach((k, i) => { o[k] = f[i]; }); return o; }).filter(f => f.t);
+    if (!filas.length) return null;
+    const ult = filas[filas.length - 1], dia = ult.t.slice(0, 10);
+    const val = k => { for (let i = filas.length - 1; i >= Math.max(0, filas.length - 4); i--) if (typeof filas[i][k] === 'number') return filas[i][k]; return null; };
+    const hoy = filas.filter(f => f.t.slice(0, 10) === dia);
+    const pp = hoy.some(f => typeof f.pp === 'number') ? hoy.reduce((a, f) => a + (f.pp || 0), 0) : null;
+    let eto = null;
+    if (E.etoHoraria) {
+      const r = E.etoHoraria(filas.map(f => Object.assign({ fecha: f.t }, f)), +j.lat, +j.lon, +j.alt || 0, 60), ok = r.map((x, i) => x != null && filas[i].t.slice(0, 10) === dia ? x : null).filter(x => x != null);
+      if (ok.length >= Math.max(1, hoy.length * 0.7)) eto = ok.reduce((a, b) => a + b, 0);
+    }
+    return { ta: val('ta'), hr: val('hr'), u2: val('u2'), rs: val('rs'), pp, eto, t: ult.t, ms: tsHora(ult.t), nombre: j.nombre };
+  };
+  /** Tarjeta "Ahora en <estación>" (se rellena con A.llenarAhora) */
+  A.ahoraCard = () => `<div data-ahora></div>`;
+  A.llenarAhora = async function (root_) {
+    const P = A.P, box = root_ && root_.querySelector('[data-ahora]'); if (!box || !P || !P.clima) return;
+    const cod = P.clima.estacionAuto; if (!cod) { box.innerHTML = ''; return; }
+    const j = await cargarHora(cod, box.dataset.fresco === '1');
+    if (!document.body.contains(box)) return;
+    let r = null; try { r = j && A.resumenAhora(j); } catch (e) { console.warn('Ahora', e); }
+    if (!r) { box.innerHTML = card(`${ico('clima')} Ahora en ${esc(P.clima.estacionNombre || cod)}`, '<p class="muted small">Esta estación no tiene datos horarios recientes. Se muestran solo los datos diarios.</p>'); return; }
+    const f = (v, d, u) => v == null ? '<span class="muted">–</span>' : `${n0(v, d)} <small>${u}</small>`;
+    const viejo = Date.now() - r.ms > 6 * 36e5;
+    box.innerHTML = card(`${ico('clima')} Ahora en ${esc(r.nombre || P.clima.estacionNombre || cod)}`, `<div class="kpis ahora">
+      <div class="kpi"><div><small>Temperatura</small><b>${f(r.ta, 1, '°C')}</b></div></div>
+      <div class="kpi"><div><small>Humedad</small><b>${f(r.hr, 0, '%')}</b></div></div>
+      <div class="kpi"><div><small>Viento (2 m)</small><b>${f(r.u2, 1, 'm/s')}</b></div></div>
+      <div class="kpi"><div><small>Radiación</small><b>${f(r.rs, 0, 'W/m²')}</b></div></div>
+      <div class="kpi"><div><small>Lluvia del día</small><b>${f(r.pp, 1, 'mm')}</b></div></div>
+      <div class="kpi"><div><small>ETo acumulada hoy</small><b>${f(r.eto, 1, 'mm')}</b></div></div></div>
+      <p class="small ${viejo ? 'aviso sol' : 'muted'}" data-ahora-hora>Último dato ${esc(fmtHora(r.t))} (${haceTxt(r.ms)})${viejo ? ' · la estación no está reportando' : ''}. Se actualiza cada hora.</p>`, { cls: 'ahora-card' });
+  };
+  /** Línea "Estación: X (red) a N km · último dato …" con botón Cambiar */
+  A.pintarEstacionActual = async function () {
+    const P = A.P, box = $('#est-actual'); if (!box || !P || !P.clima) return;
+    const cod = P.clima.estacionAuto;
+    if (!cod) { box.innerHTML = `<p class="aviso small" data-est-linea>Buscando la estación más cercana a tu campo…</p>`; return; }
+    let ix, e = null, j = null;
+    try { ix = await cargarIndiceEstaciones(); e = ix.estaciones.find(x => x.cod === cod); j = await cargarHora(cod); } catch (er) { /* sin red */ }
+    if (!document.body.contains(box)) return;
+    const pt = puntoFinca(), km = e ? distKm(pt.lat, pt.lon, e.lat, e.lon) : null;
+    let r = null; try { r = j && A.resumenAhora(j); } catch (e) { /* solo se omite la hora */ }
+    const ult = r ? fmtHora(r.t) : (e && e.hasta ? e.hasta + ' (diario)' : '–');
+    box.innerHTML = `<div class="aviso verde row wrap" data-est-linea style="align-items:center;gap:.6rem"><span><b>Estación:</b> ${esc((e && e.nombre) || P.clima.estacionNombre || cod)} (${esc((e && e.red) || 'CEAZA-Met')})${km != null ? ` a ${n0(km, 1)} km` : ''} · último dato ${esc(ult)}${P.clima.estacionManual ? ' · elegida por ti' : ' · asignada automáticamente'}</span><button class="btn sm" id="b-est-cambiar">Cambiar</button></div>`;
+    $('#b-est-cambiar').onclick = () => { const l = $('#est-lista'); if (l) { l.scrollIntoView({ behavior: 'smooth', block: 'center' }); l.classList.add('resaltar'); setTimeout(() => l.classList.remove('resaltar'), 2500); } };
+  };
+  // la tarjeta vuelve a leer el archivo cada 30 min mientras la plataforma está abierta
+  function refrescarAhora() {
+    const v = $('#view'); if (!v || document.visibilityState === 'hidden' || !A.P) return;
+    const b = v.querySelector('[data-ahora]'); if (!b) return;
+    b.dataset.fresco = '1'; A.llenarAhora(v).then(() => { b.dataset.fresco = ''; if (A.vista === 'clima') A.pintarEstacionActual(); });
+  }
+  setInterval(refrescarAhora, 30 * 60000);
+  document.addEventListener('visibilitychange', () => { const c = A.temp.horaCache; if (document.visibilityState === 'visible' && A.P && A.P.clima && c && c[A.P.clima.estacionAuto] && Date.now() - c[A.P.clima.estacionAuto].t > 30 * 60000) refrescarAhora(); });
 
   function fusionarClima(dias, fuente) {
     const P = A.P, map = new Map((P.clima.dias || []).map(d => [d.fecha, d]));

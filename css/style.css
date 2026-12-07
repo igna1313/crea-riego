@@ -462,3 +462,11 @@ body.solo-lectura .leaflet-pm-toolbar { pointer-events: none; opacity: .55; }
 .tt-ref { background: rgba(255,255,255,.92); border: none; color: #1D3B33; font-size: 10.5px; font-weight: 700; padding: 1px 5px; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
 .tt-ref::before { display: none; }
 .zoom-bajo .tt-ref { display: none; }
+
+/* v2.8 · tarjeta Ahora */
+.kpis.ahora { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-bottom: 8px; }
+.kpis.ahora .kpi b { font-size: 1.25rem; }
+.ahora-card { margin-bottom: 14px; }
+.resaltar { outline: 3px solid #3CC6E0; outline-offset: 4px; border-radius: 8px; transition: outline .3s; }
+@media (max-width: 1180px) { .kpis.ahora { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .kpis.ahora { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

@@ -149,6 +149,7 @@
     clearTimeout(tCalc);
     tCalc = setTimeout(() => { recalc(); const v = A.vistas[A.vista]; if (v && v.salidas) v.salidas($('#view')); }, 120);
     guardarLuego();
+    if (A.revisarEstacion) A.revisarEstacion();
   }
   function guardarLuego() {
     clearTimeout(tSave); setEstadoGuardado('pendiente');
@@ -349,7 +350,7 @@
   A.logo = logo;
 
   /* ---------- Arranque ---------- */
-  A.VERSION = '2.7.2';
+  A.VERSION = '2.8.0';
   window.addEventListener('error', e => { if (Auth.logError && e.message && !/ResizeObserver|Script error/.test(e.message)) Auth.logError({ msg: e.message, stack: e.error && e.error.stack, v: A.VERSION, vista: A.vista }); });
   window.addEventListener('unhandledrejection', e => { const r = e.reason || {}; if (Auth.logError && !/abort|cancel/i.test(String(r.message || r))) Auth.logError({ msg: 'Promesa: ' + (r.message || String(r)), stack: r.stack, v: A.VERSION, vista: A.vista }); });
   /* ---------- Versión nueva y aplicación sin conexión ---------- */

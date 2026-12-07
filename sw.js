@@ -1,7 +1,7 @@
 /* CREA RIEGO · Service worker: la aplicación abre sin conexión (en el campo) y siempre prefiere la versión más nueva.
  * Estrategia: red primero (con 6 s de espera) y, si no hay conexión, la copia guardada.
  * Solo guarda archivos de este sitio; nunca datos de Firebase, mapas ni imágenes satelitales. */
-const VERSION = '2.7.2';
+const VERSION = '2.8.0';
 const CACHE = 'crea-riego-' + VERSION;
 const BASE = [
   './', 'index.html', 'config.js', 'manifest.webmanifest', 'css/style.css',
@@ -19,7 +19,7 @@ self.addEventListener('activate', e => {
 });
 self.addEventListener('fetch', e => {
   const r = e.request, u = new URL(r.url);
-  if (r.method !== 'GET' || u.origin !== self.location.origin || u.pathname.endsWith('/sw.js') || u.pathname.endsWith('/version.json')) return;
+  if (r.method !== 'GET' || u.origin !== self.location.origin || u.pathname.endsWith('/sw.js') || u.pathname.endsWith('/version.json') || u.pathname.includes('/data/clima/hora/') || u.pathname.includes('/data/clima/inia/hora/')) return; // datos horarios: siempre de la red, nunca precache ni copia
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     const red = fetch(r).then(resp => { if (resp && resp.ok && resp.type === 'basic') cache.put(r, resp.clone()); return resp; });
