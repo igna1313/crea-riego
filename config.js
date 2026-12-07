@@ -9,7 +9,14 @@
  * los datos se guardan solo en el navegador de este computador.
  */
 window.CREA_CONFIG = {
-  firebase: null
+  firebase: {
+    apiKey: "AIzaSyD_wfVw3HXBzOJQHgKaQ-0pDtmyhPvpUQ4",
+    authDomain: "crea-riego.firebaseapp.com",
+    projectId: "crea-riego",
+    storageBucket: "crea-riego.firebasestorage.app",
+    messagingSenderId: "1037746946196",
+    appId: "1:1037746946196:web:ce8e17b514e0729d7b3481"
+  }
   /* Ejemplo:
   firebase: {
     apiKey: "AIza...",
