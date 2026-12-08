@@ -69,12 +69,13 @@
   }
   A.spSugerida = sugerida;
 
-  A.abrirSector = async function (sid) {
-    if (!A.P || S) return;
+  A.abrirSector = async function (sid, opts) {
+    if (!A.P) return;
+    if (S) { if (S.sid === sid && opts && opts.seccion === 'muestreo') { S.irMuestreo = true; A.sp2.irAMuestreo(); } return; }
     const s = A.P.sectores.find(x => x.id === sid); if (!s) return;
     const cal = fechasCalc(sid), conNubes = cal.map(f => ({ fecha: f, nubes: nubesSector(sid, f) }));
     const f0 = (sugerida(conNubes) || {}).fecha || cal[0] || null;
-    S = { sid, fecha: f0, indice: A.temp.indiceMapa || 'ndvi', modo: 'zonas', zmodo: 'fecha', dias: 120, solo: true, soloDesp: false, orden: 'fecha', escenas: null, buscando: false, calculando: null, cambio: false, mapa: null, lyr: null, lyrP: null, tsel: null, puntosOn: false, difA: null, difB: null };
+    S = { sid, fecha: f0, indice: A.temp.indiceMapa || 'ndvi', modo: 'zonas', zmodo: 'fecha', dias: 120, solo: true, soloDesp: false, orden: 'fecha', escenas: null, buscando: false, calculando: null, cambio: false, mapa: null, lyr: null, lyrP: null, tsel: null, irMuestreo: !!(opts && opts.seccion === 'muestreo'), puntosOn: false, difA: null, difB: null };
     const bg = document.createElement('div'); bg.className = 'sp-bg'; bg.id = 'sp-bg';
     bg.innerHTML = `<aside class="sp" role="dialog" aria-label="Sector ${esc(s.nombre)}"><div class="sp-h"><div class="grow"><b>${esc(s.nombre)}</b><small class="muted"> ${esc(s.variedad || '')} · ${n0(s.areaHa || Geo.areaHa(s.geom), 2)} ha<span id="sp-hkc"></span></small></div><button class="icon-btn" data-sp-x title="Cerrar" aria-label="Cerrar">${ico('x')}</button></div><div class="sp-b"><div class="sp-mapa" id="sp-mapa"></div><div id="sp-ctrl" class="sp-ctrl"></div><div id="sp-ley" class="sp-ley"></div><div id="sp-res"></div><div id="sp-extra"></div><h4 class="mt">Fechas disponibles</h4><div id="sp-fechas"></div></div></aside>`;
     document.body.appendChild(bg);
@@ -113,7 +114,7 @@
     if (cemCs.length && (S.fuente === 'cem' || !ok)) { S.fuente = 'cem'; return pintarCEM(s, tk, cemCs, ok); }
     if (S.lyr) S.lyr.clearLayers(); if (S.lyrP) S.lyrP.clearLayers(); S.cur = null; S.leyenda = null;
     const kcH = $('#sp-hkc'); if (kcH) kcH.textContent = '';
-    if (!ok) { $('#sp-ctrl').innerHTML = ''; $('#sp-ley').innerHTML = ''; $('#sp-extra').innerHTML = ''; $('#sp-res').innerHTML = `<div class="aviso agua small">${ fechasCalc(s.id).length ? 'Elige una fecha calculada abajo para ver el mapa de zonas.' : 'Este sector aún no tiene mapas. Elige una fecha de la lista y toca <b>Calcular</b>: se descargan las bandas Sentinel-2 del sector y se agrupan por silueta.'}</div>`; return; }
+    if (!ok) { $('#sp-ctrl').innerHTML = ''; $('#sp-ley').innerHTML = ''; stubMuestreo(s, fechasCalc(s.id).length ? 'Elige una fecha calculada (en el selector o en la lista de fechas) para tener zonas.' : 'Este sector aún no tiene imágenes calculadas, así que no hay zonas donde ubicar los puntos.'); $('#sp-res').innerHTML = `<div class="aviso agua small">${ fechasCalc(s.id).length ? 'Elige una fecha calculada abajo para ver el mapa de zonas.' : 'Este sector aún no tiene mapas. Elige una fecha de la lista y toca <b>Calcular</b>: se descargan las bandas Sentinel-2 del sector y se agrupan por silueta.'}</div>`; return; }
     const idx = ['ndvi'].concat(E.INDICES_CLAVES.filter(k => k !== 'ndvi' && m.ind && m.ind[k]));
     if (!idx.includes(S.indice)) S.indice = 'ndvi';
     const cap = A.capaActual({ fecha: S.fecha, indice: S.indice }), D = cap.D, x = cap.sector(s.id), btn = (id, t, on) => `<button class="btn sm ${on ? 'on' : ''}" data-sp="${id}">${t}</button>`;
@@ -191,10 +192,23 @@
         filas = `<div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Zona</th><th>${esc(D.nombre)} medio</th><th>Rango</th><th>ha</th><th>%</th></tr></thead><tbody>${zz.map(z => `<tr><td><i class="sw" style="background:${col(z)}"></i>Z${z.c + 1}${g && z.c === g.dominante ? ' <small class="muted">dom.</small>' : ''}</td><td><b>${n0(z.media, 1)}</b> <small class="muted">${esc(D.unidad || '')}</small></td><td class="muted">${n0(z.min, 1)} – ${n0(z.max, 1)}</td><td>${n0(z.areaHa, 2)}</td><td>${n0(z.areaHa / tot * 100, 0)} %</td></tr>`).join('')}</tbody></table></div>`;
       } else ley = '<span class="aviso sol small">Este sector no tiene zonas para esta capa (muy pocos píxeles). Recalcula el CEM en Suelo.</span>';
     }
-    $('#sp-ley').innerHTML = ley; const ex = $('#sp-extra'); if (ex) ex.innerHTML = '';
+    $('#sp-ley').innerHTML = ley; const ex = $('#sp-extra');
+    if (ex) { const zsC = A.zonasSuaves(cap, 'grupos'), zzC = (zsC && zsC.zonas[si]) || []; if (zzC.length) { ex.innerHTML = '<details class="sp-sec" id="sp-sec-pm" open><summary>Puntos de muestreo</summary><div id="sp-pm-box"></div></details>'; A.muestreoUI($('#sp-pm-box', ex), { sid: s.id, nombre: s.nombre, cap, zs: zsC, si, tipo: 'cem', etiqueta: `${D.nombre} · zonas del sector`, fecha: new Date().toISOString().slice(0, 10), onPintar: A.pm2Pintar }, s); A.sp2.irAMuestreo(); } else stubMuestreo(s, 'Este sector no tiene zonas para esta capa (muy pocos píxeles). Recalcula el CEM en Suelo.'); }
     const nota = g && g.nClases != null ? `<p class="muted small">Capa por clases: ${g.nClases} clase(s) presente(s) en el sector, k máximo ${g.kMaxUsado}.</p>` : '';
     $('#sp-res').innerHTML = `${filas}<div class="sp-sil">${g ? `<p class="small">${A.textoSil(g)}</p><div class="sil-wrap">${A.silSvg(g)}</div>${nota}` : '<p class="muted small">Sin zonas calculadas para esta capa en el sector.</p>'}<p class="muted small">Media de la capa en el sector: <b>${x ? n0(x.media, 1) : '–'}</b> ${esc(D.unidad || '')}. Se agrupa sobre los valores suavizados (σ 12 m); el número de zonas lo decide la silueta.</p></div>`;
     if (!S || tk !== S.tk) return;
+  }
+  /** Sección «Puntos de muestreo» cuando el sector no tiene zonas en pantalla: dice por qué y deja calcular la imagen sugerida */
+  function stubMuestreo(s, motivo) {
+    const ex = $('#sp-extra'); if (!ex || !S) return;
+    ex.innerHTML = `<details class="sp-sec" id="sp-sec-pm" open><summary>Puntos de muestreo</summary><div class="aviso sol small">${esc(motivo)}</div><p class="muted small">Los puntos se calculan sobre las zonas del sector (en la mancha más grande de cada zona). Calcula una imagen para generarlas.</p><div class="row wrap"><button class="btn sm primary" data-sp-pmcalc>Calcular una imagen del sector</button></div></details>`;
+    $('[data-sp-pmcalc]', ex).onclick = () => {
+      const todas = filasFechas(), sug = sugerida(todas.slice().sort((a, b) => b.fecha.localeCompare(a.fecha)).map(r => ({ fecha: r.fecha, nubes: pctFila(r) ?? r.nubes }))), r = sug && todas.find(x => x.fecha === sug.fecha);
+      if (r && r.esc && !r.calc) return calcular(r.fecha);
+      toast(S.buscando ? 'Aún se buscan imágenes Sentinel-2; espera unos segundos.' : 'Elige una fecha de la lista y toca Calcular.', 'error');
+      const f = $('#sp-fechas'); if (f) f.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+    A.sp2.irAMuestreo();
   }
   A.spPintar = pintar;
   async function clicMini(ev) {

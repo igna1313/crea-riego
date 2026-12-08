@@ -149,7 +149,7 @@
   /** Pines con número de los conjuntos visibles del sector en el mapa del panel */
   function dibujarPuntos() {
     const st = S(), s = A.spSector(); if (!st || !st.lyrP || !s) return; st.lyrP.clearLayers();
-    A.muestreoSets(s.id).forEach(set => { if (set.ver) set.puntos.forEach(p => root.L.marker([p.lat, p.lon], { icon: A.pinIcon(p.n, ((set.colores && set.colores[p.zona]) || A.colorCluster(p.zona, Math.max(2, set.k)))), title: `P${p.n}`, riseOnHover: true }).bindPopup(`<b>${esc(s.nombre)} · punto ${p.n}</b><br>Zona Z${p.zona + 1} (${n0(p.zonaHa, 2)} ha)<br>${esc(set.etiqueta)}: ${n0(p.valor, 3)}<br>${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}`).addTo(st.lyrP)); });
+    A.muestreoSets(s.id).forEach(set => { if (set.ver) A.pinesDe(set, s.nombre, st.lyrP); });
   }
   A.pm2Pintar = dibujarPuntos;
   /** Contexto de zonas del panel para generar puntos: {sid, cap, zs, si, tipo, etiqueta, fecha} */
@@ -232,12 +232,12 @@
     dibujarPuntos();
     const hayZ = zc && zc.zs;
     const abiertos = $$('details.sp-sec', box).map(d => d.open);
-    box.innerHTML = `<details class="sp-sec" ${zt || st.zmodo === 'temporada' ? 'open' : ''}><summary>Zonas estables de temporada</summary>
+    box.innerHTML = `<details class="sp-sec" id="sp-sec-pm" open><summary>Puntos de muestreo</summary><div id="sp-pm-box"></div></details>
+      <details class="sp-sec" ${zt || st.zmodo === 'temporada' ? 'open' : ''}><summary>Zonas estables de temporada</summary>
         <p class="muted small">Apila el índice (estandarizado por fecha) de las fechas marcadas, solo con los píxeles presentes en todas, y agrupa con k-medias multivariable; k lo decide la silueta. Se conservan los 4 mapas más recientes: si necesitas más fechas, calcúlalas de nuevo.</p>
         ${cal.length ? `<div class="sp-chk">${filasT}</div>` : '<p class="muted small">Calcula al menos 2 fechas despejadas (lista de abajo).</p>'}
         <div class="row wrap"><button class="btn sm primary" id="sp-ztb" ${sel.size >= 2 ? '' : 'disabled'}>Calcular zonas de temporada (${sel.size} fecha${sel.size === 1 ? '' : 's'})</button>${sel.size < 2 ? '<span class="muted small">Marca al menos 2 fechas.</span>' : ''}</div>${resT}</details>
       <details class="sp-sec" open><summary>Evolución por zona</summary>${hayZ ? '<div id="sp-evo" class="sp-evo"></div>' : '<p class="muted small">Necesita zonas en pantalla.</p>'}</details>
-      <details class="sp-sec" ${A.muestreoSets(s.id).length ? 'open' : ''}><summary>Puntos de muestreo</summary><div id="sp-pm-box"></div></details>
       <details class="sp-sec"><summary>Exportar zonas</summary>
         <p class="muted small">Vectoriza las zonas de la grilla fina (marching squares, simplificación de ~1 m, recorte a la grilla del polígono). Atributos: sector, zona, media, mín., máx., ha, Kc, fecha, k y silueta.</p>
         <div class="row wrap"><button class="btn sm" data-ex="geojson" ${hayZ ? '' : 'disabled'}>GeoJSON</button><button class="btn sm" data-ex="kml" ${hayZ ? '' : 'disabled'}>KML</button><button class="btn sm" data-ex="shp" ${hayZ ? '' : 'disabled'}>Shapefile (.zip)</button><button class="btn sm" data-ex="png" ${hayZ || st.leyenda ? '' : 'disabled'}>PNG del mapa</button></div></details>`;
@@ -247,6 +247,12 @@
     A.muestreoUI($('#sp-pm-box', box), ctxMuestreo(zc, s), s);
     $$('[data-ex]', box).forEach(b => b.onclick = () => exportar(b.dataset.ex));
     if (hayZ) evolucion(zc);
+    sp2.irAMuestreo();
   }
+  /** Si se pidió abrir el panel en el muestreo: abre la sección y baja hasta ella (una sola vez) */
+  sp2.irAMuestreo = function () {
+    const st = S(), d = $('#sp-sec-pm'); if (!st || !st.irMuestreo || !d) return; st.irMuestreo = false; d.open = true;
+    setTimeout(() => { d.scrollIntoView({ block: 'start', behavior: 'smooth' }); d.classList.add('sp-flash'); setTimeout(() => d.classList.remove('sp-flash'), 1800); }, 60);
+  };
   sp2.render = render;
 })(window);

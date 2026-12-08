@@ -107,7 +107,7 @@
       },
       onEdit: (id, gj) => { const s = A.P.sectores.find(x => x.id === id); if (!s) return; s.geom = gj; if (!s.areaManual) s.areaHa = +Geo.areaHa(gj).toFixed(3); sueloObsoleto(); if (A.bitacora) A.bitacora('sectores', `Editó el polígono de «${s.nombre}» (${s.areaHa} ha)`); A.cambio(); refrescarLista(); },
       onRemove: id => { const i = A.P.sectores.findIndex(x => x.id === id); if (i < 0) return; const [s] = A.P.sectores.splice(i, 1); sueloObsoleto(); if (A.bitacora) A.bitacora('sectores', `Eliminó el sector «${s.nombre}»`); A.cambio(); refrescarLista(); toast('Sector eliminado: ' + s.nombre); },
-      onClick: id => { const it = $(`.sec-item[data-id="${id}"]`); if (it) { $$('.sec-item').forEach(x => x.classList.remove('sel')); it.classList.add('sel'); it.scrollIntoView({ block: 'nearest' }); } if (A.abrirSector) A.abrirSector(id); }
+      onClick: (id, e) => { A.temp.secSel = id; const it = $(`.sec-item[data-id="${id}"]`); if (it) { $$('.sec-item').forEach(x => x.classList.remove('sel')); it.classList.add('sel'); it.scrollIntoView({ block: 'nearest' }); } if (!A.abrirSector) return; const mostrar = A.temp.clicPix && modoVer() !== 'ninguna' && e && e.latlng; if (!mostrar) { A.abrirSector(id); return; } Promise.resolve(A.temp.clicPix(e)).then(ok => { if (!ok) A.abrirSector(id); }); }
     };
   }
   async function montarMapa(holder) {
@@ -456,39 +456,57 @@
         const z = P.zonasPix, [x, y] = Geo.projector(z.epsg).fwd(e.latlng.lng, e.latlng.lat), h = z.res / 2 + 0.01;
         const i = z.pix.findIndex(p => Math.abs(p[0] - x) <= h && Math.abs(p[1] - y) <= h); if (i < 0 || z.labels[i] == null || z.labels[i] < 0) return;
         const sec = P.sectores.find(s => s.id === z.sids[z.pix[i][2]]);
-        L.popup({ maxWidth: 280 }).setLatLng(e.latlng).setContent(`<b>${esc(sec ? sec.nombre : 'Sector')}</b><br><small>Zona de manejo <b>Z${z.labels[i] + 1}</b> de ${z.k} · silueta ${n0(z.silueta, 2)}</small><table class="tbl compacta pop-ind"><tbody><tr><th>Variable</th><th>Valor</th></tr>${z.vars.map((v, j) => `<tr><td>${esc(v)}</td><td><b>${z.X[i] && z.X[i][j] != null ? n0(z.X[i][j], 3) : '–'}</b></td></tr>`).join('')}</tbody></table>`).openOn(Geo.map);
-        return;
+        L.popup({ maxWidth: 280 }).setLatLng(e.latlng).setContent(`<b>${esc(sec ? sec.nombre : 'Sector')}</b><br><small>Zona de manejo <b>Z${z.labels[i] + 1}</b> de ${z.k} · silueta ${n0(z.silueta, 2)}</small><table class="tbl compacta pop-ind"><tbody><tr><th>Variable</th><th>Valor</th></tr>${z.vars.map((v, j) => `<tr><td>${esc(v)}</td><td><b>${z.X[i] && z.X[i][j] != null ? n0(z.X[i][j], 3) : '–'}</b></td></tr>`).join('')}</tbody></table>${sec ? '<div class="pop-bt"><button type="button" class="btn sm" data-pp="sec">Abrir sector</button><button type="button" class="btn sm primary" data-pp="pm">Puntos de muestreo</button></div>' : ''}`).openOn(Geo.map);
+        A.ligarPopupSector(sec);
+        return true;
       }
       const cap = capaActual(); if (!cap) return;
       const [x, y] = Geo.projector(cap.epsg).fwd(e.latlng.lng, e.latlng.lat), h = cap.res / 2 + 0.01;
       const i = cap.pix.findIndex(p => Math.abs(p[0] - x) <= h && Math.abs(p[1] - y) <= h); if (i < 0) return;
       const sec = P.sectores.find(s => s.id === cap.sids[cap.pix[i][2]]), sx = sec && cap.sector(sec.id), g = sx && sx.grupos, c = cap.labels ? cap.labels[i] : null, D = cap.D;
-      const grupo = g && c != null ? (g.k > 1 ? `${esc(D.nombre)}: grupo ${c + 1} de ${g.k} en el sector (${c === 0 ? esc(D.bajo) : c === g.k - 1 ? esc(D.alto) : 'intermedio'})${c === g.dominante ? ' · <b>dominante</b>' : ''}<br>Silueta del sector: <b>${n0(g.silueta, 2)}</b>` : `${esc(D.nombre)}: un solo grupo en el sector`) : '';
-      const seg = cap.labelsCampo && cap.labelsCampo[i] != null ? `<br>Segmento del campo: <b>${cap.labelsCampo[i] + 1}</b> de ${cap.resumenCampo ? cap.resumenCampo.k : '?'}` : '';
-      // zona suavizada (la que se ve dibujada) con su media y superficie en el sector
-      let zona = '';
-      if (ver === 'grupos' || ver === 'campo') {
-        const zs = zonasDe(cap, ver), lz = zs && zs.lab[i], z = lz != null && ((zs.zonas[cap.pix[i][2]] || []).find(q => q.c === lz));
-        if (z) zona = `<br>${ver === 'campo' ? 'Segmento' : 'Zona'} suavizado <b>${ver === 'campo' ? lz + 1 : 'Z' + (lz + 1)}</b>: ${esc(D.nombre)} medio <b>${n0(z.media, cap.tipo === 'cem' ? 1 : 3)}</b> (${n0(z.min, 2)} a ${n0(z.max, 2)}) · <b>${n0(z.areaHa, 2)} ha</b> · ${z.n} px en el sector`;
-      }
-      let filas;
-      if (cap.tipo === 'cem') filas = (cap.todas || []).map(t => `<tr class="${t.id === cap.clave ? 'sel' : ''}"><td>${esc(t.nombre)}</td><td><b>${t.vals[i] == null || !isFinite(t.vals[i]) ? '–' : n0(t.vals[i], 2)}</b> ${esc(t.unidad || '')}</td><td class="muted">${t.labels && t.labels[i] != null && t.grupos(sec && sec.id) ? `${t.labels[i] + 1}/${t.grupos(sec.id).k}` : ''}</td></tr>`).join('');
-      else {
-        const m = P.ndvi.mapas[cap.fecha], r = sec && entradaSerie(sec.id, cap.fecha), p = m.pix[i];
-        filas = ['ndvi'].concat(E.INDICES_CLAVES.filter(k => k !== 'ndvi' && m.ind && m.ind[k])).map(k => {
-          const v = k === 'ndvi' ? p[2] : m.ind[k][i], gk = A.grupoDe(r, k), lk = A.gruposMapa(m, k), ck = lk ? lk[i] : null;
-          return `<tr class="${k === cap.clave ? 'sel' : ''}"><td>${E.INDICES[k].nombre}</td><td><b>${v == null ? '–' : n0(v, 3)}</b></td><td class="muted">${gk && ck != null ? `${ck + 1}/${gk.k}` : ''}</td></tr>`;
-        }).join('');
-      }
-      L.popup({ maxWidth: 300 }).setLatLng(e.latlng).setContent(`<b>${esc(sec ? sec.nombre : 'Sector')}</b>${cap.fecha ? ' · ' + cap.fecha : ''}<br><small>${grupo}${seg}${zona}</small><table class="tbl compacta pop-ind"><tbody><tr><th>${cap.tipo === 'cem' ? 'Capa' : 'Índice'}</th><th>Valor</th><th>Grupo</th></tr>${filas}</tbody></table>`).openOn(Geo.map);
+      const esCEM = cap.tipo === 'cem', dec = esCEM ? 1 : 3, uni = D.unidad ? ' ' + esc(D.unidad) : '';
+      const val = cap.vals[i] == null || !isFinite(cap.vals[i]) ? null : cap.vals[i];
+      let zona = null, zver = ver === 'campo' ? 'campo' : 'grupos';
+      try { const zs = zonasDe(cap, zver), lz = zs && zs.lab[i], zz = (zs && zs.zonas[cap.pix[i][2]]) || [], z = lz != null && zz.find(q => q.c === lz); if (z) zona = { lz, z, tot: E.sum(zz.map(q => q.areaHa)) || 0 }; } catch (er) { /* sin zonas */ }
+      const fila = (t, v) => `<tr><th>${t}</th><td>${v}</td></tr>`, filas = [];
+      filas.push(fila('Valor del píxel', val == null ? '–' : `<b>${n0(val, dec)}</b>${uni}`));
+      if (zona) {
+        const z = zona.z, nom = zver === 'campo' ? `Segmento ${zona.lz + 1}` : `Z${zona.lz + 1}`;
+        filas.push(fila('Zona', `<b>${nom}</b> · media ${n0(z.media, dec)}${uni} (${n0(z.min, 2)} a ${n0(z.max, 2)})`));
+        filas.push(fila('Superficie', `${n0(z.areaHa, 2)} ha${zona.tot ? ` · ${n0(z.areaHa / zona.tot * 100, 0)} % del sector` : ''}`));
+        if (cap.clave === 'ndvi' && !esCEM) { const kc = A.kcDeNDVI(z.media); if (kc != null) filas.push(fila('Kc ← NDVI de la zona', `<b>${n0(kc, 2)}</b>`)); }
+      } else if (g && c != null && g.k > 1) filas.push(fila('Grupo', `${c + 1} de ${g.k} (${c === 0 ? esc(D.bajo) : c === g.k - 1 ? esc(D.alto) : 'intermedio'})`));
+      if (g) filas.push(fila('Zonas del sector', g.k > 1 ? `k = ${g.k} · silueta ${n0(g.silueta, 2)}` : 'un solo grupo'));
+      if (cap.labelsCampo && cap.labelsCampo[i] != null && ver === 'campo' && cap.resumenCampo) filas.push(fila('Campo', `k = ${cap.resumenCampo.k} · silueta ${n0(cap.resumenCampo.silueta, 2)}`));
+      const tit = `${esc(sec ? sec.nombre : 'Sector')}${cap.fecha ? ' · ' + esc(cap.fecha) : ''} · ${esc(D.nombre)}`;
+      A.temp.secSel = sec && sec.id;
+      L.popup({ maxWidth: 300 }).setLatLng(e.latlng).setContent(`<div class="pop-pix"><b>${tit}</b><table class="pop-ind"><tbody>${filas.join('')}</tbody></table>${sec ? '<div class="pop-bt"><button type="button" class="btn sm" data-pp="sec">Abrir sector</button><button type="button" class="btn sm primary" data-pp="pm">Puntos de muestreo</button></div>' : ''}</div>`).openOn(Geo.map);
+      A.ligarPopupSector(sec);
+      return true;
     };
     Geo.map.on('click', A.temp.clicPix);
   }
   A.activarClicMapa = activarClicMapa;
+  /** Botones del popup de píxel: abrir el panel del sector (opcionalmente en su sección de muestreo) */
+  A.ligarPopupSector = function (sec) {
+    const pop = Geo.map && Geo.map._popup, el = pop && pop.getElement(); if (!el || !sec) return; A.temp.secSel = sec.id;
+    el.querySelectorAll('[data-pp]').forEach(b => b.onclick = ev => { ev.stopPropagation(); Geo.map.closePopup(); A.abrirSector(sec.id, b.dataset.pp === 'pm' ? { seccion: 'muestreo' } : undefined); });
+  };
+  /** Botón «Puntos de muestreo» de la barra del mapa: abre el panel del sector seleccionado en esa sección */
+  A.enlazarBtnMuestreo = function (el) {
+    const b = el.querySelector('#b-pmmapa'); if (!b) return;
+    b.onclick = () => {
+      const con = A.P.sectores.filter(s => s.geom); let id = A.temp.secSel;
+      if (!id || !con.some(s => s.id === id)) id = con.length === 1 ? con[0].id : null;
+      if (!id) return toast(con.length ? 'Toca un sector en el mapa y luego este botón.' : 'Aún no hay sectores dibujados.', 'error');
+      A.abrirSector(id, { seccion: 'muestreo' });
+    };
+  };
   function refrescarLista() {
     const l = $('#sec-lista'); if (!l) return;
     const P = A.P;
-    l.innerHTML = P.sectores.length ? P.sectores.map(s => `<div class="sec-item" data-id="${s.id}"><i class="dot" style="background:${Geo.colorVariedad(s.variedad)}"></i><div class="grow"><b>${esc(s.nombre)}</b><small>${esc(s.variedad || '—')} · ${n0(s.areaHa, 2)} ha${s.geom ? '' : ' · sin polígono'}</small></div>${s.geom ? `<button class="icon-btn" data-zoom="${s.id}" title="Acercar">${ico('foco')}</button>` : ''}<button class="icon-btn" data-del="${s.id}" title="Eliminar">${ico('basura')}</button></div>`).join('') + `<div class="tot">Total: <b>${n0(E.sum(P.sectores.map(s => +s.areaHa || 0)), 2)} ha</b></div>` : '<p class="muted">Usa el botón de polígono ⬠ del mapa (arriba a la izquierda) para dibujar cada sector. Haz clic en cada esquina y vuelve al primer punto para cerrar.</p>';
+    l.innerHTML = P.sectores.length ? P.sectores.map(s => `<div class="sec-item" data-id="${s.id}"><i class="dot" style="background:${Geo.colorVariedad(s.variedad)}"></i><div class="grow"><b>${esc(s.nombre)}</b><small>${esc(s.variedad || '—')} · ${n0(s.areaHa, 2)} ha${s.geom ? '' : ' · sin polígono'}</small></div>${s.geom ? `<button class="icon-btn" data-zoom="${s.id}" title="Acercar">${ico('foco')}</button>` : ''}<button class="icon-btn" data-pmu="${s.id}" title="Puntos de muestreo" aria-label="Puntos de muestreo de ${esc(s.nombre)}">${ico('pin')}</button><button class="icon-btn" data-del="${s.id}" title="Eliminar">${ico('basura')}</button></div>`).join('') + `<div class="tot">Total: <b>${n0(E.sum(P.sectores.map(s => +s.areaHa || 0)), 2)} ha</b></div>` : '<p class="muted">Usa el botón de polígono ⬠ del mapa (arriba a la izquierda) para dibujar cada sector. Haz clic en cada esquina y vuelve al primer punto para cerrar.</p>';
+    $$('[data-pmu]', l).forEach(b => b.onclick = () => { A.temp.secSel = b.dataset.pmu; A.abrirSector(b.dataset.pmu, { seccion: 'muestreo' }); });
     $$('[data-zoom]', l).forEach(b => b.onclick = () => { const s = P.sectores.find(x => x.id === b.dataset.zoom); const bb = Geo.bboxGeoms([s.geom]); Geo.map.fitBounds([[bb[1], bb[0]], [bb[3], bb[2]]], { padding: [40, 40] }); });
     $$('[data-del]', l).forEach(b => b.onclick = async () => { const s = P.sectores.find(x => x.id === b.dataset.del); if (!await confirmar(`¿Eliminar <b>${esc(s.nombre)}</b>?`, 'Eliminar')) return; P.sectores = P.sectores.filter(x => x !== s); Geo.dibujarSectores(P.sectores); A.cambio(); refrescarLista(); });
   }
@@ -496,13 +514,13 @@
     render(el) {
       el.innerHTML = cab('Mapa y polígonos', 'Busca tu predio sobre imagen satelital y dibuja cada sector de riego, como en Auravant.') + `
       <div class="map-layout">
-        <div class="card map-card"><div class="map-tools"><div class="search"><input id="q-lugar" placeholder="Buscar lugar o pegar coordenadas: -30.7144, -71.3546">${''}<button class="btn" id="b-buscar">${ico('lupa')}</button></div></div><div id="lugares" class="lugares"></div><div id="panel-capas" class="pc-campo"></div><div id="map-holder" class="map-holder"></div><p class="muted small">Toca un punto dentro de un sector para ver sus índices, su grupo de vigor y la silueta.</p></div>
+        <div class="card map-card"><div class="map-tools"><div class="search"><input id="q-lugar" placeholder="Buscar lugar o pegar coordenadas: -30.7144, -71.3546">${''}<button class="btn" id="b-buscar">${ico('lupa')}</button></div><button class="btn sm" id="b-pmmapa" title="Abre el panel del sector seleccionado en sus puntos de muestreo">${ico('pin')} Puntos de muestreo</button></div><div id="lugares" class="lugares"></div><div id="panel-capas" class="pc-campo"></div><div id="map-holder" class="map-holder"></div><p class="muted small">Toca un punto dentro de un sector para ver el dato del índice elegido en ese píxel.</p></div>
         <div class="card side"><div class="card-h"><h3>Sectores</h3></div><div id="sec-lista" class="sec-lista"></div>
           <div class="row wrap"><button class="btn sm" id="b-kml">${ico('subir')} Importar KML / GeoJSON</button><button class="btn sm" id="b-gj">${ico('bajar')} Exportar GeoJSON</button></div>
           <div class="aviso agua small"><b>Cómo dibujar:</b> ⬠ polígono o ▭ rectángulo. Con ✎ editas vértices (el área se actualiza sola) y con 🗑 borras un sector.</div>
         </div>
       </div>`;
-      refrescarLista();
+      refrescarLista(); A.enlazarBtnMuestreo(el);
       montarMapa($('#map-holder')).then(ok => { if (!ok) return; if (!A.temp.verCapa) A.temp.verCapa = Object.keys(A.P.ndvi.mapas || {}).length || (A.P.cem && A.P.cem.grilla) ? 'valores' : 'ninguna'; A.panelCapas($('#panel-capas'), { extras: ['zonas'], ninguna: true }); });
       const buscar = async () => {
         const q = $('#q-lugar').value.trim(); if (!q) return;
@@ -539,7 +557,7 @@
       const P = A.P;
       el.innerHTML = cab('Sectores de riego', 'Cada sector es una unidad de riego independiente. Completa su variedad, marco de plantación y equipo de riego.', `<button class="btn primary" id="b-add">${ico('mas')} Agregar sector</button>`) +
         (P.sectores.length >= 3 ? card('Agrupar sectores de riego', `<p class="muted small">Junta sectores parecidos por variedad, vigor y suelo (CEM) para regarlos como grupo. ${P.sectores.some(s => s.grupoRiego) ? 'Grupos de riego actuales: ' + [...new Set(P.sectores.map(s => s.grupoRiego).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es', { numeric: true })).map(g => `<span class="chip sm">${esc(g)}: ${P.sectores.filter(s => s.grupoRiego === g).map(s => esc(s.nombre)).join(', ')}</span>`).join(' ') : 'Aún no usas grupos de riego.'}</p><a class="btn sm" href="#agrupar">${ico('sectores')} Agrupar sectores</a>`) : '') +
-        (P.sectores.length ? card('', `<div class="tabla-wrap"><table class="tbl edit"><thead><tr>${COLS.map(c => `<th>${c[1]}</th>`).join('')}<th>Precip. sistema</th><th>Plantas/ha</th><th>Grupo</th><th>Zona</th><th></th></tr></thead><tbody>${P.sectores.map(s => `<tr data-id="${s.id}">${COLS.map(([k, , t, op]) => `<td>${t === 'sel' ? `<select data-s="${k}" ${k === 'prioridad' ? 'data-num' : ''}>${op.map(o => { const [v, tx] = Array.isArray(o) ? o : [o, o]; return `<option value="${v}" ${String(s[k]) === String(v) ? 'selected' : ''}>${tx}</option>`; }).join('')}</select>` : `<input data-s="${k}" ${t === 'num' ? 'type="number" step="any" min="0"' : 'type="text" maxlength="60"'} value="${esc(k === 'areaHa' ? (+s[k] || 0).toFixed(3) : s[k])}" ${k === 'lamMaxRiego' ? `placeholder="${P.programa.lamMaxRiego}"` : ''} ${k === 'areaHa' && s.geom && !s.areaManual ? 'title="Calculada desde el polígono"' : ''}>`}</td>`).join('')}<td data-o="pp">${E.ppSistema(s).toFixed(2)} mm/h</td><td data-o="ph">${n0(10000 / ((+s.entreHilera || 2.2) * (+s.sobreHilera || 0.8)))}</td><td>${s.grupoRiego ? `<span class="chip sm" title="Grupo de riego (Agrupar sectores)">${esc(s.grupoRiego)}</span>` : '–'}</td><td>${s.zonaManejo ? `<span class="cl dom" style="--c:${C.CLUSTER_COLORS[(s.zonaManejo + 1) % 7]}">Z${s.zonaManejo}</span>` : '–'}</td><td><button class="icon-btn" data-dup="${s.id}" title="Duplicar">${ico('mas')}</button><button class="icon-btn" data-del="${s.id}" title="Eliminar">${ico('basura')}</button></td></tr>`).join('')}</tbody></table></div><p class="muted small">Precipitación del sistema = caudal × líneas / (distancia entre goteros × entre hilera). La lámina máxima por riego se toma de la sonda (NLL − PR) si existe; si no, del valor general del programa.</p>`) : sinSectores()) +
+        (P.sectores.length ? card('', `<div class="tabla-wrap"><table class="tbl edit"><thead><tr>${COLS.map(c => `<th>${c[1]}</th>`).join('')}<th>Precip. sistema</th><th>Plantas/ha</th><th>Grupo</th><th>Zona</th><th></th></tr></thead><tbody>${P.sectores.map(s => `<tr data-id="${s.id}">${COLS.map(([k, , t, op]) => `<td>${t === 'sel' ? `<select data-s="${k}" ${k === 'prioridad' ? 'data-num' : ''}>${op.map(o => { const [v, tx] = Array.isArray(o) ? o : [o, o]; return `<option value="${v}" ${String(s[k]) === String(v) ? 'selected' : ''}>${tx}</option>`; }).join('')}</select>` : `<input data-s="${k}" ${t === 'num' ? 'type="number" step="any" min="0"' : 'type="text" maxlength="60"'} value="${esc(k === 'areaHa' ? (+s[k] || 0).toFixed(3) : s[k])}" ${k === 'lamMaxRiego' ? `placeholder="${P.programa.lamMaxRiego}"` : ''} ${k === 'areaHa' && s.geom && !s.areaManual ? 'title="Calculada desde el polígono"' : ''}>`}</td>`).join('')}<td data-o="pp">${E.ppSistema(s).toFixed(2)} mm/h</td><td data-o="ph">${n0(10000 / ((+s.entreHilera || 2.2) * (+s.sobreHilera || 0.8)))}</td><td>${s.grupoRiego ? `<span class="chip sm" title="Grupo de riego (Agrupar sectores)">${esc(s.grupoRiego)}</span>` : '–'}</td><td>${s.zonaManejo ? `<span class="cl dom" style="--c:${C.CLUSTER_COLORS[(s.zonaManejo + 1) % 7]}">Z${s.zonaManejo}</span>` : '–'}</td><td><button class="icon-btn" data-pmu="${s.id}" title="Puntos de muestreo" aria-label="Puntos de muestreo de ${esc(s.nombre)}">${ico('pin')}</button><button class="icon-btn" data-dup="${s.id}" title="Duplicar">${ico('mas')}</button><button class="icon-btn" data-del="${s.id}" title="Eliminar">${ico('basura')}</button></td></tr>`).join('')}</tbody></table></div><p class="muted small">Precipitación del sistema = caudal × líneas / (distancia entre goteros × entre hilera). La lámina máxima por riego se toma de la sonda (NLL − PR) si existe; si no, del valor general del programa.</p>`) : sinSectores()) +
         `<div id="detalles">${P.sectores.map(s => detalleSector(s)).join('')}</div>`;
       $('#b-add').onclick = () => { const s = S.sectorNuevo({ nombre: 'Sector ' + (P.sectores.length + 1), areaHa: 1, areaManual: true }); P.sectores.push(s); A.cambio(); this.render(el); A.enlazar(el); };
       $$('tr[data-id] [data-s]', el).forEach(i => i.addEventListener('change', () => {
@@ -551,6 +569,7 @@
         if (k === 'metodoKc' || k === 'nombre' || k === 'variedad') { const d = $(`#det-${s.id}`); if (d) d.outerHTML = detalleSector(s); enlazarDetalles(el); }
         A.cambio();
       }));
+      $$('[data-pmu]', el).forEach(b => b.onclick = () => { const s = P.sectores.find(x => x.id === b.dataset.pmu); if (s && !s.geom) return toast('Este sector aún no tiene polígono: dibújalo en Mapa y polígonos.', 'error'); A.abrirSector(b.dataset.pmu, { seccion: 'muestreo' }); });
       $$('[data-del]', el).forEach(b => b.onclick = async () => { const s = P.sectores.find(x => x.id === b.dataset.del); if (!await confirmar(`¿Eliminar <b>${esc(s.nombre)}</b> y sus datos?`, 'Eliminar')) return; P.sectores = P.sectores.filter(x => x !== s); A.cambio(); this.render(el); A.enlazar(el); });
       $$('[data-dup]', el).forEach(b => b.onclick = () => { const s = P.sectores.find(x => x.id === b.dataset.dup); const c = S.sectorNuevo(Object.assign(JSON.parse(JSON.stringify(s)), { id: S.uid(), nombre: s.nombre + ' (copia)', geom: null, areaManual: true })); P.sectores.push(c); A.cambio(); this.render(el); A.enlazar(el); });
       enlazarDetalles(el);
@@ -626,11 +645,11 @@
           <button class="btn primary" id="b-esc" ${P.sectores.some(s => s.geom) ? '' : 'disabled'}>${ico('lupa')} Buscar imágenes</button><div id="escenas"></div>`)}
         ${card('O importar NDVI desde archivo', `<p class="muted small">GeoTIFF de dron, Copernicus Browser o Auravant (1 banda NDVI o bandas roja/NIR), o CSV con puntos (lat, lon, ndvi) o con promedios por sector (fecha, sector, ndvi).</p><div class="row wrap"><button class="btn" id="b-tif">${ico('subir')} GeoTIFF</button><button class="btn" id="b-csvn">${ico('subir')} CSV / Excel</button></div>`)}
         </div>
-        ${card('Mapa por índice', `<div id="panel-capas"></div><div id="map-holder" class="map-holder bajo"></div><p class="muted small" id="nota-fuente"></p><p class="muted small">Toca un punto dentro de un sector para ver todos sus índices, su grupo de vigor y la silueta del sector.</p>`)}
+        ${card('Mapa por índice', `<div class="map-tools"><button class="btn sm" id="b-pmmapa" title="Abre el panel del sector seleccionado en sus puntos de muestreo">${ico('pin')} Puntos de muestreo</button><span class="muted small">Toca un sector y luego este botón para ver sus puntos de muestreo.</span></div><div id="panel-capas"></div><div id="map-holder" class="map-holder bajo"></div><p class="muted small" id="nota-fuente"></p><p class="muted small">Toca un punto dentro de un sector para ver el dato del índice elegido en ese píxel.</p>`)}
         <div data-out="res"></div>
         ${card('¿Qué mide cada índice?', `<div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Índice</th><th>Fórmula (bandas Sentinel-2)</th><th>Para qué sirve</th></tr></thead><tbody>${E.INDICES_CLAVES.map(k => { const d = E.INDICES[k]; return `<tr><td><b>${d.nombre}</b><br><small class="muted">${esc(d.titulo)}</small></td><td><code>${esc(d.formula)}</code></td><td class="small">${esc(d.uso)}</td></tr>`; }).join('')}</tbody></table></div><p class="muted small">B2 azul · B3 verde · B4 rojo · B5/B7 borde rojo · B8 infrarrojo cercano (10 m) · B8A infrarrojo angosto (20 m) · B11 infrarrojo de onda corta (20 m). Se descartan píxeles con nubes, sombras o nieve según la capa SCL de Sentinel-2.</p>`)}`;
       A.enlazar(el, T, () => { });
-      $('#b-esc').onclick = () => this.buscar();
+      $('#b-esc').onclick = () => this.buscar(); A.enlazarBtnMuestreo(el);
       $$('[data-agr]', el).forEach(i => i.onchange = () => {
         const k = i.dataset.agr, v = i.value, N = P.ndvi;
         if (k === 'margenM' || k === 'dilatarNubes') { N[k] = Math.max(0, Math.min(k === 'margenM' ? 50 : 2, Math.round(+v) || 0)); A.cambio(); toast('Se aplicará a las próximas imágenes'); return; }
