@@ -491,3 +491,8 @@ body.solo-lectura .leaflet-pm-toolbar { pointer-events: none; opacity: .55; }
 .nav-bt .btn { flex: 1 1 120px; min-height: 44px; justify-content: center; text-align: center; }
 .nav [hidden] { display: none !important; }
 @media (max-width: 420px) { .nav-dist #nav-d { font-size: 2rem; } .nav-pan { padding: 8px 10px 12px; } }
+
+/* v2.10 · indicador de la actualización automática de Sentinel-2 */
+.sat-chip { border: 0; cursor: pointer; font: inherit; font-weight: 800; font-size: .74rem; max-width: 38vw; overflow: hidden; text-overflow: ellipsis; }
+.chip.agua { background: #DDF1F7; color: #17627A; }
+@media (max-width: 640px) { .sat-chip { max-width: 30vw; } }

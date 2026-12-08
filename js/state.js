@@ -24,7 +24,7 @@
       finca: { nombre: nombre || 'Mi viñedo', ubicacion: '', lat: -30.7145, lon: -71.3546, elev: 220, inicio: t.inicio, fin: t.fin, region: 'Valle del Limarí' },
       sectores: [],
       clima: { fuente: '', dias: [] },
-      ndvi: { proveedor: 'earth-search', ultimaFecha: null, escenas: [], porSector: {}, mapa: null },
+      ndvi: { proveedor: 'earth-search', ultimaFecha: null, escenas: [], porSector: {}, mapa: null, auto: { activo: true } },
       cem: { puntos: [], campo: '', unidad: 'mS/m', capas: [] },
       sondas: [],
       registros: [],

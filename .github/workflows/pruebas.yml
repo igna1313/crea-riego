@@ -24,6 +24,8 @@ jobs:
         run: node test/engine.test.js > /dev/null && echo "motor ok"
       - name: ETo horaria y archivos horarios (v2.8)
         run: node test/v28.test.js
+      - name: Actualización automática de Sentinel-2 (v2.10)
+        run: node test/auto.test.js
       - name: Versión y archivos sin conexión
         run: node test/version.test.js
       - name: Datos JSON válidos

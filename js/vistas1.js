@@ -631,7 +631,7 @@
       P.ndvi.indicesSel = Array.isArray(P.ndvi.indicesSel) ? P.ndvi.indicesSel.filter(k => E.INDICES[k]) : E.INDICES_CLAVES.slice();
       el.innerHTML = cab('Satélite · índices espectrales', 'Imágenes Sentinel-2 (10 m, cada ~5 días) para medir vigor, clorofila y agua del follaje en cada sector. El NDVI además se agrupa con k-medias (número de grupos por Silhouette) y el del grupo de mayor superficie entra a la fórmula de Kc.') +
         (!P.sectores.some(s => s.geom) ? `<div class="aviso sol">Para descargar imágenes necesitas sectores dibujados en el mapa. También puedes importar NDVI desde un archivo (abajo).</div>` : '') +
-        `<div class="grid2">
+        (A.autoCard ? A.autoCard() : '') + `<div class="grid2">
         ${card('1 · Buscar imágenes Sentinel-2', `<div class="fgrid">${fld('Desde', 'desde', { type: 'date', obj: T })}${fld('Hasta', 'hasta', { type: 'date', obj: T })}${fld('Nubosidad máxima', 'nubes', { obj: T, unit: '%', min: 0, max: 100 })}${fld('Catálogo', 'prov', { obj: T, options: [['earth-search', 'Earth Search (AWS)'], ['planetary', 'Planetary Computer (Microsoft)']] })}</div>
           <div class="fld"><span>Índices a calcular</span><div class="chips idx-sel">${E.INDICES_CLAVES.map(k => `<label class="chip-chk" title="${esc(E.INDICES[k].titulo)}"><input type="checkbox" data-idx="${k}" ${P.ndvi.indicesSel.includes(k) || k === 'ndvi' ? 'checked' : ''} ${k === 'ndvi' ? 'disabled' : ''}><span>${E.INDICES[k].nombre}</span></label>`).join('')}</div><small class="muted">Más índices = más bandas por imagen (un poco más lento). El NDVI siempre se calcula.</small></div>
           <details class="agr" id="agr-cfg"><summary>Agrupamiento por zonas (silueta decide k)</summary><div class="fgrid">
@@ -648,7 +648,7 @@
         ${card('Mapa por índice', `<div class="map-tools"><button class="btn sm" id="b-pmmapa" title="Abre el panel del sector seleccionado en sus puntos de muestreo">${ico('pin')} Puntos de muestreo</button><span class="muted small">Toca un sector y luego este botón para ver sus puntos de muestreo.</span></div><div id="panel-capas"></div><div id="map-holder" class="map-holder bajo"></div><p class="muted small" id="nota-fuente"></p><p class="muted small">Toca un punto dentro de un sector para ver el dato del índice elegido en ese píxel.</p>`)}
         <div data-out="res"></div>
         ${card('¿Qué mide cada índice?', `<div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Índice</th><th>Fórmula (bandas Sentinel-2)</th><th>Para qué sirve</th></tr></thead><tbody>${E.INDICES_CLAVES.map(k => { const d = E.INDICES[k]; return `<tr><td><b>${d.nombre}</b><br><small class="muted">${esc(d.titulo)}</small></td><td><code>${esc(d.formula)}</code></td><td class="small">${esc(d.uso)}</td></tr>`; }).join('')}</tbody></table></div><p class="muted small">B2 azul · B3 verde · B4 rojo · B5/B7 borde rojo · B8 infrarrojo cercano (10 m) · B8A infrarrojo angosto (20 m) · B11 infrarrojo de onda corta (20 m). Se descartan píxeles con nubes, sombras o nieve según la capa SCL de Sentinel-2.</p>`)}`;
-      A.enlazar(el, T, () => { });
+      A.enlazar(el, T, () => { }); if (A.autoEnlazar) A.autoEnlazar(el);
       $('#b-esc').onclick = () => this.buscar(); A.enlazarBtnMuestreo(el);
       $$('[data-agr]', el).forEach(i => i.onchange = () => {
         const k = i.dataset.agr, v = i.value, N = P.ndvi;
@@ -828,7 +828,7 @@
       clusters: cl.clusters.map(c => ({ id: c.id, n: c.n, areaHa: c.areaHa, media: c.media, min: c.min, max: c.max, sd: c.sd })), dominante: cl.dominante, ndviDom: cl.clusters[cl.dominante].media };
   }
   /** Guarda resultados NDVI de una fecha: clusters por sector + mapa de píxeles. Si el resultado trae solo algunos sectores, conserva los del mapa ya guardado de esa fecha */
-  function registrarNDVI(r, fuente) {
+  function registrarNDVI(r, fuente, opts) {
     const P = A.P; P.ndvi.porSector = P.ndvi.porSector || {}; P.ndvi.mapas = P.ndvi.mapas || {};
     const sids = P.sectores.map(s => s.id), cfg = A.cfgAgrupar();
     const pix = r.pix.map(p => [Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10, p.v, 0, sids.indexOf(p.sid)]);
@@ -859,9 +859,11 @@
     if (!m.ind) delete m.ind; if (!m.gr) delete m.gr; if (!m.escena) delete m.escena; ['margen', 'margenPedido', 'dilat'].forEach(k => { if (m[k] === undefined) delete m[k]; }); if (!m.margenSin.length) delete m.margenSin;
     P.ndvi.mapas[r.fecha] = m;
     // se guardan los 4 mapas más recientes (la fecha recién calculada siempre se conserva)
-    const ks = Object.keys(P.ndvi.mapas).sort(); ks.filter(k => k !== r.fecha).slice(0, Math.max(0, ks.length - 4)).forEach(k => delete P.ndvi.mapas[k]);
+    const ks = Object.keys(P.ndvi.mapas).sort();
+    if (opts && opts.auto) { ks.slice(0, Math.max(0, ks.length - 4)).forEach(k => delete P.ndvi.mapas[k]); } // revisión automática (v2.10): una fecha antigua no desplaza a los 4 mapas más recientes; su serie sí queda guardada
+    else ks.filter(k => k !== r.fecha).slice(0, Math.max(0, ks.length - 4)).forEach(k => delete P.ndvi.mapas[k]);
     P.ndvi.ultimaFecha = Object.keys(P.ndvi.mapas).sort().pop();
-    A.temp.fechaMapa = r.fecha; A.temp.fechaRes = r.fecha;
+    if (!(opts && opts.auto)) { A.temp.fechaMapa = r.fecha; A.temp.fechaRes = r.fecha; }
   }
   A.registrarNDVI = registrarNDVI;
   /** Vuelve a agrupar los mapas guardados (un sector o todos) con la configuración actual: kManual, agrupar sobre suavizados / originales, kMax, superficie mínima */

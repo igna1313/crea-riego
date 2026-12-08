@@ -290,6 +290,23 @@
     for (let x = Math.floor(bb[0] / 10) * 10 + 5; x <= bb[2]; x += 10) for (let y = Math.floor(bb[1] / 10) * 10 + 5; y <= bb[3]; y += 10) { if (!dentroGeom(x, y, rings)) continue; total++; if (mk(x, y)) nub++; }
     return total ? { pct: nub / total * 100, total } : null;
   }
+  /** % de nubes (SCL) de VARIOS sectores leyendo una sola ventana de la banda SCL. Devuelve {porSector:{sid:{total, nubes}}} o null si la escena no trae SCL (v2.10, revisión automática) */
+  async function nubesSectoresEscena(esc, sectores, dilatar) {
+    const secs = sectores.filter(s => s.geom); if (!esc.assets || !esc.assets.SCL || !secs.length) return null;
+    if (!root.GeoTIFF) await IO.loadScript(IO.CDN.geotiff);
+    await ensureProj4();
+    const pr = projector(esc.epsg), L = secs.map(s => ({ id: s.id, rings: anillos(s.geom).map(r => r.map(([lo, la]) => pr.fwd(lo, la))) }));
+    const bbDe = rings => { let b = [Infinity, Infinity, -Infinity, -Infinity]; rings.forEach(r => r.forEach(([x, y]) => { b = [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)]; })); return b; };
+    L.forEach(q => q.bb = bbDe(q.rings));
+    const bb = [Math.min(...L.map(q => q.bb[0])), Math.min(...L.map(q => q.bb[1])), Math.max(...L.map(q => q.bb[2])), Math.max(...L.map(q => q.bb[3]))];
+    const v = await leerVentana(await firmar(esc.assets.SCL.href, esc.proveedor), [bb[0] - 40, bb[1] - 40, bb[2] + 40, bb[3] + 40]), mk = mascaraNubes(v, dilatar), porSector = {};
+    L.forEach(q => {
+      let total = 0, nubes = 0;
+      for (let x = Math.floor(q.bb[0] / 10) * 10 + 5; x <= q.bb[2]; x += 10) for (let y = Math.floor(q.bb[1] / 10) * 10 + 5; y <= q.bb[3]; y += 10) { if (!dentroGeom(x, y, q.rings)) continue; total++; if (mk(x, y)) nubes++; }
+      porSector[q.id] = { total, nubes };
+    });
+    return { porSector };
+  }
   /**
    * Índices espectrales por píxel (10 m) para todos los sectores en una escena Sentinel-2 L2A.
    * claves: índices a calcular (ver Engine.INDICES). Las bandas de 20 m se toman del píxel que contiene al de 10 m.
@@ -451,5 +468,5 @@
     return { fecha: op.fecha, epsg: epsgOut, res: resM, pix, porSector };
   }
 
-  root.Geo = { ordenarEtiquetas, capa: n => capas[n], LIB, STAC, areaHa, anillos, dentro, dentroGeom, bboxGeoms, centroide, ensureProj4, projector, epsgUTM, ensureLeaflet, pmActivo, initMap, dibujarSectores, encuadrar, irA, capaPixeles, capaImagenes, capaLineas, capaPuntos, mostrarCapa, etiquetasSectores, rellenoSectores, buscarLugar, leerPoligonos, buscarEscenas, ndviEscena, indicesEscena, nubesSectorEscena, ndviDesdeArchivo, grillaSectores, puntosDesdeRaster, colorVariedad, get map() { return map; } };
+  root.Geo = { ordenarEtiquetas, capa: n => capas[n], LIB, STAC, areaHa, anillos, dentro, dentroGeom, bboxGeoms, centroide, ensureProj4, projector, epsgUTM, ensureLeaflet, pmActivo, initMap, dibujarSectores, encuadrar, irA, capaPixeles, capaImagenes, capaLineas, capaPuntos, mostrarCapa, etiquetasSectores, rellenoSectores, buscarLugar, leerPoligonos, buscarEscenas, ndviEscena, indicesEscena, nubesSectorEscena, nubesSectoresEscena, ndviDesdeArchivo, grillaSectores, puntosDesdeRaster, colorVariedad, get map() { return map; } };
 })(window);

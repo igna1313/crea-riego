@@ -150,6 +150,7 @@
     tCalc = setTimeout(() => { recalc(); const v = A.vistas[A.vista]; if (v && v.salidas) v.salidas($('#view')); }, 120);
     guardarLuego();
     if (A.revisarEstacion) A.revisarEstacion();
+    if (A.autoRevisarGeom) A.autoRevisarGeom();
   }
   function guardarLuego() {
     clearTimeout(tSave); setEstadoGuardado('pendiente');
@@ -249,6 +250,7 @@
     if (guardar) await guardarYa();
     renderNav(); ir(location.hash.slice(1) || 'inicio');
     if (A.actualizarEstacionAuto) A.actualizarEstacionAuto();
+    if (A.autoIniciar) A.autoIniciar();
   }
   A.abrirProyecto = abrirProyecto; A.normalizar = normalizar;
 
@@ -350,7 +352,7 @@
   A.logo = logo;
 
   /* ---------- Arranque ---------- */
-  A.VERSION = '2.9.0';
+  A.VERSION = '2.10.0';
   window.addEventListener('error', e => { if (Auth.logError && e.message && !/ResizeObserver|Script error/.test(e.message)) Auth.logError({ msg: e.message, stack: e.error && e.error.stack, v: A.VERSION, vista: A.vista }); });
   window.addEventListener('unhandledrejection', e => { const r = e.reason || {}; if (Auth.logError && !/abort|cancel/i.test(String(r.message || r))) Auth.logError({ msg: 'Promesa: ' + (r.message || String(r)), stack: r.stack, v: A.VERSION, vista: A.vista }); });
   /* ---------- Versión nueva y aplicación sin conexión ---------- */
