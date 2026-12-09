@@ -39,7 +39,7 @@
 
   const NAV = [
     { g: 'Resumen', items: [['inicio', 'Inicio']] },
-    { g: 'Mi campo', items: [['campo', 'Mapa y polígonos'], ['sectores', 'Sectores de riego'], ['agrupar', 'Agrupar sectores'], ['satelite', 'Satélite · índices'], ['suelo', 'Suelo · CEM y zonas']] },
+    { g: 'Mi campo', items: [['mapa', 'Mapa del campo', 'campo'], ['sectores', 'Sectores de riego'], ['agrupar', 'Agrupar sectores']] },
     { g: 'Datos', items: [['clima', 'Clima y ETo'], ['sondas', 'Sondas de humedad']] },
     { g: 'Agua', items: [['agua', 'Agua disponible'], ['demanda', 'Demanda y Kc'], ['programa', 'Programa de riego'], ['balance', 'Balance y recomendaciones'], ['historico', 'Comparar con histórico']] },
     { g: 'Registro', items: [['cuaderno', 'Cuaderno de campo'], ['bitacora', 'Bitácora de cambios']] },
@@ -186,18 +186,27 @@
   A.renderNav = () => renderNav();
 
   /* ---------- Navegación ---------- */
+  /** «Mapa del campo» reúne tres vistas (pestañas): campo = Polígonos, satelite, suelo. La entrada de menú queda activa en cualquiera de ellas. */
+  const navActivo = (k, v) => k === v || (k === 'mapa' && ['campo', 'satelite', 'suelo'].includes(v));
   function renderNav() {
     const grupos = NAV.concat(Auth.esAdmin && Auth.esAdmin() ? [{ g: 'Plataforma', items: [['admin', 'Administración']] }] : []);
-    $('#nav').innerHTML = grupos.map(g => `<div class="nav-g"><div class="nav-gt">${g.g}</div>${g.items.map(([k, t]) => `<a href="#${k}" data-k="${k}" class="${A.vista === k ? 'on' : ''}">${ico(k)}<span>${t}</span></a>`).join('')}</div>`).join('');
+    $('#nav').innerHTML = grupos.map(g => `<div class="nav-g"><div class="nav-gt">${g.g}</div>${g.items.map(([k, t, ic]) => `<a href="#${k}" data-k="${k}" class="${navActivo(k, A.vista) ? 'on' : ''}">${ico(ic || k)}<span>${t}</span></a>`).join('')}</div>`).join('');
   }
   function ir(v) {
+    const pedido = v;
+    if (v === 'mapa' || v === 'poligonos') v = v === 'mapa' && A.mapaCampo ? A.mapaCampo.ultima() : 'campo'; // alias de la sección unificada
     if (!A.vistas[v]) v = 'inicio';
+    if (pedido !== v && location.hash.slice(1) === pedido) history.replaceState(null, '', '#' + v);
+    const previo = A.vista;
+    if (pedido === 'mapa' && v === previo) { if (location.hash.slice(1) === pedido) history.replaceState(null, '', '#' + v); return; } // ya estás en esa pestaña
+    if (A.mapaCampo) A.mapaCampo.antes(previo, v);
     A.vista = v;
-    $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.k === v));
+    $$('#nav a').forEach(a => a.classList.toggle('on', navActivo(a.dataset.k, v)));
     const el = $('#view'); el.innerHTML = ''; el.scrollTop = 0; window.scrollTo(0, 0);
     document.body.classList.remove('nav-open');
     try { A.vistas[v].render(el); enlazar(el); if (v === 'suelo' || v === 'satelite') { const pp = el.querySelector('.vh p'); if (pp) pp.insertAdjacentHTML('beforeend', ' <a href="#agrupar">Agrupar sectores por suelo y vigor</a>.'); } }
     catch (e) { console.error(e); el.innerHTML = `<div class="card alerta"><h3>Ocurrió un error al mostrar esta sección</h3><pre>${esc(e.stack || e.message)}</pre></div>`; }
+    if (A.mapaCampo) A.mapaCampo.despues(previo, v);
   }
   A.ir = ir;
   function actualizarCabecera() {
@@ -352,7 +361,7 @@
   A.logo = logo;
 
   /* ---------- Arranque ---------- */
-  A.VERSION = '2.11.0';
+  A.VERSION = '2.12.0';
   window.addEventListener('error', e => { if (Auth.logError && e.message && !/ResizeObserver|Script error/.test(e.message)) Auth.logError({ msg: e.message, stack: e.error && e.error.stack, v: A.VERSION, vista: A.vista }); });
   window.addEventListener('unhandledrejection', e => { const r = e.reason || {}; if (Auth.logError && !/abort|cancel/i.test(String(r.message || r))) Auth.logError({ msg: 'Promesa: ' + (r.message || String(r)), stack: r.stack, v: A.VERSION, vista: A.vista }); });
   /* ---------- Versión nueva y aplicación sin conexión ---------- */

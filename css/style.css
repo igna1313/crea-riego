@@ -496,3 +496,12 @@ body.solo-lectura .leaflet-pm-toolbar { pointer-events: none; opacity: .55; }
 .sat-chip { border: 0; cursor: pointer; font: inherit; font-weight: 800; font-size: .74rem; max-width: 38vw; overflow: hidden; text-overflow: ellipsis; }
 .chip.agua { background: #DDF1F7; color: #17627A; }
 @media (max-width: 640px) { .sat-chip { max-width: 30vw; } }
+
+/* v2.12 · pestañas de «Mapa del campo» (Polígonos | Satélite e índices | Suelo · CEM y zonas) */
+.tabs-mapa { max-width: 1380px; width: 100%; margin: 0 auto; padding: 16px 26px 0; }
+.tabs-mapa-in { display: inline-flex; gap: 4px; padding: 4px; background: var(--bg2); border-radius: 12px; max-width: 100%; overflow-x: auto; }
+.tabs-mapa a { padding: 8px 15px; border-radius: 9px; font-weight: 800; font-size: .88rem; color: var(--ink2); text-decoration: none; white-space: nowrap; }
+.tabs-mapa a:hover { color: var(--verde); }
+.tabs-mapa a.on { background: #fff; color: var(--verde); box-shadow: var(--sh); }
+.tabs-mapa + .view { padding-top: 14px; }
+@media (max-width: 700px) { .tabs-mapa { padding: 12px 14px 0; } .tabs-mapa a { padding: 8px 11px; font-size: .82rem; } }
