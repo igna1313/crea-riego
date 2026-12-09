@@ -399,6 +399,8 @@
     return out;
   }
 
+  /** v2.11: método de Kc elegido por sector para el programa de riego ('auto' o vacío = el método del sector, como antes) */
+  const KC_PROGRAMA = ['tabla', 'iaf', 'ndvi', 'fi'];
   /**
    * Demanda diaria y semanal de todos los sectores.
    * opts.metodoForzado: calcula todos los sectores con un método de Kc (para comparar métodos).
@@ -408,7 +410,7 @@
     const cfg = P.demanda, temp = P.finca;
     const sem = semanas(temp.inicio, temp.fin);
     const sectores = (P.sectores || []).map(s0 => {
-      const s = opts.metodoForzado ? Object.assign({}, s0, { metodoKc: opts.metodoForzado }) : s0;
+      const s = opts.metodoForzado ? Object.assign({}, s0, { metodoKc: opts.metodoForzado }) : (KC_PROGRAMA.includes(s0.kcPrograma) ? Object.assign({}, s0, { metodoKc: s0.kcPrograma }) : s0);
       const ea = esNum(+s.ea) && +s.ea > 0 ? +s.ea : (cfg.ea ?? 0.9), cu = esNum(+s.cu) && +s.cu > 0 ? +s.cu : (cfg.cu ?? 0.9), es = esNum(+s.es) && +s.es > 0 ? +s.es : (cfg.es ?? 1);
       const efTotal = ea * cu * es;
       const fen = (cfg.fenologia || {})[s.variedad] || (cfg.fenologia || {})['_todas'] || {};
@@ -576,6 +578,220 @@
     best.dem = plan; best.sim = simular(P, of, plan);
     best.factible = true;
     return best;
+  }
+
+
+  /* ---------------------------------------------------------------
+     v2.11 · Demanda por método de Kc, oferta, aplicado real y estrategias
+     (funciones puras: no modifican el proyecto ni lo que usa el Programa de riego)
+     --------------------------------------------------------------- */
+  const METODOS_KC = [
+    { m: 'tabla', nombre: 'Tabulado', fuentes: ['tabla'], falta: 'curva de Kc vs grados-día (siempre disponible)' },
+    { m: 'iaf', nombre: 'IAF', fuentes: ['IAF'], falta: 'mediciones de largo de brote (LBP) del sector o largo de brote por etapa' },
+    { m: 'ndvi', nombre: 'NDVI', fuentes: ['NDVI'], falta: 'imágenes Sentinel-2 sin nubes (serie NDVI del sector)' },
+    { m: 'fi', nombre: 'Factor de irrigación', fuentes: ['FI sonda', 'FI por etapa'], falta: 'sonda de suelo asignada o FI por etapa' }
+  ];
+  /** Origen de los datos de un método en un sector (texto corto) */
+  function origenMetodo(m, s) {
+    if (m === 'iaf') return (s.iafMediciones || []).some(x => x.lbp && x.lbp.length) ? 'mediciones de brotes' : 'LBP por etapa (planilla)';
+    if (m === 'ndvi') return (s.ndviSerie || []).length ? 'serie NDVI Sentinel-2' : 'sin serie NDVI';
+    if (m === 'fi') return s.fiMensual && Object.values(s.fiMensual).some(v => +v > 0) ? 'sonda de suelo' : 'FI por etapa (provisorio)';
+    return 'curva Kc vs GDD';
+  }
+  /** Eficiencia del sistema de riego del sector: Ea·CU·Es (valor del sector o general). Devuelve también si es el valor por defecto. */
+  function eficienciaSector(s, cfg) {
+    const tiene = k => esNum(+s[k]) && +s[k] > 0;
+    const ea = tiene('ea') ? +s.ea : (cfg.ea ?? 0.9), cu = tiene('cu') ? +s.cu : (cfg.cu ?? 0.9), es = tiene('es') ? +s.es : (cfg.es ?? 1);
+    return { ea, cu, es, ef: ea * cu * es, propia: tiene('ea') || tiene('cu') || tiene('es') };
+  }
+  /**
+   * Demanda de todos los sectores con cada método de Kc (Tabulado, IAF, NDVI, FI), al 100 % de la ETc.
+   * P: proyecto listo para el motor (Estado.paraMotor). Cada sector indica si el método tiene datos propios
+   * (fraccion = parte de los días activos cuyo Kc salió de ese método; si no, el motor usa el Kc tabulado).
+   */
+  function demandaMetodos(P, clima, estrategia) {
+    const est = estrategia || 'completo';
+    return METODOS_KC.map(M => {
+      const D = demanda(P, clima, est, { metodoForzado: M.m });
+      const sectores = {};
+      D.sectores.forEach(s => {
+        const sec = (P.sectores || []).find(x => x.id === s.id) || {};
+        const act = s.dias.filter(d => d.kcFuente !== 'reposo');
+        const con = act.filter(d => M.fuentes.includes(d.kcFuente)).length;
+        const fraccion = M.m === 'tabla' ? 1 : (act.length ? con / act.length : 0);
+        sectores[s.id] = { fraccion, ok: M.m === 'tabla' || fraccion >= 0.5, origen: origenMetodo(M.m, sec) };
+      });
+      return { m: M.m, nombre: M.nombre, falta: M.falta, D, sectores };
+    });
+  }
+  /** Escala la oferta del predio a una fracción f de la superficie (reparto por superficie) */
+  function escalarOferta(P, of, f) {
+    if (!(f < 1 - 1e-9)) return { P, of };
+    const o = P.oferta || {}, t = o.tranque || {}, p = o.pozo || {};
+    const P2 = Object.assign({}, P, { oferta: Object.assign({}, o, {
+      tranque: Object.assign({}, t, { volMax: (+t.volMax || 0) * f, volIni: (+t.volIni || 0) * f, area: (+t.area || 0) * f }),
+      pozo: Object.assign({}, p, { maxTemporada: esNum(+p.maxTemporada) && +p.maxTemporada > 0 ? +p.maxTemporada * f : p.maxTemporada })
+    }) });
+    return { P: P2, of: of.map(w => Object.assign({}, w, { canal: w.canal * f, pozo: w.pozo * f, evap: w.evap * f })) };
+  }
+  /** Oferta semanal bruta disponible para el riego: canal (llega al predio) + pozo potencial (con su tope de temporada) y volumen inicial del tranque */
+  function ofertaDisponible(P, of) {
+    const o = P.oferta || {}, p = o.pozo || {}, t = o.tranque || {};
+    const usaPozo = !!p.activo && (p.uso || 'necesidad') !== 'no';
+    let resto = esNum(+p.maxTemporada) && +p.maxTemporada > 0 ? +p.maxTemporada : Infinity;
+    const pozo = of.map(w => { if (!usaPozo) return 0; const v = Math.min(w.pozo, resto); resto -= v; return v; });
+    const volIni = t.activo ? Math.min(+t.volIni || 0, +t.volMax || 0) : 0;
+    const canal = of.map(w => w.canal);
+    return { canal, pozo, semanal: canal.map((c, i) => c + pozo[i]), volIni, total: volIni + sum(canal) + sum(pozo) };
+  }
+  /** Riego realmente aplicado según el cuaderno de campo (registros tipo riego) en los sectores indicados, por semana */
+  function aplicadoRiego(P, ids, sem) {
+    const set = new Set(ids), secs = P.sectores || [], m3 = sem.map(() => 0);
+    let n = 0, ultima = '';
+    if (!sem.length) return { n, m3, total: 0, ultima, ultimaSem: -1 };
+    (P.registros || []).forEach(r => {
+      if (!r || r.tipo !== 'riego' || !Array.isArray(r.sectores) || r.fecha < sem[0].inicio || r.fecha > sem[sem.length - 1].fin) return;
+      const ss = r.sectores.map(id => secs.find(s => s.id === id)).filter(Boolean);
+      const areaReg = sum(ss.map(s => +s.areaHa || 0));
+      const i = sem.findIndex(w => r.fecha >= w.inicio && r.fecha <= w.fin); if (i < 0) return;
+      let usado = false;
+      ss.forEach(s => {
+        if (!set.has(s.id)) return;
+        const area = +s.areaHa || 0; let v = NaN;
+        if (esNum(+r.mm) && r.mm !== '' && r.mm !== null) v = +r.mm * area * 10;
+        else if (esNum(+r.horas) && r.horas !== '' && r.horas !== null) v = +r.horas * ppSistema(s) * area * 10;
+        else if (esNum(+r.m3) && r.m3 !== '' && r.m3 !== null && areaReg > 0) v = +r.m3 * area / areaReg;
+        if (esNum(v) && v >= 0) { m3[i] += v; usado = true; }
+      });
+      if (usado) { n++; if (r.fecha > ultima) ultima = r.fecha; }
+    });
+    const ultimaSem = ultima ? sem.findIndex(w => ultima >= w.inicio && ultima <= w.fin) : -1;
+    return { n, m3, total: sum(m3), ultima, ultimaSem };
+  }
+  /** Clasificación según cobertura de la demanda bruta por la oferta: ≥100 % completo, 70–100 % déficit controlado, <70 % severo */
+  function clasificarEstrategia(cob) {
+    if (cob == null || !isFinite(cob)) return null;
+    if (cob >= 1 - 1e-6) return { clase: 'completo', etiqueta: 'Riego completo', nivel: 0 };
+    if (cob >= 0.7) return { clase: 'controlado', etiqueta: 'Déficit controlado', nivel: 1 };
+    return { clase: 'severo', etiqueta: 'Déficit severo: priorizar', nivel: 2 };
+  }
+  /** Máximo recorte de la demanda por etapa (fracción) antes de pasar a un recorte general: se recorta primero lo menos crítico */
+  const RECORTE_MAX = { S4: 0.6, S3: 0.35, S2: 0.3, S1: 0.2 };
+  const ORDEN_RECORTE = ['S4', 'S3', 'S2', 'S1'];
+  /**
+   * Resumen por método para un sector o para toda la finca.
+   * an: demandaMetodos(...) (con P listo para el motor); of: E.oferta(P, clima); sel: id de sector o 'todos'.
+   */
+  function seleccionDemanda(P, of, an, sel, opts) {
+    opts = opts || {};
+    const secsAll = P.sectores || [];
+    const ids = sel && sel !== 'todos' && secsAll.some(s => s.id === sel) ? [sel] : secsAll.map(s => s.id);
+    const areaTot = sum(secsAll.map(s => +s.areaHa || 0)), areaSel = sum(secsAll.filter(s => ids.includes(s.id)).map(s => +s.areaHa || 0));
+    const sem = an.length ? an[0].D.semanas : semanas(P.finca.inicio, P.finca.fin), n = sem.length;
+    const fracSel = areaTot > 0 ? areaSel / areaTot : 1;
+    const e0 = escalarOferta(P, of, fracSel), od = ofertaDisponible(e0.P, e0.of);
+    const apl = aplicadoRiego(P, ids, sem);
+    const metodos = an.map(M => {
+      const ok = ids.filter(id => M.sectores[id] && M.sectores[id].ok), ss = M.D.sectores.filter(s => ok.includes(s.id));
+      const res = { m: M.m, nombre: M.nombre, falta: M.falta, nSec: ok.length, nTot: ids.length, disponible: ok.length > 0, origen: ids.map(id => (M.sectores[id] || {}).origen).filter((x, i, a) => x && a.indexOf(x) === i).join(' · '), sinDatos: ids.filter(id => !ok.includes(id)).map(id => (secsAll.find(s => s.id === id) || {}).nombre) };
+      if (!ok.length) return res;
+      const w = ss.map(s => s.area > 0 ? s.area : 0); let W = sum(w), ww = w; if (W <= 0) { ww = ss.map(() => 1); W = ss.length; }
+      const pond = f => sem.map((_, i) => sum(ss.map((s, k) => f(s.semanas[i], s) * ww[k])) / W);
+      const areaM = sum(ss.map(s => s.area));
+      const serie = { kc: pond(x => x.kc), eto: pond(x => x.eto), etc: pond(x => x.etc), pe: pond(x => x.pef), neta: pond(x => x.dn), bruta: pond(x => x.db), m3: sem.map((_, i) => sum(ss.map(s => s.semanas[i].m3))),
+        horas: pond((x, s) => x.db / (s.pp || 1)), etapa: ss[0].semanas.map(x => x.etapa), etapaFeno: ss[0].semanas.map(x => x.etapaFeno), gdd: ss[0].semanas.map(x => x.gdd) };
+      serie.activa = sem.map((_, i) => ss.some(s => s.semanas[i].kcFuente !== 'reposo'));
+      serie.m3Acum = []; serie.mmAcum = []; let a = 0; serie.m3.forEach(v => { a += v; serie.m3Acum.push(a); serie.mmAcum.push(areaM > 0 ? a / (areaM * 10) : NaN); });
+      const act = serie.kc.filter((_, i) => serie.activa[i]), kcs = act.length ? act : serie.kc;
+      const netaM3 = sum(ss.map(s => sum(s.semanas.map(x => x.dn)) * s.area * 10));
+      // cobertura con la oferta del predio repartida por superficie (con tranque, pozo y evaporación como en Agua disponible)
+      const e = escalarOferta(P, of, areaTot > 0 ? areaM / areaTot : 1);
+      const sim = simular(e.P, e.of, serie.m3);
+      const brutaM3 = sum(serie.m3), cob = sim.cobertura;
+      const hasta = apl.ultimaSem >= 0 ? apl.ultimaSem : -1;
+      const demHasta = hasta >= 0 ? sum(serie.m3.slice(0, hasta + 1)) : 0, aplM3 = apl.n ? apl.total : null;
+      Object.assign(res, { serie, area: areaM, kcMedio: mean(kcs), kcMax: Math.max(...serie.kc), etcMm: sum(serie.etc), peMm: sum(serie.pe), netaMm: sum(serie.neta), netaM3, brutaMm: sum(serie.bruta), brutaM3,
+        eficiencia: sum(ss.map((s, k) => s.efTotal * ww[k])) / W, cobertura: cob, deficit: sim.deficit, sobrante: sim.sobrante, evapTranque: sim.evap, sim, estado: clasificarEstrategia(cob),
+        aplicadoM3: aplM3, aplicadoMm: aplM3 != null && areaM > 0 ? aplM3 / (areaM * 10) : null, demandaHastaUltimoRiego: demHasta, difAplicado: aplM3 != null ? aplM3 - demHasta : null, difAplicadoPct: aplM3 != null && demHasta > 0 ? (aplM3 - demHasta) / demHasta * 100 : null,
+        pp: sum(ss.map((s, k) => s.pp * ww[k])) / W, parcial: ok.length < ids.length });
+      return res;
+    });
+    const mmSel = v => areaSel > 0 ? v / (areaSel * 10) : NaN;
+    const acum = (arr, ini) => { let a = ini || 0; return arr.map(v => (a += v)); };
+    const ofertaAcum = acum(od.semanal, od.volIni);
+    return { ids, areaSel, areaTot, semanas: sem, metodos, apl,
+      oferta: { semanal: od.semanal, canal: od.canal, pozo: od.pozo, volIni: od.volIni, total: od.total, acum: ofertaAcum, semanalMm: od.semanal.map(mmSel), acumMm: ofertaAcum.map(mmSel) },
+      aplicado: { n: apl.n, semanal: apl.m3, acum: acum(apl.m3), acumMm: acum(apl.m3).map(mmSel), ultimaSem: apl.ultimaSem, ultima: apl.ultima, total: apl.total },
+      n };
+  }
+  /**
+   * Recomendación de riego para un método: reparte el recorte necesario (déficit) entre etapas, empezando por la postcosecha.
+   * Devuelve % de la demanda a regar por etapa, lámina semanal y horas con el sistema de riego (precipitación del sistema).
+   */
+  function recomendarEstrategia(M, opts) {
+    opts = opts || {};
+    if (!M || !M.disponible || !M.serie) return null;
+    const est = M.estado || clasificarEstrategia(M.cobertura), S = M.serie, area10 = M.area * 10;
+    const etapas = ['S1', 'S2', 'S3', 'S4'].map(k => {
+      const idx = S.etapa.map((e, i) => (e === 'S0' ? 'S1' : e) === k ? i : -1).filter(i => i >= 0 && S.activa[i]);
+      return { e: k, nombre: ETAPAS[k], semanas: idx.length, idx, demandaMm: sum(idx.map(i => S.bruta[i])) };
+    });
+    const totalMm = sum(etapas.map(x => x.demandaMm));
+    let faltaMm = area10 > 0 ? Math.max(0, M.deficit) / area10 : 0; const faltaIni = faltaMm;
+    const recorte = {}; etapas.forEach(x => recorte[x.e] = 0);
+    if (est && est.clase !== 'completo') {
+      ORDEN_RECORTE.forEach(k => { const x = etapas.find(q => q.e === k); const cap = x.demandaMm * RECORTE_MAX[k]; const c = Math.min(cap, faltaMm); recorte[k] = c; faltaMm -= c; });
+      if (faltaMm > 1e-9 && totalMm > 0) { // recorte adicional proporcional en todas las etapas (no alcanza con recortar solo lo no crítico)
+        const rest = etapas.reduce((a, x) => a + (x.demandaMm - recorte[x.e]), 0);
+        if (rest > 0) etapas.forEach(x => { recorte[x.e] += faltaMm * (x.demandaMm - recorte[x.e]) / rest; }); faltaMm = 0;
+      }
+    }
+    const lamMax = opts.lamMax || 8;
+    etapas.forEach(x => {
+      x.pct = x.demandaMm > 0 ? Math.round((1 - recorte[x.e] / x.demandaMm) * 1000) / 10 : 100;
+      x.reduccionPct = Math.round((100 - x.pct) * 10) / 10;
+      x.laminaSemMm = x.semanas ? x.demandaMm / x.semanas * x.pct / 100 : 0;
+      x.horasSem = M.pp > 0 ? x.laminaSemMm / M.pp : NaN;
+      x.riegosSem = x.laminaSemMm > 0 ? clamp(Math.ceil(x.laminaSemMm / lamMax), 1, 7) : 0;
+      x.horasRiego = x.riegosSem ? x.horasSem / x.riegosSem : NaN;
+    });
+    // semana de mayor demanda con la lámina recomendada de su etapa
+    let iMax = -1; S.bruta.forEach((v, i) => { if (S.activa[i] && (iMax < 0 || v > S.bruta[iMax])) iMax = i; });
+    const et = iMax >= 0 ? etapas.find(x => x.e === (S.etapa[iMax] === 'S0' ? 'S1' : S.etapa[iMax])) : null;
+    const laminaPunta = iMax >= 0 && et ? S.bruta[iMax] * et.pct / 100 : NaN;
+    const recTotalMm = sum(etapas.map(x => x.demandaMm * x.pct / 100));
+    return { clase: est ? est.clase : null, etiqueta: est ? est.etiqueta : '', cobertura: M.cobertura, etapas, reduccionTotalPct: totalMm > 0 ? (1 - recTotalMm / totalMm) * 100 : 0, laminaPuntaMm: laminaPunta, horasPunta: M.pp > 0 ? laminaPunta / M.pp : NaN, semanaPunta: iMax, demandaMm: totalMm, recomendadoMm: recTotalMm, recorteGeneral: faltaIni > 0 && ORDEN_RECORTE.every(k => recorte[k] >= etapas.find(q => q.e === k).demandaMm * RECORTE_MAX[k] - 1e-9) };
+  }
+  /**
+   * Método de Kc que se recomienda como referencia: NDVI si todos los sectores tienen >= nFechas imágenes en los últimos `ventana` días;
+   * IAF si todos tienen mediciones de brotes; FI si todos tienen sonda con FI; si no, el tabulado (respaldo).
+   */
+  function metodoReferencia(P, ids, hoy, opts) {
+    opts = opts || {}; const N = opts.nFechas ?? 3, vent = opts.ventana ?? 60;
+    const secs = (P.sectores || []).filter(s => !ids || ids.includes(s.id)), nT = secs.length;
+    const fin = P.finca && P.finca.fin, ini = P.finca && P.finca.inicio; let h = hoy || iso(Date.now()); if (fin && h > fin) h = fin; if (ini && h < ini) h = ini;
+    const fechas = secs.map(s => (s.ndviSerie || []).filter(p => esNum(p.ndvi) && p.fecha <= h && diffDays(p.fecha, h) <= vent).length);
+    const okN = fechas.filter(n => n >= N).length;
+    if (nT && okN === nT) return { m: 'ndvi', nombre: 'NDVI', motivo: `hay ${Math.min(...fechas)} o más imágenes Sentinel-2 sin nubes en los últimos ${vent} días en ${nT === 1 ? 'el sector' : 'todos los sectores'}: es el método que mejor sigue el vigor real del viñedo.` };
+    const okI = secs.filter(s => (s.iafMediciones || []).some(x => x.lbp && x.lbp.length)).length;
+    const parteN = nT && okN ? ` (NDVI solo cumple en ${okN} de ${nT} sectores: faltan imágenes recientes)` : (nT ? ` (sin al menos ${N} imágenes Sentinel-2 recientes)` : '');
+    if (nT && okI === nT) return { m: 'iaf', nombre: 'IAF', motivo: 'hay mediciones de largo de brote en todos los sectores y no hay suficientes imágenes Sentinel-2 recientes' + parteN + '.' };
+    const okF = secs.filter(s => s.fiMensual && Object.values(s.fiMensual).some(v => +v > 0)).length;
+    if (nT && okF === nT) return { m: 'fi', nombre: 'Factor de irrigación', motivo: 'hay sonda de suelo con factor de irrigación en todos los sectores' + parteN + '.' };
+    return { m: 'tabla', nombre: 'Tabulado', motivo: 'es el método de respaldo, siempre disponible' + parteN + '; mide más para usar NDVI, IAF o FI.' };
+  }
+  /** Filas para exportar a Excel (números sin formato) */
+  function filasExportDemanda(sel, selNombre) {
+    const M = sel.metodos, n = v => v == null || !isFinite(v) ? '' : +(+v).toFixed(3);
+    const resumen = [['Sector / finca', 'Método de Kc', 'Datos disponibles', 'Kc medio', 'Kc máx.', 'ETc (mm)', 'Lluvia efectiva (mm)', 'Demanda neta (mm)', 'Demanda neta (m³)', 'Demanda bruta (mm)', 'Demanda bruta (m³)', 'Eficiencia Ea·CU·Es', 'Cubierto por la oferta (%)', 'Déficit (m³)', 'Clasificación', 'Aplicado real (m³)', 'Demanda a la fecha del último riego (m³)', 'Aplicado − demanda (m³)']];
+    M.forEach(x => resumen.push(x.disponible ? [selNombre, x.nombre, x.origen, n(x.kcMedio), n(x.kcMax), n(x.etcMm), n(x.peMm), n(x.netaMm), n(x.netaM3), n(x.brutaMm), n(x.brutaM3), n(x.eficiencia), n(x.cobertura * 100), n(x.deficit), x.estado ? x.estado.etiqueta : '', n(x.aplicadoM3), x.aplicadoM3 != null ? n(x.demandaHastaUltimoRiego) : '', n(x.difAplicado)] : [selNombre, x.nombre, 'sin datos: falta ' + x.falta, '', '', '', '', '', '', '', '', '', '', '', '', '', '', '']));
+    const ok = M.filter(x => x.disponible);
+    const cab = ['Semana', 'Inicio', 'Fin', 'Etapa', 'GDD acumulados', 'ETo (mm)'];
+    ok.forEach(x => cab.push(`Kc ${x.nombre}`, `ETc ${x.nombre} (mm)`, `Demanda neta ${x.nombre} (mm)`, `Demanda bruta ${x.nombre} (mm)`, `Demanda bruta ${x.nombre} (m³)`, `Horas de riego ${x.nombre}`, `Demanda bruta acum. ${x.nombre} (m³)`));
+    cab.push('Oferta semanal (m³)', 'Oferta acumulada (m³)', 'Aplicado real (m³)', 'Aplicado acumulado (m³)');
+    const serie = [cab];
+    sel.semanas.forEach((w, i) => { const f = ok.length ? ok[0].serie : null; const r = [w.label, w.inicio, w.fin, f ? f.etapaFeno[i] : '', f ? n(f.gdd[i]) : '', f ? n(f.eto[i]) : '']; ok.forEach(x => r.push(n(x.serie.kc[i]), n(x.serie.etc[i]), n(x.serie.neta[i]), n(x.serie.bruta[i]), n(x.serie.m3[i]), n(x.serie.horas[i]), n(x.serie.m3Acum[i]))); r.push(n(sel.oferta.semanal[i]), n(sel.oferta.acum[i]), sel.aplicado.n ? n(sel.aplicado.semanal[i]) : '', sel.aplicado.n ? n(sel.aplicado.acum[i]) : ''); serie.push(r); });
+    return { 'Resumen por método': resumen, 'Serie semanal': serie };
   }
 
   /* ---------------------------------------------------------------
@@ -1474,7 +1690,8 @@
     ofertaCanalDia, ofertaPozoDia, oferta, ofertaResumen, simular, optimizar, programa, capacidad,
     kmeans, silhouette, ckmeans1d, silueta1D, suavizarPix, estandarizar, clusterAuto, idw, zonasSectores, agruparSectores, PALETAS, colorPaleta, clasesPresentes, kMaxClases, suavizarZonas, resumenZonas, bordesZonas, gaussNorm, bilineal, remuestrearBilineal, umbralesMedias, clasificarUmbrales, sieve, puntoInteriorGrilla,
     claveCelda, mediasPorZona, etiquetasSuaves, distSegmento, distBorde, filtrarMargen, dilatarMascara, pctNubes, apilarTemporada, zonasTemporada, rampaDivergente, diferenciaCampos, puntosMuestreo, areaAnillo, simplificarDP, vectorizarZonas, laminaZona,
-    procesarSonda, factorIrrigacion, frecuenciaSonda, tPareada, compararHistorico, recomendaciones, calcular
+    procesarSonda, factorIrrigacion, frecuenciaSonda, tPareada, compararHistorico, recomendaciones, calcular,
+    METODOS_KC, KC_PROGRAMA, demandaMetodos, seleccionDemanda, ofertaDisponible, aplicadoRiego, clasificarEstrategia, recomendarEstrategia, metodoReferencia, eficienciaSector, filasExportDemanda, escalarOferta
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Engine = API;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -462,7 +462,9 @@
       const P = A.P, d = P.demanda;
       const vars = [...new Set(P.sectores.map(s => s.variedad).filter(Boolean))];
       d.reglas.personalizada = d.reglas.personalizada || { '_todas': { S1: 100, S2: 90, S3: 70, S4: 50 } };
-      el.innerHTML = cab('Demanda y coeficientes de cultivo', 'ETc = Kc · ETo (FAO-56). El Kc puede venir de tabla por grados-día, del índice de área foliar, del NDVI o del factor de irrigación de la sonda. Luego se aplica la estrategia de riego (100%, RDC o RDS).') +
+      el.innerHTML = cab('Demanda y coeficientes de cultivo', 'Cuánta agua necesita el viñedo según cada método de Kc (tabulado, IAF, NDVI y factor de irrigación), comparada con el agua que tienes y con lo que realmente regaste. ETc = Kc · ETo (FAO-56); demanda bruta = (ETc − lluvia efectiva) / eficiencia del riego.') +
+        dmHtml(P) +
+        `<h3 class="dm-par" style="margin:26px 2px 12px">Parámetros del cálculo</h3>` +
         card('Estrategia de riego', `<div class="estr" data-out="estr"></div>`) +
         `<div class="grid2">
         ${card('Tiempo térmico (grados-día)', `<div class="fgrid">${fld('Método de cálculo', 'demanda.gdd.metodo', { options: Object.entries(E.GDD_METODOS) })}${fld('Temperatura base Tb', 'demanda.gdd.tb', { stepper: true, step: 0.5, unit: '°C', presets: [7, 10], unitPre: '°' })}${fld('Umbral superior Tsup', 'demanda.gdd.tsup', { stepper: true, step: 1, unit: '°C', presets: [30, 35], unitPre: '°', help: 'Solo para los métodos modificado, seno y triángulo (corte horizontal).' })}</div>
@@ -496,11 +498,14 @@
         </div>
         ${card('Distribución de la demanda en la temporada', `<div class="row wrap"><div class="seg sm">${[['sem', 'Por semana'], ['gdd', 'Por grados-día'], ['mm', 'mm por sector']].map(([k, t]) => `<label class="${(A.temp.ejeDem || 'sem') === k ? 'on' : ''}"><input type="radio" name="eje" value="${k}" ${(A.temp.ejeDem || 'sem') === k ? 'checked' : ''}>${t}</label>`).join('')}</div></div><div data-out="ch-dem"></div><div data-out="tab-dem"></div>`)}
         ${card('Kc de cada sector durante la temporada', '<div data-out="ch-kcs"></div>')}
-        ${card('Comparación de los 4 métodos de demanda', `<div class="row wrap"><label class="fld inline"><span>Sector</span><select id="cmp-sec">${P.sectores.map(x => `<option value="${x.id}" ${A.temp.cmpSec === x.id ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select></label><span class="muted small">Misma estrategia y clima; cambia solo el origen del Kc.</span></div><div data-out="cmp"></div>`)}`;
+`;
       $$('[data-fen]', el).forEach(i => i.onchange = () => { d.fenologia[i.dataset.fen][i.dataset.k] = i.value ? i.value.slice(5) : ''; A.cambio(); });
       $$('[data-kcdel]', el).forEach(b => b.onclick = () => { d.kcTabla.splice(+b.dataset.kcdel, 1); A.cambio(); this.render(el); A.enlazar(el); });
       $('#b-kcadd').onclick = () => { const l = d.kcTabla[d.kcTabla.length - 1] || [0, 0.3]; d.kcTabla.push([l[0] + 200, l[1]]); A.cambio(); this.render(el); A.enlazar(el); };
-      const cs = $('#cmp-sec', el); if (cs) cs.onchange = () => { A.temp.cmpSec = cs.value; this.salidas(el); };
+      const dsel = $('#dm-sec', el); if (dsel) dsel.onchange = () => { A.temp.demSel = dsel.value; this.salidas(el); };
+      ['dm-unid', 'dm-eje'].forEach(nm => $$(`input[name=${nm}]`, el).forEach(r => r.onchange = () => { A.temp[nm === 'dm-unid' ? 'demUnidad' : 'demEje'] = r.value; $$(`input[name=${nm}]`, el).forEach(x => x.parentElement.classList.toggle('on', x.checked)); this.salidas(el); }));
+      const dx = $('#b-dm-xls', el); if (dx) dx.onclick = () => dmExcel();
+      $$('[data-kcprog]', el).forEach(x => x.onchange = () => { const sc = P.sectores.find(q => q.id === x.dataset.kcprog); if (!sc) return; sc.kcPrograma = x.value; A.cambio(); });
       $$('input[name=eje]', el).forEach(r => r.onchange = () => { A.temp.ejeDem = r.value; $$('input[name=eje]').forEach(x => x.parentElement.classList.toggle('on', x.checked)); this.salidas(el); });
       A.enlazar(el, null, i => { d.kcTabla.sort((a, b) => a[0] - b[0]); if (i.dataset.b === 'demanda.ndviEscalon') d.ndviEscalon = i.value === 'true'; A.cambio(); if (['demanda.fenoModo', 'demanda.kcModo'].includes(i.dataset.b)) setTimeout(() => { this.render(el); A.enlazar(el); }, 150); });
       this.salidas(el);
@@ -517,15 +522,7 @@
       if (gf) { const g = P.demanda.gdd || {}; const F = { promedio: 'GDD = máx(0, (Tmáx + Tmín)/2 − Tb)', modificado: 'GDD = máx(0, (mín(Tmáx, Tsup) + máx(Tmín, Tb))/2 − Tb)', seno: 'Curva seno entre Tmín y Tmáx; área sobre Tb menos área sobre Tsup', triangulo: 'Triángulo entre Tmín y Tmáx; GDD = (Tmáx − Tb)²/(2(Tmáx − Tmín)) si Tmín < Tb, con corte en Tsup' }; gf.innerHTML = `<code>${F[g.metodo || 'promedio']}</code><br><small>Ejemplo con Tmáx 28 °C y Tmín 9 °C: promedio ${n0(E.gddDia(28, 9, Object.assign({}, g, { metodo: 'promedio' })), 2)} · modificado ${n0(E.gddDia(28, 9, Object.assign({}, g, { metodo: 'modificado' })), 2)} · seno ${n0(E.gddDia(28, 9, Object.assign({}, g, { metodo: 'seno' })), 2)} · triángulo ${n0(E.gddDia(28, 9, Object.assign({}, g, { metodo: 'triangulo' })), 2)} °C·día</small>`; }
       const cg = $('[data-out="ch-gdd"]', el);
       if (cg && R.dem.sectores[0]) { const ds = R.dem.sectores[0].dias; const cols = { 'Dormancia': '#EEF2F0', 'Brotación': '#E3F6EA', 'Floración': '#FFF4D9', 'Cuaje': '#DDF3FA', 'Envero': '#ECE9FB', 'Madurez': '#FDE8E0', 'Postcosecha': '#F4F4F4' }; const bands = []; ds.forEach((d, i) => { const l = bands[bands.length - 1]; if (l && l.label === d.etapaFeno) l.to = i; else bands.push({ from: i, to: i, label: d.etapaFeno, color: cols[d.etapaFeno] }); }); C.chart(cg, { x: ds.map(d => E.fmtCorta(d.fecha)), xFull: ds.map(d => `${d.fecha} · ${d.etapaFeno}`), height: 220, yLabel: 'GDD acumulados', legend: true, fmtDec: 0, vbands: bands, series: [{ name: 'GDD acumulados (' + (R.dem.sectores[0].variedad || '') + ')', type: 'line', color: COL.riego, values: ds.map(d => d.gdd) }] }); }
-      const cm = $('[data-out="cmp"]', el);
-      if (cm && P.sectores.length) {
-        const sid = A.temp.cmpSec && P.sectores.find(x => x.id === A.temp.cmpSec) ? A.temp.cmpSec : P.sectores[0].id;
-        const Q = S.paraMotor(P); const est = P.demanda.estrategia || 'completo';
-        const MET = [['tabla', 'Kc tabulado', COL.demanda], ['iaf', 'Kc por IAF', COL.riego], ['ndvi', 'Kc por NDVI', COL.agua], ['fi', 'Factor de irrigación', COL.pozo]];
-        const res = MET.map(([m, t, c]) => { const D = E.demanda(Q, R.clima, est, { metodoForzado: m }); return { m, t, c, s: D.sectores.find(x => x.id === sid) }; });
-        cm.innerHTML = `<div class="grid2"><div id="ch-cmp"></div><div><div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Método</th><th>ETc temporada</th><th>Lámina bruta</th><th>Volumen</th><th>Kc máx.</th></tr></thead><tbody>${res.map(r => `<tr><td><i class="dot" style="background:${r.c}"></i>${r.t}</td><td>${n0(E.sum(r.s.semanas.map(w => w.etcAj)))} mm</td><td>${n0(r.s.totalMm)} mm</td><td>${n0(r.s.totalM3)} m³</td><td>${n0(Math.max(...r.s.semanas.map(w => w.kc)), 2)}</td></tr>`).join('')}</tbody></table></div><p class="muted small">IAF usa las mediciones de brotes del sector (o el largo de brote por etapa de la planilla); NDVI, el cluster de mayor superficie; FI, la sonda asignada o el FI por etapa.</p></div></div>`;
-        C.chart($('#ch-cmp', cm), { x: R.semanas.map(w => w.corta), height: 240, yLabel: 'mm brutos/semana', unit: 'mm', fmtDec: 1, series: res.map(r => ({ name: r.t, type: 'line', color: r.c, values: r.s.semanas.map(w => w.db) })) });
-      }
+      dmSalidas(el);
       const kc = $('#ch-kc', el); if (kc) C.chart(kc, { x: P.demanda.kcTabla.map(p => String(p[0])), height: 200, legend: false, yLabel: 'Kc', fmtDec: 2, series: [{ name: 'Kc', type: 'line', dots: true, color: COL.riego, values: P.demanda.kcTabla.map(p => p[1]) }] });
       const eje = A.temp.ejeDem || 'sem', D = R.dem;
       const cd = $('[data-out="ch-dem"]', el);
@@ -539,6 +536,106 @@
       if (ck) C.chart(ck, { x: D.semanas.map(w => w.corta), height: 260, yLabel: 'Kc', fmtDec: 2, series: D.sectores.map((s, i) => ({ name: s.nombre, type: 'line', color: shade(Geo.colorVariedad(s.variedad), i), dash: ['', '6 3', '2 3', '8 3 2 3'][Math.floor(i / 3) % 4], values: s.semanas.map(w => w.kc) })) });
     }
   };
+
+  /* ---- v2.11: bloque de demanda por método (la vista se centra en la demanda; la fenología queda de contexto) ---- */
+  const DM_MET = { tabla: COL.demanda, iaf: COL.riego, ndvi: '#2F6FDE', fi: COL.pozo };
+  const DM_OFERTA = '#1B3A4B', DM_APL = '#C2410C';
+  const DM_BANDA = { 'Dormancia': '#EEF2F0', 'Brotación': '#E3F6EA', 'Floración': '#FFF4D9', 'Cuaje': '#DDF3FA', 'Envero': '#ECE9FB', 'Madurez': '#FDE8E0', 'Postcosecha': '#F1F1F1' };
+  const DM_BANDA_T = { 'Dormancia': 'Reposo', 'Madurez': 'Madurez / cosecha' };
+  const dmSeg = (nm, cur, ops) => `<div class="seg sm" style="margin-bottom:0">${ops.map(([k, t]) => `<label class="${cur === k ? 'on' : ''}"><input type="radio" name="${nm}" value="${k}" ${cur === k ? 'checked' : ''}>${t}</label>`).join('')}</div>`;
+  function dmHtml(P) {
+    const sid = A.temp.demSel && P.sectores.find(x => x.id === A.temp.demSel) ? A.temp.demSel : 'todos';
+    A.temp.demSel = sid;
+    const op = [['todos', 'Toda la finca']].concat(P.sectores.map(x => [x.id, x.nombre]));
+    const met = { tabla: 'Tabulado', iaf: 'IAF', ndvi: 'NDVI', fi: 'FI' };
+    return card('Demanda de agua por método de Kc', `<div class="row wrap" style="gap:14px"><label class="fld inline"><span>Sector</span><select id="dm-sec">${op.map(([k, t]) => `<option value="${esc(k)}" ${k === sid ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>${dmSeg('dm-unid', A.temp.demUnidad || 'm3', [['m3', 'm³'], ['mm', 'mm']])}<button class="btn" id="b-dm-xls">${ico('bajar')} Descargar Excel</button></div><div data-out="dm-info"></div><div data-out="dm-tabla"></div>`) +
+      card('Fenología y Kc de los 4 métodos', `<div class="row wrap">${dmSeg('dm-eje', A.temp.demEje || 'fecha', [['fecha', 'Por fecha'], ['gdd', 'Por grados-día']])}<span class="muted small">Las bandas de color muestran la etapa fenológica como contexto.</span></div><div data-out="dm-ch-kc"></div>`) +
+      card('Demanda bruta semanal y oferta de agua', `<div data-out="dm-ch-sem"></div><p class="muted small">Cuando la línea de un método pasa sobre el área de la oferta, esa semana falta agua; si queda bajo el área, sobra.</p>`) +
+      card('Acumulado de la temporada: demanda, oferta y lo realmente aplicado', `<div data-out="dm-ch-acum"></div><div data-out="dm-nota-acum"></div>`) +
+      card('Estrategia recomendada según el agua disponible', `<div data-out="dm-reco"></div>`) +
+      card('Kc que usa el programa de riego', `<p class="muted small">"Automático" mantiene el método de cada sector (Sectores → Método Kc), como hasta ahora. Si eliges otro método, el Programa de riego y el balance usan ese Kc en ese sector.</p><div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Sector</th><th>Método actual del sector</th><th>Kc para el programa</th><th></th></tr></thead><tbody>${P.sectores.map(x => `<tr><td>${esc(x.nombre)}</td><td>${met[x.metodoKc] || (x.metodoKc === 'manual' ? 'Kc manual' : 'Tabulado')}</td><td><select data-kcprog="${x.id}"><option value="auto" ${!E.KC_PROGRAMA.includes(x.kcPrograma) ? 'selected' : ''}>Automático (actual)</option>${[['tabla', 'Tabulado'], ['iaf', 'IAF'], ['ndvi', 'NDVI'], ['fi', 'FI']].map(([k, t]) => `<option value="${k}" ${x.kcPrograma === k ? 'selected' : ''}>${t}</option>`).join('')}</select></td><td class="small" data-kcw="${x.id}"></td></tr>`).join('')}</tbody></table></div>`);
+  }
+  function dmExcel() {
+    const u = A.temp.dmUlt; if (!u) return toast('Aún no hay datos para exportar', 'error');
+    const P = A.P, h = E.filasExportDemanda(u.sel, u.nombre);
+    if (u.reco) h['Estrategia ' + u.recoNombre.slice(0, 18)] = [['Etapa', 'Semanas', 'Demanda bruta (mm)', 'Regar (% de la demanda)', 'Reducción (%)', 'Lámina semanal (mm)', 'Horas por semana', 'Riegos por semana', 'Horas por riego']].concat(u.reco.etapas.map(x => [x.nombre, x.semanas, +x.demandaMm.toFixed(1), x.pct, x.reduccionPct, +x.laminaSemMm.toFixed(2), isFinite(x.horasSem) ? +x.horasSem.toFixed(2) : '', x.riegosSem, isFinite(x.horasRiego) ? +x.horasRiego.toFixed(2) : '']));
+    IO.exportXLSX(`Demanda_Kc_${(P.finca.nombre || 'finca').replace(/\W+/g, '_')}_${P.finca.inicio.slice(0, 4)}.xlsx`, h);
+  }
+  function dmSalidas(el) {
+    const P = A.P, R = A.R; if (!R || !P.sectores.length) return;
+    const Q = S.paraMotor(P), sid = A.temp.demSel || 'todos';
+    const an = E.demandaMetodos(Q, R.clima, 'completo'), sel = E.seleccionDemanda(Q, R.of, an, sid);
+    const mm = (A.temp.demUnidad || 'm3') === 'mm', u = mm ? 'mm' : 'm³';
+    const nombre = sid === 'todos' ? 'Toda la finca' : (P.sectores.find(x => x.id === sid) || {}).nombre;
+    const ref = E.metodoReferencia(Q, sel.ids);
+    const ok = sel.metodos.filter(x => x.disponible), sems = sel.semanas;
+    // --- información de base
+    const efs = sel.ids.map(id => E.eficienciaSector(P.sectores.find(x => x.id === id), P.demanda)), efMin = Math.min(...efs.map(x => x.ef)), efMax = Math.max(...efs.map(x => x.ef)), nProp = efs.filter(x => x.propia).length;
+    const ppM = ok.length ? ok[0].pp : NaN, nR = sel.aplicado.n, of = sel.oferta, t = P.oferta.tranque || {};
+    const info = $('[data-out="dm-info"]', el);
+    if (info) info.innerHTML = `<div class="kpis" style="margin-top:10px">
+      <div class="kpi coral">${ico('demanda')}<div><small>Eficiencia del riego (Ea·CU·Es)</small><b>${n0(efMin, 2)}${efMax - efMin > 0.005 ? '–' + n0(efMax, 2) : ''}</b><span>${nProp ? (nProp === efs.length ? 'valores propios del sector' : nProp + ' de ' + efs.length + ' sectores con valores propios; el resto usa el general') : 'valor general por defecto (Ea ' + n0(P.demanda.ea ?? 0.9, 2) + ' · CU ' + n0(P.demanda.cu ?? 0.9, 2) + ' · Es ' + n0(P.demanda.es ?? 1, 2) + ')'}</span></div></div>
+      <div class="kpi agua">${ico('agua')}<div><small>Oferta de la temporada</small><b>${n0(mm ? of.acumMm[of.acumMm.length - 1] : of.total)} ${u}</b><span>canal ${n0(E.sum(of.canal))} m³ · pozo ${n0(E.sum(of.pozo))} m³${of.volIni ? ' · tranque inicial ' + n0(of.volIni) + ' m³' : ''}</span></div></div>
+      <div class="kpi">${ico('sectores')}<div><small>${esc(nombre)}</small><b>${n0(sel.areaSel, 2)} ha</b><span>tiempo de riego con ${n0(ppM, 2)} mm/h del sistema</span></div></div>
+      <div class="kpi verde">${ico('cuaderno')}<div><small>Riego aplicado (cuaderno)</small><b>${nR ? n0(mm ? sel.aplicado.acumMm[sel.aplicado.acumMm.length - 1] : sel.aplicado.total) + ' ' + u : 'Sin registros'}</b><span>${nR ? nR + ' registros de riego hasta el ' + esc(sel.aplicado.ultima) : 'anota tus riegos en Registro para comparar'}</span></div></div></div>
+      <p class="muted small">Demanda al 100 % de la ETc, sin recorte por estrategia. ${nProp === 0 ? 'Los sectores no tienen eficiencias propias: se usa la eficiencia por defecto del motor (la plataforma modela riego por goteo y no distingue otros tipos de riego por sector).' : 'Eficiencia del sistema de riego de cada sector.'}</p>`;
+    // --- tabla resumen
+    const f = (v, d) => n0(v, d);
+    const filas = sel.metodos.map(x => {
+      const esRef = x.m === ref.m, nom = `<i class="dot" style="background:${DM_MET[x.m]}"></i><b>${x.nombre}</b>${esRef ? ' <span class="chip verde sm">referencia</span>' : ''}<br><span class="muted small">${esc(x.disponible ? x.origen : '')}${x.disponible && x.parcial ? ` · ${x.nSec} de ${x.nTot} sectores` : ''}</span>`;
+      if (!x.disponible) return `<tr class="tenue"><td>${nom}</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td>–</td><td class="small muted">Sin datos: falta ${esc(x.falta)}</td></tr>`;
+      const dif = x.difAplicado == null ? '–' : `<span class="${x.difAplicado > 0 ? 'mal-t' : 'ok-t'}">${x.difAplicado > 0 ? '+' : ''}${f(x.difAplicado)} m³ (${x.difAplicadoPct > 0 ? '+' : ''}${f(x.difAplicadoPct)} %)</span>`;
+      return `<tr class="${esRef ? 'sel' : ''}"><td>${nom}</td><td>${f(x.kcMedio, 2)}</td><td>${f(x.kcMax, 2)}</td><td>${f(x.etcMm)}</td><td>${f(x.netaMm)} mm<br><span class="muted small">${f(x.netaM3)} m³</span></td><td><b>${f(x.brutaMm)} mm</b><br><span class="muted small">${f(x.brutaM3)} m³</span></td><td><span class="chip ${x.estado.clase === 'completo' ? 'verde' : x.estado.clase === 'controlado' ? 'sol' : 'coral'} sm">${f(x.cobertura * 100)} %</span></td><td>${x.deficit > 1 ? f(x.deficit) + ' m³' : '0'}</td><td>${x.aplicadoM3 == null ? '–' : f(x.aplicadoM3) + ' m³'}</td><td>${dif}</td><td class="small">${x.estado.etiqueta}</td></tr>`;
+    }).join('');
+    const tb = $('[data-out="dm-tabla"]', el);
+    if (tb) tb.innerHTML = `<div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Método</th><th>Kc medio</th><th>Kc máx.</th><th>ETc (mm)</th><th>Demanda neta</th><th>Demanda bruta</th><th>Cubierto por la oferta</th><th>Déficit</th><th>Aplicado real</th><th>Aplicado − demanda a la fecha</th><th>Situación</th></tr></thead><tbody>${filas}</tbody></table></div><p class="muted small">Neta = ETc − lluvia efectiva; bruta = neta / eficiencia. El % cubierto considera cuándo llega el agua, el tranque, el pozo y la evaporación (igual que Agua disponible), por eso puede ser menor que el cociente entre oferta y demanda totales. Con "toda la finca" la oferta se reparte por superficie. Kc medio: semanas con la vid activa. "–" = faltan datos para ese método.</p>`;
+    // --- gráficos
+    const cx = (A.temp.demEje || 'fecha') === 'gdd' ? 'gdd' : 'fecha';
+    const f0 = ok[0];
+    const xs = cx === 'gdd' && f0 ? f0.serie.gdd.map(v => n0(v)) : sems.map(w => w.corta);
+    const xFull = sems.map((w, i) => `${w.label} · ${w.inicio}${f0 ? ' · ' + f0.serie.etapaFeno[i] + ' · ' + n0(f0.serie.gdd[i]) + ' GDD' : ''}`);
+    const bands = []; if (f0) f0.serie.etapaFeno.forEach((e, i) => { const l = bands[bands.length - 1]; if (l && l.k === e) l.to = i; else bands.push({ from: i, to: i, k: e, label: DM_BANDA_T[e] || e, color: DM_BANDA[e] }); });
+    const ck = $('[data-out="dm-ch-kc"]', el);
+    if (ck) C.chart(ck, { x: xs, xFull, height: 280, yLabel: 'Kc', fmtDec: 2, vbands: bands, series: ok.map(x => ({ name: 'Kc ' + x.nombre, type: 'line', color: DM_MET[x.m], values: x.serie.kc })) });
+    const cs = $('[data-out="dm-ch-sem"]', el);
+    if (cs) C.chart(cs, { x: sems.map(w => w.corta), xFull: sems.map(w => `${w.label} · ${w.inicio}`), height: 300, yLabel: mm ? 'mm/semana' : 'm³/semana', unit: u, fmtDec: mm ? 1 : 0,
+      series: [{ name: 'Oferta (canal + pozo)', type: 'area', color: DM_OFERTA, fillOpacity: 0.14, width: 2, values: mm ? of.semanalMm : of.semanal }].concat(ok.map(x => ({ name: 'Demanda bruta ' + x.nombre, type: 'line', color: DM_MET[x.m], values: mm ? x.serie.bruta : x.serie.m3 }))) });
+    const ca = $('[data-out="dm-ch-acum"]', el);
+    const aplS = sel.aplicado.n ? sems.map((w, i) => i <= sel.aplicado.ultimaSem ? (mm ? sel.aplicado.acumMm[i] : sel.aplicado.acum[i]) : NaN) : null;
+    if (ca) C.chart(ca, { x: sems.map(w => w.corta), xFull: sems.map(w => `${w.label} · ${w.inicio}`), height: 320, yLabel: mm ? 'mm acumulados' : 'm³ acumulados', unit: u, fmtDec: mm ? 0 : 0,
+      series: [{ name: 'Oferta acumulada (con tranque inicial)', type: 'area', color: DM_OFERTA, fillOpacity: 0.12, width: 2, values: mm ? of.acumMm : of.acum }].concat(ok.map(x => ({ name: 'Demanda bruta ' + x.nombre, type: 'line', color: DM_MET[x.m], values: mm ? x.serie.mmAcum : x.serie.m3Acum })), aplS ? [{ name: 'Aplicado real (cuaderno)', type: 'line', color: DM_APL, dash: '6 3', width: 3, dots: true, values: aplS }] : []) });
+    const na = $('[data-out="dm-nota-acum"]', el);
+    if (na) na.innerHTML = nR ? `<p class="muted small">Aplicado real: ${nR} registros de riego en el cuaderno hasta el ${esc(sel.aplicado.ultima)}; la línea se detiene en la última semana con registro.</p>` : `<div class="aviso agua small">No hay registros de riego del cuaderno para ${esc(nombre)} en esta temporada: agrégalos en <a href="#registro">Registro</a> para ver cuánto se gasta en realidad.</div>`;
+    // --- recomendación
+    const rc = $('[data-out="dm-reco"]', el);
+    const refSel = A.temp.demRef && sel.metodos.find(x => x.m === A.temp.demRef) ? A.temp.demRef : ref.m;
+    const Mr = sel.metodos.find(x => x.m === refSel);
+    const lamMax = (() => { const w = ids => R.prog.filter(q => ids.includes(q.id)); const ps = w(sel.ids); const a = E.sum(ps.map(q => q.area)); return a > 0 ? E.sum(ps.map(q => q.lamMax * q.area)) / a : (ps.length ? E.mean(ps.map(q => q.lamMax)) : 8); })();
+    const reco = Mr && Mr.disponible ? E.recomendarEstrategia(Mr, { lamMax }) : null;
+    A.temp.dmUlt = { sel, nombre, reco, recoNombre: Mr ? Mr.nombre : '' };
+    if (rc) {
+      const chips = sel.metodos.map(x => `<button type="button" class="btn sm ${x.m === refSel ? 'primary' : ''}" data-dmref="${x.m}">${x.nombre}${x.m === ref.m ? ' ★' : ''}</button>`).join(' ');
+      const resumen = sel.metodos.map(x => x.disponible ? `<tr><td><i class="dot" style="background:${DM_MET[x.m]}"></i>${x.nombre}</td><td>${f(x.cobertura * 100)} %</td><td><span class="chip ${x.estado.clase === 'completo' ? 'verde' : x.estado.clase === 'controlado' ? 'sol' : 'coral'} sm">${x.estado.etiqueta}</span></td><td>${x.deficit > 1 ? f(x.deficit) + ' m³ de déficit' : 'sobran ' + f(x.sobrante) + ' m³'}</td></tr>` : `<tr class="tenue"><td><i class="dot" style="background:${DM_MET[x.m]}"></i>${x.nombre}</td><td>–</td><td>–</td><td class="small muted">falta ${esc(x.falta)}</td></tr>`).join('');
+      let det = '';
+      if (!Mr || !Mr.disponible) det = `<div class="aviso sol">El método ${esc(Mr ? Mr.nombre : '')} no tiene datos para ${esc(nombre)}: falta ${esc(Mr ? Mr.falta : '')}.</div>`;
+      else {
+        const r = reco, prio = P.sectores.filter(x => sel.ids.includes(x.id) && +x.prioridad === 1).map(x => x.nombre);
+        const pc = r.cobertura * 100;
+        const txt = r.clase === 'completo' ? `La oferta cubre toda la demanda (${f(pc)} %). Riega al 100 % de lo que necesita la vid cada semana${Mr.sobrante > 1 ? `; sobran cerca de ${f(Mr.sobrante)} m³: guárdalos en el tranque, úsalos en postcosecha o cédelos` : ''}.`
+          : r.clase === 'controlado' ? `La oferta cubre ${f(pc)} % de la demanda: conviene un riego deficitario controlado. Recorta ${f(r.reduccionTotalPct, 1)} % del agua en total, empezando por donde la vid es menos sensible (postcosecha, luego envero–cosecha y cuaje–envero) y mantén el 100 % desde brotación hasta cuaje.`
+            : `La oferta cubre solo ${f(pc)} % de la demanda: déficit severo. Prioriza${sid === 'todos' && prio.length ? ' los sectores de mayor prioridad (' + esc(prio.slice(0, 4).join(', ')) + (prio.length > 4 ? '…' : '') + ')' : ' los sectores de mayor vigor y valor'}, aplica los % de la tabla (recorte total ${f(r.reduccionTotalPct, 1)} %) y evalúa sumar pozo, compra o arriendo de agua.`;
+        det = `<div class="aviso ${r.clase === 'completo' ? 'agua' : 'sol'}"><b>${r.etiqueta}</b> · método ${Mr.nombre}. ${txt}${r.recorteGeneral && r.clase !== 'completo' ? ' Aun recortando todo lo no crítico no alcanza: se agrega un recorte general en todas las etapas.' : ''}</div>
+          <div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Etapa</th><th>Semanas</th><th>Demanda bruta (mm)</th><th>Regar (% de la demanda)</th><th>Reducción</th><th>Lámina semanal (mm)</th><th>Horas por semana</th><th>Riegos por semana</th><th>Horas por riego</th></tr></thead><tbody>${r.etapas.map(x => `<tr><td>${x.nombre}</td><td>${x.semanas || '–'}</td><td>${x.semanas ? f(x.demandaMm) : '–'}</td><td><b>${x.semanas ? f(x.pct, 0) + ' %' : '–'}</b></td><td>${x.semanas ? (x.reduccionPct > 0 ? '−' + f(x.reduccionPct, 0) + ' %' : '–') : '–'}</td><td>${x.semanas ? f(x.laminaSemMm, 1) : '–'}</td><td>${x.semanas ? f(x.horasSem, 1) : '–'}</td><td>${x.semanas ? x.riegosSem : '–'}</td><td>${x.semanas ? f(x.horasRiego, 1) + ' h' : '–'}</td></tr>`).join('')}</tbody></table></div>
+          <p class="muted small">Semana de mayor demanda (${r.semanaPunta >= 0 ? sems[r.semanaPunta].label + ' · ' + sems[r.semanaPunta].corta : '–'}): lámina recomendada ${f(r.laminaPuntaMm, 1)} mm = ${f(r.horasPunta, 1)} h de riego en la semana. Horas con la precipitación del sistema (${f(Mr.pp, 2)} mm/h); la lámina por riego máxima es ${f(lamMax, 1)} mm. Para aplicarla, elige RDC, RDS o Personalizada en "Estrategia de riego" más abajo.</p>`;
+      }
+      rc.innerHTML = `<div class="aviso agua"><b>Método de referencia recomendado: ${ref.nombre}</b> (★). Se recomienda porque ${esc(ref.motivo)}</div>
+        <div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Método</th><th>Oferta cubre</th><th>Situación</th><th>Balance de la temporada</th></tr></thead><tbody>${resumen}</tbody></table></div>
+        <div class="row wrap" style="margin-top:12px"><b>Ver la estrategia con:</b> ${chips}</div>${det}`;
+      $$('[data-dmref]', rc).forEach(b => b.onclick = () => { A.temp.demRef = b.dataset.dmref; dmSalidas(el); });
+    }
+    // advertencias del selector de Kc del programa
+    P.sectores.forEach(sc => { const c = $(`[data-kcw="${sc.id}"]`, el); if (!c) return; const m = E.KC_PROGRAMA.includes(sc.kcPrograma) ? an.find(x => x.m === sc.kcPrograma) : null; const d = m && m.sectores[sc.id]; c.innerHTML = m ? (d && d.ok ? '<span class="ok-t">con datos</span>' : '<span class="mal-t">sin datos: usa el Tabulado</span>') : ''; });
+  }
   function shade(hex, i) { const k = [0, -22, 22, -40, 40][i % 5]; const n = parseInt(hex.slice(1), 16); const f = c => Math.max(0, Math.min(255, c + k)); return '#' + [f(n >> 16), f((n >> 8) & 255), f(n & 255)].map(v => v.toString(16).padStart(2, '0')).join(''); }
   A.shade = shade;
 })(window);
