@@ -197,8 +197,10 @@
     byDate.forEach(d => { const j = doy(d.fecha); for (let k = -3; k <= 3; k++) { const jj = ((j + k - 1 + 366) % 366) + 1; ['eto', 'tmed', 'gdd', 'evap', 'pp'].forEach(f => { if (esNum(d[f])) clim[jj][f].push(d[f]); }); } });
     const fallbackEto = j => { const x = Math.cos(2 * Math.PI * (j - 15) / 365); return 3.4 + 2.1 * x; };
     const out = rangeDays(inicio, fin).map(f => {
-      if (byDate.has(f) && esNum(byDate.get(f).eto)) return Object.assign({ origen: 'real' }, byDate.get(f));
       const j = doy(f), c = clim[j];
+      if (byDate.has(f) && esNum(byDate.get(f).eto)) { // día real con ETo pero sin temperaturas: el GDD no puede quedar en NaN (se perdería de la suma); usa el promedio histórico del día
+        const r = byDate.get(f); return Object.assign({ origen: 'real' }, r, esNum(r.gdd) ? {} : { gdd: c.gdd.length ? mean(c.gdd) : NaN });
+      }
       const t = c.tmed.length ? mean(c.tmed) : 12 + 7 * Math.cos(2 * Math.PI * (j - 20) / 365);
       return { fecha: f, eto: c.eto.length ? mean(c.eto) : fallbackEto(j), tmed: t, gdd: c.gdd.length ? mean(c.gdd) : Math.max(0, t - 10), evap: c.evap.length ? mean(c.evap) : fallbackEto(j) * 1.1, pp: c.pp.length ? mean(c.pp) : 0, origen: c.eto.length ? 'promedio' : 'supuesto' };
     });

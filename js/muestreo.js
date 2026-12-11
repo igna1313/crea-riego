@@ -1,7 +1,8 @@
 /* =====================================================================
    CREA RIEGO · Puntos de muestreo v2.6 (funciones puras, sin DOM; navegador y Node)
    - repartir: número de puntos por zona en proporción a su superficie (método de restos mayores)
-   - generar: en cada zona usa la mancha contigua de mayor superficie (componentes conexas de 8 vecinos en la grilla); el punto es la celda
+   - generarMayor (por defecto desde v2.14): todos los puntos en la zona de mayor superficie, en su mancha contigua mayor, agrupados
+   - generar (modo "repartir por todas las zonas"): en cada zona usa la mancha contigua de mayor superficie (componentes conexas de 8 vecinos en la grilla); el punto es la celda
      de la mancha con valor cercano a la mediana de la zona y lejos del borde de la mancha (transformada de distancia); varios puntos de una zona
      se reparten por las manchas grandes (≥ 15 % de la zona; divisores de Sainte-Laguë) y se separan al menos `sepM` metros.
    ===================================================================== */
@@ -120,6 +121,70 @@
     return { puntos: out, faltan: pendientes, zonas: Z.map(q => ({ zona: q.z, areaHa: q.ha, cuota: q.cuota, colocados: q.puestos.length, nManchas: q.ms.length, manchaHa: q.ms[0] ? q.ms[0].area * pix : 0 })) };
   }
 
+
+  /**
+   * Modo por defecto (v2.14): todos los puntos van en la zona de MAYOR superficie del sector, dentro de su mancha contigua más grande y agrupados.
+   * G = {px, py, lab, vals, res}; opts: {n (1–20), sepM (20), margenM (10), areaHa {zona: ha}}.
+   * Criterio: puntos interiores (transformada de distancia al borde de la mancha, que incluye el borde del polígono), valor cercano a la mediana de la zona,
+   * y agrupados (cada punto nuevo se prefiere cerca de los ya puestos). Si no caben con `sepM`, la separación se reduce de a 5 m hasta 10 m y se avisa;
+   * si aún no caben, se colocan los que quepan en la mancha mayor y el resto en la siguiente mancha de la zona (se avisa); lo que no cabe queda en `faltan`.
+   * Devuelve {puntos, faltan, zonas (todas, con cuota 0 en las demás), info: {zona, areaHa, pctSector, manchaHa, manchasUsadas:[{idx, ha, puntos}], sepPedidaM, sepUsadaM, avisos[]}}
+   */
+  function generarMayor(G, opts) {
+    opts = opts || {}; const res = G.res, pix = res * res / 10000, margenM = opts.margenM != null ? opts.margenM : 10;
+    const sepPed = opts.sepM != null ? opts.sepM : 20, N = Math.max(1, Math.min(20, Math.floor(opts.n || opts.total || 1)));
+    const porZ = new Map();
+    for (let i = 0; i < G.lab.length; i++) {
+      const z = G.lab[i], v = G.vals[i]; if (z == null || z < 0 || v == null || !isFinite(v)) continue;
+      if (!porZ.has(z)) porZ.set(z, []); porZ.get(z).push({ cx: Math.floor(G.px[i] / res + 1e-9), cy: Math.floor(G.py[i] / res + 1e-9), i });
+    }
+    const ids = [...porZ.keys()].sort((a, b) => a - b);
+    if (!ids.length) return { puntos: [], faltan: N, zonas: [], info: null };
+    const haZ = z => opts.areaHa && opts.areaHa[z] != null ? opts.areaHa[z] : porZ.get(z).length * pix;
+    const totHa = ids.reduce((s, z) => s + haZ(z), 0);
+    let zm = ids[0]; ids.forEach(z => { if (haZ(z) > haZ(zm) + 1e-12) zm = z; });
+    const cel = porZ.get(zm), vs = cel.map(c => G.vals[c.i]), med = mediana(vs); let sd = desv(vs, med); if (!(sd > 1e-9)) sd = 1;
+    const ms = manchas(cel).map(comp => { const dist = distBorde(cel, comp); let dmax = 0; for (const x of dist) if (x > dmax) dmax = x; return { comp, dist, dmax, area: comp.length }; });
+    const puestos = [], avisos = [], usadas = [];
+    /** Pone hasta `k` puntos en la mancha b con separación sep; devuelve cuántos puso */
+    function llenar(b, k, sep) {
+      const m = ms[b]; let hechos = 0;
+      while (hechos < k) {
+        let mejor = null;
+        for (const conMargen of [true, false]) {
+          let msx = -Infinity;
+          m.comp.forEach((j, t) => {
+            const c = cel[j], dm = (m.dist[t] - 0.5) * res; if (conMargen && dm < margenM - 1e-9) return;
+            const px = G.px[c.i], py = G.py[c.i]; if (!puestos.every(p => Math.hypot(p.x - px, p.y - py) >= sep - 1e-6)) return;
+            const inte = m.dmax > 0 ? Math.min(1, m.dist[t] / m.dmax) : 1, v = G.vals[c.i], cer = Math.exp(-0.5 * Math.pow((v - med) / sd, 2));
+            let sc = 0.5 * inte + 0.5 * cer;
+            if (puestos.length) { const dm2 = Math.min(...puestos.map(p => Math.hypot(p.x - px, p.y - py))); sc *= 0.3 + 0.7 * Math.exp(-(dm2 - sep) / (3 * Math.max(sep, res))); }
+            if (sc > msx + 1e-12 || (Math.abs(sc - msx) <= 1e-12 && mejor && c.i < mejor.i)) { msx = sc; mejor = { i: c.i, x: px, y: py, v, dm: Math.max(0, dm) }; }
+          });
+          if (mejor) break;
+        }
+        if (!mejor) break;
+        puestos.push({ zona: zm, x: mejor.x, y: mejor.y, valor: mejor.v, mediana: med, areaHa: haZ(zm), mancha: b, dBordeM: mejor.dm, nManchas: ms.length, manchaHa: ms[b].area * pix }); hechos++;
+      }
+      return hechos;
+    }
+    // 1) mancha mayor con la separación pedida, reduciéndola de 5 en 5 m hasta 10 m
+    let sep = sepPed, ok = false;
+    const pasos = [sepPed]; for (let s = Math.floor((sepPed - 1e-9) / 5) * 5; s >= 10; s -= 5) if (s < sepPed) pasos.push(s); if (sepPed > 10 && pasos[pasos.length - 1] !== 10) pasos.push(10);
+    for (const s of pasos) { puestos.length = 0; sep = s; if (llenar(0, N, s) >= N) { ok = true; break; } }
+    if (ok) { usadas.push({ idx: 0, ha: ms[0].area * pix, puntos: N }); if (sep < sepPed) avisos.push(`Con ${sepPed} m no cabían ${N} puntos en la mancha mayor: la separación mínima se redujo a ${sep} m.`); }
+    else {
+      // 2) con 10 m: los que quepan en la mancha mayor y el resto en las siguientes manchas de la zona
+      puestos.length = 0; sep = Math.min(sepPed, 10); const en0 = llenar(0, N, sep); usadas.push({ idx: 0, ha: ms[0].area * pix, puntos: en0 });
+      for (let b = 1; b < ms.length && puestos.length < N; b++) { const k = llenar(b, N - puestos.length, sep); if (k) usadas.push({ idx: b, ha: ms[b].area * pix, puntos: k }); }
+      avisos.push(`La mancha mayor (${(ms[0].area * pix).toFixed(2)} ha) es demasiado chica para ${N} punto(s) a ${sep} m: ${en0 ? `${en0} en ella` : 'ninguno en ella'}${usadas.length > 1 ? ` y el resto en ${usadas.length > 2 ? 'las manchas siguientes' : 'la segunda mancha'} de la misma zona` : ''}.`);
+      if (puestos.length < N) avisos.push(`Solo cupieron ${puestos.length} de ${N} puntos en la zona de mayor área con separación de ${sep} m.`);
+    }
+    puestos.forEach((p, k) => { p.n = k + 1; });
+    const info = { zona: zm, areaHa: haZ(zm), pctSector: totHa > 0 ? haZ(zm) / totHa * 100 : 100, manchaHa: ms[0].area * pix, manchasUsadas: usadas, sepPedidaM: sepPed, sepUsadaM: sep, avisos };
+    return { puntos: puestos, faltan: N - puestos.length, info, zonas: ids.map(z => ({ zona: z, areaHa: haZ(z), cuota: z === zm ? N : 0, colocados: z === zm ? puestos.length : 0, nManchas: z === zm ? ms.length : manchas(porZ.get(z)).length, manchaHa: z === zm ? ms[0].area * pix : 0 })) };
+  }
+
   /**
    * Compara puntos de referencia (p. ej. calicatas) con los puntos sugeridos. refs = [{x, y}] (m, mismas coordenadas que la grilla);
    * G = {px, py, lab, res}. Por cada referencia: zona en que cae (null si está fuera de las celdas del sector), distancia al punto sugerido más cercano
@@ -135,6 +200,6 @@
     });
   }
 
-  const API = { repartir, manchas, distBorde, generar, mediana, compararRefs };
+  const API = { repartir, manchas, distBorde, generar, generarMayor, mediana, compararRefs };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Muestreo = API;
 })(typeof window !== 'undefined' ? window : globalThis);

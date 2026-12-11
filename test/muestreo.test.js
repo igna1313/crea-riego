@@ -67,3 +67,36 @@ console.log('muestreo.test.js ok');
   assert(c[0].dZona >= c[0].dMin - 1e-9 && c[0].nZona != null);
   console.log('comparación con referencias ok');
 }
+
+// --- v2.14: modo por defecto, todos los puntos en la zona de mayor área y en su mancha mayor
+{
+  const res = 10, X0 = 400000, Y0 = 6600000;
+  const mkg = (f, W, H) => { const px = [], py = [], lab = [], vals = []; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const r = f(x, y); if (!r) continue; px.push(x * res + res / 2 + X0); py.push(y * res + res / 2 + Y0); lab.push(r[0]); vals.push(r[1]); } return { px, py, lab, vals, res }; };
+  const cc = p => [Math.floor((p.x - X0) / res), Math.floor((p.y - Y0) / res)];
+  // zona 1 (mayor): mancha grande 20×14 + isla 4×4; zona 0: 8×14 (más chica); zona 2: franja
+  const G = mkg((x, y) => { if (x < 8 && y < 14) return [0, 3]; if (x >= 8 && x < 28 && y < 14) return [1, 5 + ((x * 7 + y * 3) % 5) * 0.05]; if (x >= 30 && x < 34 && y < 4) return [1, 5]; if (x >= 8 && x < 28 && y >= 14 && y < 18) return [2, 8]; return null; }, 36, 18);
+  const r = M.generarMayor(G, { n: 6, sepM: 20 });
+  assert.strictEqual(r.puntos.length, 6); assert.strictEqual(r.faltan, 0);
+  assert.strictEqual(r.info.zona, 1); assert(r.puntos.every(p => p.zona === 1), 'todos en la zona de mayor área');
+  assert(r.puntos.every(p => { const [cx] = cc(p); return cx >= 8 && cx < 28; }), 'todos en la mancha mayor (no en la isla)');
+  assert(Math.abs(r.info.areaHa - 296 * 100 / 10000) < 1e-9 && Math.abs(r.info.manchaHa - 280 * 100 / 10000) < 1e-9);
+  assert(Math.abs(r.info.pctSector - 296 / (112 + 296 + 80) * 100) < 1e-6);
+  for (let i = 0; i < 6; i++) { assert(r.puntos[i].dBordeM >= 10, 'interior'); for (let j = i + 1; j < 6; j++) assert(Math.hypot(r.puntos[i].x - r.puntos[j].x, r.puntos[i].y - r.puntos[j].y) >= 20 - 1e-6, 'separación 20 m'); }
+  // agrupados: cabe en un círculo mucho menor que la mancha
+  const cx = r.puntos.reduce((s, p) => s + p.x, 0) / 6, cy = r.puntos.reduce((s, p) => s + p.y, 0) / 6; assert(Math.max(...r.puntos.map(p => Math.hypot(p.x - cx, p.y - cy))) <= 70, 'agrupados');
+  assert.deepStrictEqual(r.zonas.map(z => z.colocados), [0, 6, 0]);
+  // separación configurable
+  const r40 = M.generarMayor(G, { n: 4, sepM: 40 }); r40.puntos.forEach((p, i) => r40.puntos.slice(i + 1).forEach(q => assert(Math.hypot(p.x - q.x, p.y - q.y) >= 40 - 1e-6))); assert.strictEqual(r40.info.avisos.length, 0);
+  // no cabe a 60 m: se reduce hasta 10 m y avisa
+  const Gm = mkg((x, y) => x < 12 && y < 5 ? [0, 1] : null, 12, 5), rr = M.generarMayor(Gm, { n: 5, sepM: 60, margenM: 0 });
+  assert(rr.info.sepUsadaM < 60 && rr.info.sepUsadaM >= 10 && rr.info.avisos.length >= 1, 'reduce la separación y avisa'); rr.puntos.forEach((p, i) => rr.puntos.slice(i + 1).forEach(q => assert(Math.hypot(p.x - q.x, p.y - q.y) >= rr.info.sepUsadaM - 1e-6)));
+  // aún no caben a 10 m: coloca los que quepan y lo dice
+  const Gc = mkg(() => [0, 1], 2, 2), rc = M.generarMayor(Gc, { n: 8, sepM: 20 }); assert(rc.puntos.length < 8 && rc.faltan === 8 - rc.puntos.length && rc.info.avisos.some(a => /cupieron/.test(a)), 'avisa lo que no cupo');
+  // mancha mayor chica: usa la segunda mancha de la misma zona y avisa
+  const Gs = mkg((x, y) => (x < 2 && y < 2) ? [0, 1] : (x >= 5 && x < 8 && y < 1) ? [0, 1] : null, 8, 2), rs = M.generarMayor(Gs, { n: 6, sepM: 20, margenM: 0 });
+  assert(rs.puntos.length === 6 && rs.info.manchasUsadas.length === 2 && rs.puntos.some(p => p.mancha === 1) && rs.info.avisos.length >= 1, 'usa la segunda mancha');
+  assert.deepStrictEqual(M.generarMayor(G, { n: 6 }), M.generarMayor(G, { n: 6 }), 'determinista');
+  // el modo anterior sigue disponible
+  assert.strictEqual(M.generar(G, { total: 6 }).puntos.length, 6);
+  console.log('muestreo v2.14 (zona de mayor área) ok');
+}
