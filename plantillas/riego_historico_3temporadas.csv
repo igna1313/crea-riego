@@ -1,0 +1,5 @@
+temporada;sector;fecha;semana;volumen_m3;riegos;horas_por_riego;nota
+2025;Sector 1;2025-10-14;;;3;4,5;frecuencia × tiempo (sin volumen): m³ = riegos × horas × mm/h × ha × 10
+2025;Sector 1;2025-10-21;;520;;;volumen medido en m³
+2025;Sector 2;;12;480;;;sin fecha: temporada y semana (1 = primera semana desde el 1 de agosto)
+2024;;2024-12-03;;3000;;;sin sector: se reparte entre todos los sectores por superficie

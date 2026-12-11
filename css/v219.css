@@ -1,0 +1,10 @@
+/* CREA RIEGO · v2.19 · programación lineal (cuadrícula sector × semana) y comparación con el histórico por temporada */
+.lp-grid { border-collapse: separate; border-spacing: 1px; font-size: .72rem; width: 100%; }
+.lp-grid .lp-s { text-align: left; padding: 1px 8px 1px 2px; white-space: nowrap; font-weight: 600; position: sticky; left: 0; background: #fff; z-index: 1; }
+.lp-grid .lp-h { font-weight: 600; color: var(--muted); min-width: 14px; width: 14px; padding: 0; text-align: left; font-size: .68rem; }
+.lp-grid .lp-c { min-width: 14px; width: 14px; height: 17px; padding: 0; border-radius: 2px; }
+.h4-filtros { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin: 8px 0 12px; }
+.h4-tabla td, .h4-tabla th { white-space: nowrap; }
+.h4-tabla .num { text-align: right; font-variant-numeric: tabular-nums; }
+.verde-t { color: var(--ok, #2e7d4f); font-weight: 600; }
+.mal-t { color: var(--err, #b3392f); font-weight: 600; }
