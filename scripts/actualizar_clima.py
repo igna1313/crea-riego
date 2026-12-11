@@ -9,7 +9,7 @@ estaciones de la Región de Coquimbo, incluidas las de la red INIA
 
 Genera, dentro de la carpeta del sitio:
   data/clima/estaciones.json   índice de estaciones (nombre, coordenadas, fechas)
-  data/clima/<codigo>.json     datos diarios: tmin, tmax, tmed, hr, rs, u2, pp, eto
+  data/clima/<codigo>.json     datos diarios: tmin, tmax, tmed, hr, rs, u2, pp (total del día), eto
   data/clima/hora/<codigo>.json  datos HORARIOS de las últimas 48 h (ta, hr, u2, rs, pp), solo estaciones activas
 
 Uso:  python3 scripts/actualizar_clima.py [--modo todo|diario|horario] [--desde 2021-08-01] [--provincias 043]
@@ -94,6 +94,28 @@ def u2_desde(uz, z):
     return uz * 4.87 / math.log(67.8 * z - 5.42)
 
 
+def pp_dia(f):
+    """Precipitación del día (mm) desde una fila diaria de la API.
+
+    Para el sensor de lluvia, CEAZA-Met agrega el intervalo como ACUMULADO: min = prom = max = total del día
+    (verificado contra la suma de los 24 valores horarios, ver --modo pp --verificar). Por eso 'max' es el
+    total y no la lectura más alta. Si alguna vez min/prom/max no coinciden (el servidor entregaría una
+    estadística y no el total), se usa prom × n.º de registros del día (10 min → 144 × data_pc/100), que es la
+    suma de las lecturas. Hora: el día es el de la API (gmt-4 fijo, ver LEEME de la vista Clima)."""
+    if not f:
+        return None
+    mn, pr, mx = num(f.get("min")), num(f.get("prom")), num(f.get("max"))
+    if mx is None and pr is None:
+        return None
+    if mn is not None and pr is not None and mx is not None and abs(mx - mn) < 1e-9 and abs(mx - pr) < 1e-9:
+        return mx  # acumulado del día
+    if pr is None:
+        return mx
+    pc = num(f.get("data_pc"))
+    n = 144 * (pc if pc is not None else 100) / 100.0
+    return round(pr * n, 2)
+
+
 def estaciones(provincias):
     txt = pedir({"fn": "GetListaEstaciones", "p_cod": "ceazamet", "c0": "e_cod", "c1": "e_nombre", "c2": "e_lat",
                  "c3": "e_lon", "c4": "e_altitud", "c5": "e_primera_lectura", "c6": "e_ultima_lectura", "c7": "e_cod_provincia"})
@@ -134,6 +156,9 @@ def serie(s_cod, desde, hasta):
     return {f["fecha"][:10]: f for f in (d.get("serie") or []) if f.get("fecha")}
 
 
+SENS_EST = {}  # código de sensor por variable de cada estación (se guarda en el JSON para mostrarlo en la vista Clima)
+
+
 def actualizar_estacion(est, desde_global, hasta):
     ruta = os.path.join(SALIDA, est["cod"] + ".json")
     previo = {}
@@ -150,6 +175,7 @@ def actualizar_estacion(est, desde_global, hasta):
     if desde > hasta:
         return previo, ruta
     sens = sensores(est["cod"])
+    SENS_EST[est["cod"]] = {k: {"s_cod": v["s_cod"], "altura": v["altura"], "unidad": v["unidad"]} for k, v in sens.items()}
     if "ta" not in sens and "eto" not in sens:
         return None, ruta
     datos = {var: serie(s["s_cod"], desde, hasta) for var, s in sens.items()}
@@ -167,7 +193,7 @@ def actualizar_estacion(est, desde_global, hasta):
         hr = g("hr", "prom") if pc("hr") >= 70 else None
         vv = g("vv", "prom") if pc("vv") >= 70 else None
         u2 = u2_desde(vv, (sens.get("vv") or {}).get("altura"))
-        pp = g("pp", "max")
+        pp = pp_dia(datos.get("pp", {}).get(f))
         eto = g("eto", "max")
         fila = [f, tmin, tmax, tmed, hr, rs, u2, pp, eto]
         fila = [fila[0]] + [None if v is None else round(v, 2) for v in fila[1:]]
@@ -288,12 +314,81 @@ def modo_horario(lista):
     print(f"Horario listo en {time.time() - t0:.0f} s")
 
 
+def modo_pp(lista, verificar, desde_v, hasta_v):
+    """Recalcula SOLO la columna pp de los archivos diarios existentes (con pp_dia) y la compara con lo guardado.
+    Con --verificar compara además con la suma de la serie HORARIA de la API en [desde_v, hasta_v].
+    Además registra en cada archivo el código de cada sensor ('sensores'), para que la vista Clima lo muestre."""
+    from collections import defaultdict
+    tot = cambios = 0
+    dif_h = []
+
+    def una(est):
+        ruta = os.path.join(SALIDA, est["cod"] + ".json")
+        if not os.path.exists(ruta):
+            return None
+        with open(ruta, encoding="utf-8") as fh:
+            doc = json.load(fh)
+        dias = doc.get("dias", [])
+        if not dias:
+            return None
+        sens = sensores(est["cod"])
+        sc = sens.get("pp")
+        ch, n, cambios_l, dif = 0, 0, [], []
+        if sc:
+            d = serie(sc["s_cod"], dias[0][0], dias[-1][0])
+            for fila in dias:
+                nuevo = pp_dia(d.get(fila[0]))
+                nuevo = None if nuevo is None else round(nuevo, 2)
+                if nuevo is not None and fila[7] != nuevo:
+                    cambios_l.append(f"  {est['cod']} {fila[0]}: pp {fila[7]} -> {nuevo}")
+                    fila[7] = nuevo
+                    ch += 1
+                n += 1
+            if verificar:
+                h = serie_hora(sc["s_cod"], desde_v, hasta_v)
+                suma = defaultdict(float)
+                for k, x in h.items():
+                    v = num(x.get("prom"))
+                    if v is not None:
+                        suma[k[:10]] += v
+                for f_, x in d.items():
+                    if desde_v <= f_ <= hasta_v and f_ in suma:
+                        dif.append((est["cod"], f_, pp_dia(x), round(suma[f_], 2)))
+        nuevo_sens = {k: {"s_cod": v["s_cod"], "altura": v["altura"], "unidad": v["unidad"]} for k, v in sens.items()}
+        if ch or doc.get("sensores") != nuevo_sens:
+            doc["sensores"] = nuevo_sens
+            with open(ruta, "w", encoding="utf-8") as fh:
+                json.dump(doc, fh, ensure_ascii=False, separators=(",", ":"))
+        print(f"  {est['cod']}: {n} días, {ch} cambios", flush=True)
+        return n, ch, cambios_l, dif
+
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        for r in ex.map(una, lista):
+            if not r:
+                continue
+            tot += r[0]
+            cambios += r[1]
+            dif_h += r[3]
+            for ln in r[2][:5]:
+                print(ln)
+    print(f"pp recalculada: {tot} días revisados, {cambios} valores cambiados")
+    if verificar:
+        mal = [x for x in dif_h if x[2] is None or abs(x[2] - x[3]) > 0.15]
+        con_lluvia = [x for x in dif_h if x[3] > 1]
+        print(f"verificación horaria {desde_v}..{hasta_v}: {len(dif_h)} días-estación, {len(con_lluvia)} con lluvia, {len(mal)} difieren de la suma horaria")
+        for x in mal[:20]:
+            print("   DIFIERE", x)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--desde", default="2021-08-01")
     ap.add_argument("--provincias", default="", help="códigos de provincia separados por coma (043 = Limarí); vacío = todas")
     ap.add_argument("--solo", default="", help="códigos de estación separados por coma (opcional)")
-    ap.add_argument("--modo", default="todo", choices=["todo", "diario", "horario"])
+    ap.add_argument("--modo", default="todo", choices=["todo", "diario", "horario", "pp"])
+    ap.add_argument("--verificar", action="store_true", help="con --modo pp: compara también con la suma de la serie horaria")
+    ap.add_argument("--verif-desde", default="2026-07-14")
+    ap.add_argument("--verif-hasta", default="2026-07-21")
     a = ap.parse_args()
     os.makedirs(SALIDA, exist_ok=True)
     hasta = (dt.date.today() - dt.timedelta(days=1)).isoformat()
@@ -304,6 +399,9 @@ def main():
         lista = [e for e in lista if e["cod"] in quiero]
     if a.modo == "horario":
         modo_horario(lista)
+        return
+    if a.modo == "pp":
+        modo_pp(lista, a.verificar, a.verif_desde, a.verif_hasta)
         return
     indice = []
     for est in lista:
@@ -321,6 +419,8 @@ def main():
         doc = {"cod": est["cod"], "nombre": est["nombre"], "lat": est["lat"], "lon": est["lon"], "alt": est["alt"],
                "fuente": "CEAZA-Met (www.ceazamet.cl), incluye estaciones de la red INIA",
                "actualizado": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"), "columnas": COLUMNAS, "dias": filas}
+        if SENS_EST.get(est["cod"]):
+            doc["sensores"] = SENS_EST[est["cod"]]
         with open(ruta, "w", encoding="utf-8") as fh:
             json.dump(doc, fh, ensure_ascii=False, separators=(",", ":"))
         con_eto = sum(1 for f in filas if f[8] is not None)
