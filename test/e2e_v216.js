@@ -10,7 +10,7 @@ const URL = process.env.URL || 'http://localhost:8769/', FECHA = process.env.FEC
   await p.goto(URL); await p.waitForSelector('#lg-nombre, #lg-local');
   if (await p.$('#lg-local')) { await p.click('#lg-local'); await p.fill('#lg2-n', 'X'); await p.click('.modal-bg button.primary'); } else { await p.fill('#lg-nombre', 'X'); await p.click('#lg-localform button'); }
   await p.waitForSelector('#btn-demo'); await p.click('#btn-demo'); await p.waitForTimeout(2500);
-  assert.strictEqual(await p.evaluate(() => APP.VERSION), '2.17.0');
+  assert.strictEqual(await p.evaluate(() => APP.VERSION), '2.17.1');
   // 1) imagen Sentinel-2 real del Sector 1 (~2,6 ha) → zonas por silueta
   const r1 = await p.evaluate(async fecha => {
     const A = APP, s = A.P.sectores[0]; await Geo.ensureProj4();

@@ -9,13 +9,15 @@
   const { $, $$, esc, n0, ico, toast, card, COL } = A;
   const fd = f => f ? f.slice(8, 10) + '-' + f.slice(5, 7) + '-' + f.slice(0, 4) : '–';
   const FASES = ['Brotación', 'Floración', 'Cuaje', 'Envero', 'Madurez'];
-  const METODO = { manual: 'observada', frio: 'frío + forzamiento', gdd80: '80 GDD desde el inicio (sin datos de frío)' };
+  const METODO = { manual: 'observada', frio: 'frío + forzamiento (GDD base 5)', gdd80: '80 GDD desde el inicio (sin datos de frío)' };
   const MESES = ['', 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 
   /** Asegura la configuración de frío en el proyecto (proyectos antiguos) */
   function asegurar() {
     const d = A.P.demanda; if (!d.frio || typeof d.frio !== 'object') d.frio = JSON.parse(JSON.stringify(E.FRIO_DEF));
     const f = d.frio; f.req = f.req || {}; f.req.hf7 = f.req.hf7 || {}; f.req.utah = f.req.utah || {}; f.forz = f.forz || {};
+    const D = E.FRIO_DEF; ['forzModelo', 'forzTb', 'forzIni'].forEach(k => { if (f[k] == null || f[k] === '') f[k] = D[k]; });
+    f.forzReq = Object.assign({}, D.forzReq, f.forzReq); f.ventana = Object.assign({}, D.ventana, f.ventana);
     return f;
   }
   const variedades = () => [...new Set(A.P.sectores.map(s => s.variedad).filter(Boolean))];
@@ -76,13 +78,14 @@
       return `<tr><td>${v === '_otra' ? 'Otras variedades' : esc(v)}</td>
         <td><input type="number" min="0" step="1" data-b="demanda.frio.req.hf7.${esc(v)}" value="${esc(((f.req.hf7 || {})[v] ?? '') === '' ? '' : f.req.hf7[v])}" placeholder="${esc(req.hf7[v] ?? req.hf7._otra ?? '')}"></td>
         <td><input type="number" min="0" step="1" data-b="demanda.frio.req.utah.${esc(v)}" value="${esc((f.req.utah || {})[v] ?? '')}" placeholder="sin valor"></td>
+        <td><input type="number" min="0" step="5" data-b="demanda.frio.forzReq.${esc(v)}" value="${esc((f.forzReq || {})[v] ?? '')}" placeholder="${esc(E.FRIO_DEF.forzReq[v] ?? E.FRIO_DEF.forzReq._otra)}"></td>
         <td><input type="number" min="0" step="5" data-b="demanda.frio.forz.${esc(v)}" value="${esc(f.forz[v] ?? '')}" placeholder="${esc(f.forzGDD)}"></td>
         <td>${v === '_otra' ? '<span class="muted small">–</span>' : `<input type="date" data-brotobs="${esc(v)}" value="${esc(fen.brotObs || '')}">`}</td></tr>`;
     }).join('');
     return `<div id="v216-demanda">${card(`${ico('demanda')} Frío, brotación y fases por variedad`, `
-      <p class="que-muestra"><b>Qué muestra:</b> cómo se fija la fecha de brotación de cada variedad y de ahí las demás fases. <b>Una sola fecha de brotación</b> alimenta todas las vistas (Kc tabulado, etapas, riego deficitario, Clima). Orden de prioridad: (1) la fecha <b>observada</b> que escribas; (2) <b>frío + forzamiento</b>: cuando se cumple el requerimiento de frío de la variedad, desde el día siguiente se acumulan los GDD base 10 de forzamiento hasta la brotación; (3) si no hay datos de frío suficientes, el método anterior: ${n0(E.UMBRALES_GDD['Brotación'])} GDD desde el inicio de la temporada (la nota de cada variedad lo dice). Las fases siguientes (floración, cuaje, envero, madurez) ocurren a los GDD base 10 acumulados <b>desde la brotación</b> (umbrales de la planilla menos los GDD de brotación; curva de Kc de Fidelibus et al., 2022).</p>
-      <div class="fgrid">${A.fld('Calcular la brotación con el frío invernal', 'demanda.frio.usar', { type: 'checkbox' })}${A.fld('Criterio de frío', 'demanda.frio.metodo', { options: [['hf7', 'Horas frío base 7 °C (Weinberger)'], ['utah', 'Unidades Utah (Richardson, 1974)']] })}${A.fld('GDD de forzamiento hasta brotación', 'demanda.frio.forzGDD', { stepper: true, step: 5, unit: 'GDD', help: 'GDD base 10 que se acumulan después de cumplido el frío. 80 es el valor de brotación de la planilla; ajústalo con tus observaciones.' })}</div>
-      <div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Variedad</th><th>Requerimiento de frío (horas ≤ 7 °C)</th><th>Requerimiento Utah</th><th>GDD de forzamiento (vacío = general)</th><th>Brotación observada</th></tr></thead><tbody>${filas}</tbody></table></div>
+      <p class="que-muestra"><b>Qué muestra:</b> cómo se fija la fecha de brotación de cada variedad y de ahí las demás fases. <b>Una sola fecha de brotación</b> alimenta todas las vistas (Kc tabulado, etapas, riego deficitario, Clima). Orden de prioridad: (1) la fecha <b>observada</b> que escribas; (2) <b>frío + forzamiento</b>: cuando se cumple el requerimiento de frío de la variedad, se suman los GDD base 5 °C desde el 1 de agosto hasta el requerimiento de la variedad, sin brotar antes de cumplido el frío (si la fecha cae fuera de la ventana plausible de la región se avisa y se usa el límite); (3) si no hay datos de frío suficientes, el método anterior: ${n0(E.UMBRALES_GDD['Brotación'])} GDD desde el inicio de la temporada (la nota de cada variedad lo dice). Las fases siguientes (floración, cuaje, envero, madurez) ocurren a los GDD base 10 acumulados <b>desde la brotación</b> (umbrales de la planilla menos los GDD de brotación; curva de Kc de Fidelibus et al., 2022).</p>
+      <div class="fgrid">${A.fld('Calcular la brotación con el frío invernal', 'demanda.frio.usar', { type: 'checkbox' })}${A.fld('Criterio de frío', 'demanda.frio.metodo', { options: [['hf7', 'Horas frío base 7 °C (Weinberger)'], ['utah', 'Unidades Utah (Richardson, 1974)']] })}${A.fld('Modelo de forzamiento', 'demanda.frio.forzModelo', { options: [['gdd5', 'GDD base 5 °C desde el inicio de forzamiento (recomendado)'], ['gdd10', 'Método de v2.17.0: GDD base 10 °C tras el frío']] })}${A.fld('Temperatura base del forzamiento', 'demanda.frio.forzTb', { stepper: true, step: 0.5, unit: '°C', help: 'Base 5 °C (García de Cortázar-Atauri et al., 2009; Moncur et al., 1989).' })}${A.fld('Inicio del forzamiento (mm-dd)', 'demanda.frio.forzIni', { type: 'text', help: 'Fecha desde la que se suman los GDD (1 de agosto en el hemisferio sur; Nendel, 2010: inicio propio del sitio). La brotación no ocurre antes de cumplido el frío.' })}${A.fld('Ventana plausible desde (mm-dd)', 'demanda.frio.ventana.ini', { type: 'text', help: 'Si el modelo da una fecha fuera de la ventana, se avisa y se usa el límite.' })}${A.fld('Ventana plausible hasta (mm-dd)', 'demanda.frio.ventana.fin', { type: 'text' })}${A.fld('GDD de forzamiento del método de v2.17.0', 'demanda.frio.forzGDD', { stepper: true, step: 5, unit: 'GDD', help: 'Solo con el modelo «Método de v2.17.0»: GDD base 10 tras cumplido el frío (80 de la planilla).' })}</div>
+      <div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Variedad</th><th>Requerimiento de frío (horas ≤ 7 °C)</th><th>Requerimiento Utah</th><th>GDD base 5 hasta brotación (desde el inicio de forzamiento)</th><th>GDD base 10 del método de v2.17.0 (vacío = general)</th><th>Brotación observada</th></tr></thead><tbody>${filas}</tbody></table></div>
       <div id="v216-fases"></div>
       <details class="mt"><summary class="link">Fuentes de los requerimientos y por qué no hay consenso</summary>
         <p class="small">${esc(E.FRIO_NOTA)}</p><ul class="small">${E.FRIO_FUENTES.map(t => `<li>${esc(t)}</li>`).join('')}</ul>
@@ -95,13 +98,13 @@
     box.innerHTML = `<h4>Fechas estimadas de cada fase</h4>${modo ? '' : '<p class="aviso sol small">Las etapas del cálculo usan hoy «Fechas por variedad»; estas fechas son la estimación por frío y GDD (cámbialo en «Etapas fenológicas según»).</p>'}
       <div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Variedad</th><th>Frío cumplido</th><th>Brotación</th><th>Floración</th><th>Cuaje</th><th>Envero</th><th>Madurez</th><th>Cómo se calculó</th></tr></thead><tbody>${vars.map(v => {
         const x = R.feno[v], gd = x.gddDesdeBrot || {};
-        return `<tr><td>${v === '_todas' ? 'Otras variedades' : esc(v)}</td><td>${x.frioCumplido ? fd(x.frioCumplido) + `<br><small class="muted">${n0(x.frioAcum)} ${x.criterio === 'utah' ? 'Utah' : 'h'} ≥ ${n0(x.req)}</small>` : '–'}</td>${FASES.map(k => `<td>${x.fases[k] ? '<b>' + fd(x.fases[k]) + '</b>' : '–'}<br><small class="muted">${k === 'Brotación' ? esc(METODO[x.metodo] || x.metodo) : n0(gd[k]) + ' GDD'}</small></td>`).join('')}<td class="small">${esc(x.nota)}</td></tr>`;
+        return `<tr><td>${v === '_todas' ? 'Otras variedades' : esc(v)}</td><td>${x.frioCumplido ? fd(x.frioCumplido) + `<br><small class="muted">${n0(x.frioAcum)} ${x.criterio === 'utah' ? 'Utah' : 'h'} ≥ ${n0(x.req)}</small>` : '–'}</td>${FASES.map(k => `<td>${x.fases[k] ? '<b>' + fd(x.fases[k]) + '</b>' : '–'}<br><small class="muted">${k === 'Brotación' ? esc(METODO[x.metodo] || x.metodo) + (x.limitada ? ' · <b>limitada a la ventana regional</b> (modelo: ' + fd(x.fechaModelo) + ')' : '') : n0(gd[k]) + ' GDD'}</small></td>`).join('')}<td class="small">${x.limitada ? '<span class="aviso sol small">' + esc(x.nota) + '</span>' : esc(x.nota)}</td></tr>`;
       }).join('')}</tbody></table></div>
       <p class="muted small">GDD base ${n0((A.P.demanda.gdd || {}).tb ?? 10, 1)} °C, método «${esc(E.GDD_METODOS[(A.P.demanda.gdd || {}).metodo] || 'Promedio simple (Winkler)')}». Días sin datos reales usan el promedio histórico del día. «–» = la fase no se alcanza dentro de la temporada.</p>`;
   }
   function enlazarDemanda(el) {
     const box = $('#v216-demanda', el); if (!box) return;
-    A.enlazar(box, null, i => { A.cambio(); if (/demanda\.frio\.(metodo|usar)$/.test(i.dataset.b)) setTimeout(() => fasesSalidas(el), 200); });
+    A.enlazar(box, null, i => { A.cambio(); if (/demanda\.frio\.(metodo|usar|forz\w*|ventana\.\w+)(\.|$)/.test(i.dataset.b)) setTimeout(() => fasesSalidas(el), 200); });
     $$('[data-brotobs]', box).forEach(i => i.onchange = () => {
       const v = i.dataset.brotobs, d = A.P.demanda; d.fenologia = d.fenologia || {};
       d.fenologia[v] = d.fenologia[v] || Object.assign({}, d.fenologia._todas, { brotObs: undefined }); d.fenologia[v].brotObs = i.value || '';

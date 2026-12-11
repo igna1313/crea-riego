@@ -303,17 +303,26 @@
    *  Para las demás variedades no hay un valor varietal publicado con consenso: se usa 225 h, el punto medio del rango de 50–400 h de Vitis vinifera (Dokoozlian, 1999). Todo es editable. */
   const FRIO_DEF = {
     usar: true, metodo: 'hf7', ini: '05-01', fin: '08-31', forzGDD: 80,
-    req: { hf7: { 'Chardonnay': 136, 'Merlot': 298, 'Cabernet Sauvignon': 392, '_otra': 225 }, utah: {} }, forz: {}
+    req: { hf7: { 'Chardonnay': 136, 'Merlot': 298, 'Cabernet Sauvignon': 392, '_otra': 225 }, utah: {} }, forz: {},
+    /* v2.17.1 · forzamiento de brotación: suma térmica con base 5 °C desde el 1 de agosto (hemisferio sur) con el frío como compuerta (la brotación no ocurre antes de liberada la endodormancia).
+       'gdd5' (por defecto) o 'gdd10' (método de v2.17.0: forzGDD GDD base 10 desde el día siguiente al frío cumplido, que adelantaba la brotación a julio). Los GDD de las fases siguientes no cambian. */
+    forzModelo: 'gdd5', forzTb: 5, forzIni: '08-01',
+    forzReq: { 'Chardonnay': 250, 'Pinot Noir': 320, 'Malbec': 400, 'Merlot': 400, 'Cabernet Sauvignon': 420, '_otra': 330 },
+    ventana: { ini: '08-15', fin: '10-15' } // ventana plausible de brotación regional (Limarí / Elqui); fuera de ella se avisa y se usa el límite
   };
   const FRIO_FUENTES = [
     'Anzanello, R., Fialho, F. B. y Santos, H. P. (2018). Chilling requirements and dormancy evolution in grapevine buds. Ciência e Agrotecnologia 42(4): 364–371. Chardonnay 136, Merlot 298 y Cabernet Sauvignon 392 horas frío (≤ 7,2 °C) para superar la endodormancia (50 % de brotación).',
     'Dokoozlian, N. K. (1999). Chilling temperature and duration interact on the budbreak of «Perlette» grapevine cuttings. HortScience 34(6): 1054–1056. Vitis vinifera: entre 50 y 400 horas bajo 7 °C según genotipo y condiciones.',
     'Kovaleski, A. P., Reisch, B. I. y Londo, J. P. (2018). Deacclimation kinetics as a quantitative phenotype for delineating the dormancy transition and thermal efficiency for budbreak in Vitis species. AoB Plants 10: ply066. Plantea que el requerimiento de frío puede ser mucho más parecido entre genotipos de lo que se creía.',
+    'Modelo de forzamiento de brotación (v2.17.1): suma térmica con temperatura base 5 °C desde una fecha de inicio propia del sitio y frío como compuerta. García de Cortázar-Atauri, I., Brisson, N. y Gaudillère, J. P. (2009). Performance of several models for predicting budburst date of grapevine (Vitis vinifera L.). Int. J. Biometeorol. 53: 317–326: la temperatura base es el principal determinante del desempeño y el GDD base 5 °C supera al base 10 °C. Nendel, C. (2010). Grapevine bud break prediction for cool winter climates. Int. J. Biometeorol. 54: 231–241: modelo de suma de calor con fecha de inicio óptima por sitio. Moncur, M. W., Rattigan, K., Mackenzie, D. H. y McIntyre, G. N. (1989). Base temperatures for budbreak and leaf appearance of grapevines. Am. J. Enol. Vitic. 40: 21–26. Caffarra, A. y Eccel, E. (2010). Increasing the robustness of phenological models for Vitis vinifera cv. Chardonnay. Int. J. Biometeorol. 54: 255–267.',
+    'Calibración regional (no es un ajuste publicado): las sumas térmicas por variedad (Chardonnay 250, Pinot Noir 320, Malbec y Merlot 400, Cabernet Sauvignon 420 GDD base 5 °C desde el 1 de agosto) se ajustaron a las fechas de brotación del Limarí/Elqui: ODEPA (2024), Primer Informe de Previsión de Vendimia 2025 (Limarí: Cabernet Sauvignon, Carmenère y Merlot brotaron entre el 2 y el 8 de septiembre; Elqui: brotes tempranos de Cabernet Sauvignon desde fines de agosto) y la ventana habitual de la zona (Chardonnay fines de agosto, Pinot Noir inicios–mediados de septiembre, Malbec/Merlot/Cabernet mediados–fines de septiembre). Reemplázalas con tus observaciones.',
     'Richardson, E. A., Seeley, S. D. y Walker, D. R. (1974). A model for estimating the completion of rest for «Redhaven» and «Elberta» peach trees. HortScience 9: 331–332 (modelo Utah). Weinberger, J. H. (1950). Chilling requirements of peach varieties. Proc. Am. Soc. Hortic. Sci. 56: 122–128 (horas bajo 7,2 °C).'
   ];
   const FRIO_NOTA = 'No hay consenso sobre el requerimiento de frío de las variedades de vid: depende del método (esquejes o yemas aisladas), del criterio (50 % de brotación), del modelo de frío (horas, Utah, porciones) y del sitio, y los valores publicados para una misma variedad varían mucho. Solo Chardonnay, Merlot y Cabernet Sauvignon tienen un valor varietal medido con horas ≤ 7,2 °C; para las demás se usa un valor genérico. No hay valores en unidades Utah con respaldo para vid: si prefieres Utah, ingresa tu propio valor. Tómalos como punto de partida y reemplázalos por observaciones propias (fecha de brotación observada).';
   const FECHA_RE = /^\d{4}-\d{2}-\d{2}$/;
-  const frioCfg = cfg => { const f = (cfg && cfg.frio) || {}; return Object.assign({}, FRIO_DEF, f, { req: { hf7: Object.assign({}, FRIO_DEF.req.hf7, (f.req || {}).hf7), utah: Object.assign({}, (f.req || {}).utah) }, forz: Object.assign({}, f.forz) }); };
+  const frioCfg = cfg => { const f = (cfg && cfg.frio) || {}; return Object.assign({}, FRIO_DEF, f, { req: { hf7: Object.assign({}, FRIO_DEF.req.hf7, (f.req || {}).hf7), utah: Object.assign({}, (f.req || {}).utah) }, forz: Object.assign({}, f.forz), forzReq: Object.assign({}, FRIO_DEF.forzReq, f.forzReq), ventana: Object.assign({}, FRIO_DEF.ventana, f.ventana) }); };
+  /** Suma térmica de forzamiento requerida (GDD base forzTb) de una variedad */
+  const forzReqVar = (frio, v) => { const t = frio.forzReq || {}, x = +(t[v] > 0 ? t[v] : t._otra); return x > 0 ? x : 330; };
   /** Requerimiento (h o unidades Utah) de una variedad; null si no hay valor */
   function frioReq(frio, variedad, criterio) { const t = (frio.req || {})[criterio] || {}, v = +(t[variedad] != null && t[variedad] !== '' ? t[variedad] : t._otra); return isFinite(v) && v > 0 ? v : null; }
   /** Año del período de frío de la temporada que parte en `inicio` (mayo–agosto del año en que comienza, o del anterior si parte antes de mayo) */
@@ -384,24 +393,37 @@
       else { if (i < 0) { iUso = nF - 1; insuf = true; } }
       if (iUso >= 0 && motivo === m0) {
         // el invierno completo no alcanzó el requerimiento: se asume liberada la dormancia el último día del período (la brotación se retrasa) y se avisa
-        const forz = +(frio.forz[variedad] > 0 ? frio.forz[variedad] : frio.forzGDD) || U['Brotación'], fAcum = ac.filas[iUso][k];
-        let a = 0, fecha = null, falt = 0, f = addDays(ac.filas[iUso].fecha, 1);
-        const fMax = clima.length ? clima[clima.length - 1].fecha : inicio;
+        const nuevo = frio.forzModelo !== 'gdd10', fAcum = ac.filas[iUso][k], relF = ac.filas[iUso].fecha;
+        const forz = nuevo ? forzReqVar(frio, variedad) : (+(frio.forz[variedad] > 0 ? frio.forz[variedad] : frio.forzGDD) || U['Brotación']);
+        const tb = nuevo ? (esNum(+frio.forzTb) && frio.forzTb !== '' ? +frio.forzTb : 5) : ((gcfg && gcfg.tb) ?? 10), fMax = clima.length ? clima[clima.length - 1].fecha : inicio;
+        // GDD de un día con la base del forzamiento (las series proyectadas solo traen Tmed)
+        const gForz = d => { if (!d) return null; if (!nuevo) return gddDeDia(d, gcfg); const g = gddDia(d.tmax, d.tmin, Object.assign({}, gcfg, { tb })); if (esNum(g)) return g; const tm = esNum(d.tmed) ? d.tmed : null; return tm != null ? Math.max(0, tm - tb) : null; };
+        let a = 0, fecha = null, falt = 0, f = nuevo ? `${anio}-${frio.forzIni || '08-01'}` : addDays(relF, 1);
         for (; f <= fMax; f = addDays(f, 1)) {
-          const g = f < inicio ? gddDeDia(RM.get(f), gcfg) : gddDeDia(CM.get(f), gcfg);
+          const g = gForz(f < inicio ? RM.get(f) : CM.get(f));
           if (g == null) { falt++; continue; }
-          a += g; if (a >= forz) { fecha = f; break; }
+          a += g; if (a >= forz && f > relF) { fecha = f; break; } // la brotación no ocurre antes de liberada la dormancia
         }
-        const tb = (gcfg && gcfg.tb) ?? 10;
-        if (fecha && falt <= 5) Object.assign(res, { fecha, metodo: 'frio', forz, frioCumplido: insuf ? null : ac.filas[iUso].fecha, frioInsuf: insuf, frioAcum: fAcum,
-          nota: insuf ? `El frío del año (${n1(fAcum)} de ${req} ${uni}) no alcanza el requerimiento: se asume liberada la dormancia el ${ac.filas[iUso].fecha} (último día del período, la brotación se retrasa) y desde ahí ${forz} GDD base ${tb} °C de forzamiento hasta la brotación. ${m0}`.trim()
-            : `Frío cumplido el ${ac.filas[iUso].fecha} (${n1(fAcum)} ${uni} ≥ ${req}); luego ${forz} GDD base ${tb} °C de forzamiento hasta la brotación. ${m0}`.trim() });
-        else motivo += fecha ? `Faltan ${falt} días de temperatura en el forzamiento. ` : `Tras liberarse la dormancia (${ac.filas[iUso].fecha}) no se completan los ${forz} GDD de forzamiento dentro de la temporada. `;
+        const desde = nuevo ? `acumulados desde el ${anio}-${frio.forzIni || '08-01'}` : 'de forzamiento';
+        if (fecha && falt <= 5) Object.assign(res, { fecha, metodo: 'frio', forz, forzTb: tb, forzModelo: nuevo ? 'gdd5' : 'gdd10', frioCumplido: insuf ? null : relF, frioInsuf: insuf, frioAcum: fAcum,
+          nota: insuf ? `El frío del año (${n1(fAcum)} de ${req} ${uni}) no alcanza el requerimiento: se asume liberada la dormancia el ${relF} (último día del período, la brotación se retrasa) y la brotación llega al sumar ${forz} GDD base ${tb} °C ${desde}. ${m0}`.trim()
+            : `Frío cumplido el ${relF} (${n1(fAcum)} ${uni} ≥ ${req}); la brotación llega al sumar ${forz} GDD base ${tb} °C ${desde}${nuevo ? ' (no antes del frío cumplido)' : ''}. ${m0}`.trim() });
+        else motivo += fecha ? `Faltan ${falt} días de temperatura en el forzamiento. ` : `Tras liberarse la dormancia (${relF}) no se completan los ${forz} GDD base ${tb} °C de forzamiento dentro de la temporada. `;
       }
     } else if (!decidido && frio.usar === false) motivo = 'El cálculo por frío está desactivado. ';
     if (res.metodo !== 'manual' && res.metodo !== 'frio') {
       let acc = 0; const d0 = clima.find(d => { acc += esNum(d.gdd) ? d.gdd : 0; return acc >= U['Brotación']; });
       Object.assign(res, { metodo: 'gdd80', fecha: d0 ? d0.fecha : null, nota: `${motivo}Se usa el método anterior: ${U['Brotación']} GDD acumulados desde el ${inicio}.`.trim() });
+    }
+    // salvaguarda regional: una fecha de modelo fuera de la ventana plausible no se oculta; se avisa y se usa el límite de la ventana (nunca para la fecha observada)
+    const vt = frio.ventana || {};
+    if (res.metodo !== 'manual' && res.fecha && /^\d\d-\d\d$/.test(vt.ini || '') && /^\d\d-\d\d$/.test(vt.fin || '')) {
+      const ay = anioFrio(inicio, frio), lo = `${ay}-${vt.ini}`, hi = `${ay}-${vt.fin}`;
+      if (res.fecha < lo || res.fecha > hi) {
+        const lim = res.fecha < lo ? lo : hi;
+        res.nota = `AVISO: el modelo da el ${res.fecha}, fuera de la ventana plausible de brotación de la región (${lo} a ${hi}); se usa el límite ${lim}. Revisa los datos o ingresa la fecha observada. ${res.nota}`.trim();
+        Object.assign(res, { fechaModelo: res.fecha, fecha: lim, limitada: true });
+      }
     }
     if (res.fecha && res.fecha < inicio) { let g = 0; for (let f = res.fecha; f < inicio; f = addDays(f, 1)) { const v = gddDeDia(RM.get(f), gcfg); if (v != null) g += v; } res.gddPrev = g; }
     return res;
@@ -1837,7 +1859,7 @@
   const API = {
     iso, ms, addDays, diffDays, doy, month, daysInMonth, rangeDays, fmtCorta, MESES, parseFecha, num, clamp, sum, mean, sd, quantile, interp,
     Ra, etoPM, etoHoraria, u2From, evapValiantzas, evapVolumen, completarDia, serieTemporada, pef,
-    afBrote, iaf, kcIAF, kcNDVI, INDICES, INDICES_CLAVES, bandasIndices, calcIndices, statsIndice, interpolarIDW, etapa, ETAPAS, FENO, FENO_S, UMBRALES_GDD, GDD_METODOS, gddDia, fenologiaDia, FRIO_DEF, FRIO_FUENTES, FRIO_NOTA, frioCfg, frioReq, frioAcumulado, anioFrio, brotacionVariedad, gddDesdeBrotacion, etapaDesdeBrotacion, fasesVariedad, fenologiaPorVariedad, kcTabulado, valorEnFecha, sueloSector, balanceSuelo, turnoMes, reglasDefecto, pctEstrategia, kcDia, ppSistema, semanas, demanda,
+    afBrote, iaf, kcIAF, kcNDVI, INDICES, INDICES_CLAVES, bandasIndices, calcIndices, statsIndice, interpolarIDW, etapa, ETAPAS, FENO, FENO_S, UMBRALES_GDD, GDD_METODOS, gddDia, fenologiaDia, FRIO_DEF, FRIO_FUENTES, FRIO_NOTA, frioCfg, frioReq, frioAcumulado, anioFrio, brotacionVariedad, forzReqVar, gddDesdeBrotacion, etapaDesdeBrotacion, fasesVariedad, fenologiaPorVariedad, kcTabulado, valorEnFecha, sueloSector, balanceSuelo, turnoMes, reglasDefecto, pctEstrategia, kcDia, ppSistema, semanas, demanda,
     ofertaCanalDia, ofertaPozoDia, oferta, ofertaResumen, simular, optimizar, programa, capacidad,
     kmeans, silhouette, ckmeans1d, silueta1D, suavizarPix, estandarizar, clusterAuto, idw, zonasSectores, agruparSectores, PALETAS, colorPaleta, clasesPresentes, kMaxClases, suavizarZonas, resumenZonas, bordesZonas, gaussNorm, bilineal, remuestrearBilineal, umbralesMedias, clasificarUmbrales, sieve, puntoInteriorGrilla,
     claveCelda, mediasPorZona, etiquetasSuaves, distSegmento, distBorde, filtrarMargen, dilatarMascara, pctNubes, apilarTemporada, zonasTemporada, rampaDivergente, diferenciaCampos, puntosMuestreo, areaAnillo, simplificarDP, vectorizarZonas, laminaZona,
