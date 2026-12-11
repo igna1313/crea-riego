@@ -303,10 +303,12 @@
    *  Para las demás variedades no hay un valor varietal publicado con consenso: se usa 225 h, el punto medio del rango de 50–400 h de Vitis vinifera (Dokoozlian, 1999). Todo es editable. */
   const FRIO_DEF = {
     usar: true, metodo: 'hf7', ini: '05-01', fin: '08-31', forzGDD: 80,
-    req: { hf7: { 'Chardonnay': 136, 'Merlot': 298, 'Cabernet Sauvignon': 392, '_otra': 225 }, utah: {} }, forz: {},
+    req: { hf7: { 'Chardonnay': 136, 'Pinot Noir': 225, 'Malbec': 225, 'Merlot': 298, 'Cabernet Sauvignon': 392, '_otra': 225 }, utah: {} }, forz: {},
+    /* v2.18.0 · compensación frío-calor: F*(C) = a + b·exp(−c·C/Creq), a = forzReq/1,05, b = (φ − 1)·a, c = ln(20·(φ − 1)): con C = Creq el calor requerido es el calibrado (forzReq) y sin frío φ·a (Cannell y Smith, 1983). 'comp' (por defecto) nunca bloquea; 'gdd5' es la compuerta de v2.17.1. compPhi = φ: veces que el calor requerido sin frío supera al saturado. */
+    compPhi: 2, v: 218,
     /* v2.17.1 · forzamiento de brotación: suma térmica con base 5 °C desde el 1 de agosto (hemisferio sur) con el frío como compuerta (la brotación no ocurre antes de liberada la endodormancia).
        'gdd5' (por defecto) o 'gdd10' (método de v2.17.0: forzGDD GDD base 10 desde el día siguiente al frío cumplido, que adelantaba la brotación a julio). Los GDD de las fases siguientes no cambian. */
-    forzModelo: 'gdd5', forzTb: 5, forzIni: '08-01',
+    forzModelo: 'comp', forzTb: 5, forzIni: '08-01',
     forzReq: { 'Chardonnay': 250, 'Pinot Noir': 320, 'Malbec': 400, 'Merlot': 400, 'Cabernet Sauvignon': 420, '_otra': 330 },
     ventana: { ini: '08-15', fin: '10-15' } // ventana plausible de brotación regional (Limarí / Elqui); fuera de ella se avisa y se usa el límite
   };
@@ -315,15 +317,18 @@
     'Dokoozlian, N. K. (1999). Chilling temperature and duration interact on the budbreak of «Perlette» grapevine cuttings. HortScience 34(6): 1054–1056. Vitis vinifera: entre 50 y 400 horas bajo 7 °C según genotipo y condiciones.',
     'Kovaleski, A. P., Reisch, B. I. y Londo, J. P. (2018). Deacclimation kinetics as a quantitative phenotype for delineating the dormancy transition and thermal efficiency for budbreak in Vitis species. AoB Plants 10: ply066. Plantea que el requerimiento de frío puede ser mucho más parecido entre genotipos de lo que se creía.',
     'Modelo de forzamiento de brotación (v2.17.1): suma térmica con temperatura base 5 °C desde una fecha de inicio propia del sitio y frío como compuerta. García de Cortázar-Atauri, I., Brisson, N. y Gaudillère, J. P. (2009). Performance of several models for predicting budburst date of grapevine (Vitis vinifera L.). Int. J. Biometeorol. 53: 317–326: la temperatura base es el principal determinante del desempeño y el GDD base 5 °C supera al base 10 °C. Nendel, C. (2010). Grapevine bud break prediction for cool winter climates. Int. J. Biometeorol. 54: 231–241: modelo de suma de calor con fecha de inicio óptima por sitio. Moncur, M. W., Rattigan, K., Mackenzie, D. H. y McIntyre, G. N. (1989). Base temperatures for budbreak and leaf appearance of grapevines. Am. J. Enol. Vitic. 40: 21–26. Caffarra, A. y Eccel, E. (2010). Increasing the robustness of phenological models for Vitis vinifera cv. Chardonnay. Int. J. Biometeorol. 54: 255–267.',
+    'Compensación frío-calor (v2.18.0): el calor requerido para brotar disminuye de forma exponencial con el frío acumulado, F*(C) = a + b·exp(−c·C), y con poco frío la yema igual brota pero necesita más calor. Forma de Cannell, M. G. R. y Smith, R. I. (1983). Thermal time, chill days and prediction of budburst in Picea sitchensis. J. Appl. Ecol. 20: 951–963 (ajustada con a + b·e^(−c·x) por Hannerz et al., 2003; el requerimiento de frío se toma donde la curva se acerca a la asíntota, 1,05·a); Harrington, C. A., Gould, P. J. y St. Clair, J. B. (2010). Modeling the effects of winter environment on dormancy release and bud burst of Douglas-fir. For. Ecol. Manage. 259: 798–808 (línea de posibilidad) y Pope, K. S. et al. (2015), Front. Plant Sci. 6: 120 (forzamiento = a0 + exp(a1 + a2·frío)). En vid: Prats-Llinàs, M. T., DeJong, T. M. et al. (2018), Am. J. Enol. Vitic. (Chardonnay; calor = β1 + β2·e^(β3·frío) con frío en porciones Dinámicas y calor en GDH, parámetros no transferibles a horas frío y GDD); Chuine (2000) y Leolini et al. (2020), Appl. Sci. 10: 3800 (modelo UNIFIED para vid: forzamiento crítico = w·e^(−z·frío)); Kovaleski et al. (2018) recuerdan que el requerimiento de calor cae con el frío acumulado. Londo y Johnson (2014), Environ. Exp. Bot. 106: 138–147, establecen que el frío necesario varía entre genotipos de Vitis (no se pudo verificar que entreguen una ecuación calor–frío, por eso no se les atribuyen parámetros). No hay parámetros publicados para variedades chilenas ni en horas frío base 7 °C y GDD base 5 °C: la plataforma usa la forma publicada con F*(Creq) = calor calibrado regional (ajuste de escala), φ = F*(0)/asíntota = 2 (supuesto editable) y c = ln(20·(φ − 1)).',
     'Calibración regional (no es un ajuste publicado): las sumas térmicas por variedad (Chardonnay 250, Pinot Noir 320, Malbec y Merlot 400, Cabernet Sauvignon 420 GDD base 5 °C desde el 1 de agosto) se ajustaron a las fechas de brotación del Limarí/Elqui: ODEPA (2024), Primer Informe de Previsión de Vendimia 2025 (Limarí: Cabernet Sauvignon, Carmenère y Merlot brotaron entre el 2 y el 8 de septiembre; Elqui: brotes tempranos de Cabernet Sauvignon desde fines de agosto) y la ventana habitual de la zona (Chardonnay fines de agosto, Pinot Noir inicios–mediados de septiembre, Malbec/Merlot/Cabernet mediados–fines de septiembre). Reemplázalas con tus observaciones.',
     'Richardson, E. A., Seeley, S. D. y Walker, D. R. (1974). A model for estimating the completion of rest for «Redhaven» and «Elberta» peach trees. HortScience 9: 331–332 (modelo Utah). Weinberger, J. H. (1950). Chilling requirements of peach varieties. Proc. Am. Soc. Hortic. Sci. 56: 122–128 (horas bajo 7,2 °C).'
   ];
   const FRIO_NOTA = 'No hay consenso sobre el requerimiento de frío de las variedades de vid: depende del método (esquejes o yemas aisladas), del criterio (50 % de brotación), del modelo de frío (horas, Utah, porciones) y del sitio, y los valores publicados para una misma variedad varían mucho. Solo Chardonnay, Merlot y Cabernet Sauvignon tienen un valor varietal medido con horas ≤ 7,2 °C; para las demás se usa un valor genérico. No hay valores en unidades Utah con respaldo para vid: si prefieres Utah, ingresa tu propio valor. Tómalos como punto de partida y reemplázalos por observaciones propias (fecha de brotación observada).';
   const FECHA_RE = /^\d{4}-\d{2}-\d{2}$/;
-  const frioCfg = cfg => { const f = (cfg && cfg.frio) || {}; return Object.assign({}, FRIO_DEF, f, { req: { hf7: Object.assign({}, FRIO_DEF.req.hf7, (f.req || {}).hf7), utah: Object.assign({}, (f.req || {}).utah) }, forz: Object.assign({}, f.forz), forzReq: Object.assign({}, FRIO_DEF.forzReq, f.forzReq), ventana: Object.assign({}, FRIO_DEF.ventana, f.ventana) }); };
+  const frioCfg = cfg => { const f0 = (cfg && cfg.frio) || {}, f = f0.v == null && f0.forzModelo === 'gdd5' ? Object.assign({}, f0, { forzModelo: 'comp' }) : f0; /* proyectos de v2.17.x con 'gdd5' pasan al modelo con compensación; el usuario puede volver a la compuerta */ return Object.assign({}, FRIO_DEF, f, { req: { hf7: Object.assign({}, FRIO_DEF.req.hf7, (f.req || {}).hf7), utah: Object.assign({}, (f.req || {}).utah) }, forz: Object.assign({}, f.forz), forzReq: Object.assign({}, FRIO_DEF.forzReq, f.forzReq), ventana: Object.assign({}, FRIO_DEF.ventana, f.ventana) }); };
   /** Suma térmica de forzamiento requerida (GDD base forzTb) de una variedad */
   const forzReqVar = (frio, v) => { const t = frio.forzReq || {}, x = +(t[v] > 0 ? t[v] : t._otra); return x > 0 ? x : 330; };
   /** Requerimiento (h o unidades Utah) de una variedad; null si no hay valor */
+  /** Requerimiento de calor (GDD) con compensación frío-calor (v2.18): F*(C) = a + b·exp(−c·C/Creq) con a = Fcal/1,05, b = (φ−1)·a y c = ln(20(φ−1)): F*(Creq) = Fcal (el forzamiento calibrado regional, que se cumple con el frío completo), F*(0) = φ·a y la asíntota a queda 5 % bajo Fcal (Cannell y Smith, 1983: requerimiento de frío = 1,05·a). φ = 1 desactiva la compensación. */
+  function calorRequerido(Fcal, C, creq, phi) { const p = phi > 1 ? phi : 1; if (p === 1) return Fcal; const a = Fcal / 1.05, c = Math.log(20 * (p - 1)); return a * (1 + (p - 1) * Math.exp(-c * Math.max(0, C) / creq)); }
   function frioReq(frio, variedad, criterio) { const t = (frio.req || {})[criterio] || {}, v = +(t[variedad] != null && t[variedad] !== '' ? t[variedad] : t._otra); return isFinite(v) && v > 0 ? v : null; }
   /** Año del período de frío de la temporada que parte en `inicio` (mayo–agosto del año en que comienza, o del anterior si parte antes de mayo) */
   const anioFrio = (inicio, frio) => +inicio.slice(0, 4) - (+inicio.slice(5, 7) < +frio.ini.slice(0, 2) ? 1 : 0);
@@ -393,21 +398,29 @@
       else { if (i < 0) { iUso = nF - 1; insuf = true; } }
       if (iUso >= 0 && motivo === m0) {
         // el invierno completo no alcanzó el requerimiento: se asume liberada la dormancia el último día del período (la brotación se retrasa) y se avisa
-        const nuevo = frio.forzModelo !== 'gdd10', fAcum = ac.filas[iUso][k], relF = ac.filas[iUso].fecha;
+        const modoF = frio.forzModelo === 'gdd10' ? 'gdd10' : frio.forzModelo === 'gdd5' ? 'gdd5' : 'comp', comp = modoF === 'comp', nuevo = modoF !== 'gdd10', fAcum = ac.filas[iUso][k], relF = ac.filas[iUso].fecha;
         const forz = nuevo ? forzReqVar(frio, variedad) : (+(frio.forz[variedad] > 0 ? frio.forz[variedad] : frio.forzGDD) || U['Brotación']);
         const tb = nuevo ? (esNum(+frio.forzTb) && frio.forzTb !== '' ? +frio.forzTb : 5) : ((gcfg && gcfg.tb) ?? 10), fMax = clima.length ? clima[clima.length - 1].fecha : inicio;
         // GDD de un día con la base del forzamiento (las series proyectadas solo traen Tmed)
         const gForz = d => { if (!d) return null; if (!nuevo) return gddDeDia(d, gcfg); const g = gddDia(d.tmax, d.tmin, Object.assign({}, gcfg, { tb })); if (esNum(g)) return g; const tm = esNum(d.tmed) ? d.tmed : null; return tm != null ? Math.max(0, tm - tb) : null; };
+        const phi = +frio.compPhi >= 1 ? +frio.compPhi : 2, CMap = new Map(ac.filas.map(x => [x.fecha, x[k]])); let fEf = null;
         let a = 0, fecha = null, falt = 0, f = nuevo ? `${anio}-${frio.forzIni || '08-01'}` : addDays(relF, 1);
         for (; f <= fMax; f = addDays(f, 1)) {
           const g = gForz(f < inicio ? RM.get(f) : CM.get(f));
           if (g == null) { falt++; continue; }
-          a += g; if (a >= forz && f > relF) { fecha = f; break; } // la brotación no ocurre antes de liberada la dormancia
+          a += g;
+          if (comp) { const Cf = f < (ac.filas[0].fecha) ? 0 : (CMap.get(f) ?? ac.filas[nF - 1][k]), Fx = calorRequerido(forz, Cf, req, phi); if (a >= Fx) { fecha = f; fEf = Fx; break; } } // compensación: nunca bloquea
+          else if (a >= forz && f > relF) { fecha = f; break; } // compuerta (v2.17.1): la brotación no ocurre antes de liberada la dormancia
         }
         const desde = nuevo ? `acumulados desde el ${anio}-${frio.forzIni || '08-01'}` : 'de forzamiento';
-        if (fecha && falt <= 5) Object.assign(res, { fecha, metodo: 'frio', forz, forzTb: tb, forzModelo: nuevo ? 'gdd5' : 'gdd10', frioCumplido: insuf ? null : relF, frioInsuf: insuf, frioAcum: fAcum,
+        if (fecha && falt <= 5) Object.assign(res, { fecha, metodo: 'frio', forz, forzTb: tb, forzModelo: modoF, frioCumplido: insuf ? null : relF, frioInsuf: insuf, frioAcum: fAcum,
           nota: insuf ? `El frío del año (${n1(fAcum)} de ${req} ${uni}) no alcanza el requerimiento: se asume liberada la dormancia el ${relF} (último día del período, la brotación se retrasa) y la brotación llega al sumar ${forz} GDD base ${tb} °C ${desde}. ${m0}`.trim()
             : `Frío cumplido el ${relF} (${n1(fAcum)} ${uni} ≥ ${req}); la brotación llega al sumar ${forz} GDD base ${tb} °C ${desde}${nuevo ? ' (no antes del frío cumplido)' : ''}. ${m0}`.trim() });
+        if (fecha && falt <= 5 && comp) {
+          const Cfin = ac.filas[nF - 1][k], pct = Math.round(Cfin / req * 100), disp = Cfin < req;
+          Object.assign(res, { forzEfectivo: fEf, forzBase: forz, compPhi: phi, frioFinal: Cfin, frioPct: pct, disparejaProbable: disp, frioCumplido: i >= 0 ? relF : null, frioInsuf: disp,
+            nota: `Brotación con compensación frío-calor: a ${n1(Cfin)} ${uni} de frío acumulado (${pct} % del requerimiento de ${req}) se exigen ${n1(fEf)} GDD base ${tb} °C desde el ${anio}-${frio.forzIni || '08-01'} (con frío completo ${forz}; sin frío ${n1(forz * phi)}). ${disp ? `AVISO: brotación dispareja probable, el frío acumulado (${n1(Cfin)} ${uni}) es solo el ${pct} % del requerimiento de la variedad (${req} ${uni}): la fecha se atrasa. ` : ''}${m0}`.trim() });
+        }
         else motivo += fecha ? `Faltan ${falt} días de temperatura en el forzamiento. ` : `Tras liberarse la dormancia (${relF}) no se completan los ${forz} GDD base ${tb} °C de forzamiento dentro de la temporada. `;
       }
     } else if (!decidido && frio.usar === false) motivo = 'El cálculo por frío está desactivado. ';
@@ -580,7 +593,7 @@
     const sem = semanas(temp.inicio, temp.fin);
     const sectores = (P.sectores || []).map(s0 => {
       const s = opts.metodoForzado ? Object.assign({}, s0, { metodoKc: opts.metodoForzado }) : (KC_PROGRAMA.includes(s0.kcPrograma) ? Object.assign({}, s0, { metodoKc: s0.kcPrograma }) : s0);
-      const ea = esNum(+s.ea) && +s.ea > 0 ? +s.ea : (cfg.ea ?? 0.9), cu = esNum(+s.cu) && +s.cu > 0 ? +s.cu : (cfg.cu ?? 0.9), es = esNum(+s.es) && +s.es > 0 ? +s.es : (cfg.es ?? 1);
+      const efS = eficienciaSector(s, cfg), ea = efS.ea, cu = efS.cu, es = efS.es; // v2.18: demanda bruta = neta / (Ea·CU·Es); Ea y CU: sector > método de riego > general
       const efTotal = ea * cu * es;
       let fen = (cfg.fenologia || {})[s.variedad] || (cfg.fenologia || {})['_todas'] || {};
       if (fen.brotObs && FECHA_RE.test(fen.brotObs)) fen = Object.assign({}, fen, { brotacion: fen.brotObs }); // la fecha observada manda también en el modo por fechas
@@ -771,11 +784,31 @@
     if (m === 'fi') return s.fiMensual && Object.values(s.fiMensual).some(v => +v > 0) ? 'sonda de suelo' : 'FI por etapa (provisorio)';
     return 'curva Kc vs GDD';
   }
-  /** Eficiencia del sistema de riego del sector: Ea·CU·Es (valor del sector o general). Devuelve también si es el valor por defecto. */
+  /** v2.18 · Método de riego del sector y eficiencia de aplicación (Ea) por defecto. Valores de referencia de sistemas bien diseñados y manejados:
+   *  FAO (Brouwer et al., 1989, Irrigation Water Management: Irrigation Scheduling, Training Manual 4, Tabla 8): superficie 60 %, aspersión 75 %, goteo 90 %.
+   *  Irmak et al. (2011), EC732 Univ. de Nebraska-Lincoln, Tabla 2 (Burt et al., 1997): goteo superficial 85–95 %, microaspersión 85–90 %, subterráneo > 95 %, aspersión 65–85 %, surco convencional 45–65 %.
+   *  Todos son editables en Demanda y Kc (demanda.metodosEa / metodosCu) y por sector (campos Ea y CU). CU por defecto (supuesto editable; clases de la tesis: < 0,70 deficiente, 0,80–0,90 óptimo): goteo 0,90, microaspersión 0,85, aspersión 0,80, surco 0,70, subterráneo 0,90. */
+  const METODOS_RIEGO = {
+    goteo: { n: 'Goteo', ea: 0.90, cu: 0.9, fuente: 'FAO (Brouwer et al., 1989) 90 %; Irmak et al. (2011) 85–95 %' },
+    microaspersion: { n: 'Microaspersión', ea: 0.85, cu: 0.85, fuente: 'Irmak et al. (2011), Tabla 2: 85–90 %' },
+    aspersion: { n: 'Aspersión', ea: 0.75, cu: 0.8, fuente: 'FAO (Brouwer et al., 1989) 75 %; Irmak et al. (2011) 65–85 %' },
+    surco: { n: 'Surco / tendido (superficie)', ea: 0.60, cu: 0.7, fuente: 'FAO (Brouwer et al., 1989) 60 %; Irmak et al. (2011) surco 45–65 %, tendido 60–75 %' },
+    subterraneo: { n: 'Goteo subterráneo', ea: 0.95, cu: 0.9, fuente: 'Irmak et al. (2011), Tabla 2: > 95 % (potencial)' }
+  };
+  /** Valor del sector con su origen: 'sector' (valor propio) > 'metodo' (valor del método de riego, editable en cfg.metodosEa / cfg.metodosCu) > 'general' (demanda.ea / demanda.cu). El método solo fija valores por defecto: nunca reemplaza lo ingresado. */
+  function valorSector(s, cfg, k) {
+    cfg = cfg || {}; const tiene = x => esNum(+x) && +x > 0, m = METODOS_RIEGO[s.metodoRiego], tabla = cfg[k === 'ea' ? 'metodosEa' : 'metodosCu'] || {};
+    if (tiene(s[k])) return { v: +s[k], origen: 'sector' };
+    if (m) { const v = +tabla[s.metodoRiego]; return { v: v > 0 && v <= 1 ? v : m[k], origen: 'metodo', metodo: s.metodoRiego }; }
+    return { v: cfg[k] ?? 0.9, origen: 'general' };
+  }
+  const eaSector = (s, cfg) => { const r = valorSector(s, cfg, 'ea'); return { ea: r.v, origen: r.origen, metodo: r.metodo }; };
+  /** Aviso del CU (tesis): < 70 % deficiente, 70–80 % regular, 80–90 % óptimo, > 90 % excelente */
+  function claseCU(cu) { return cu < 0.7 ? 'deficiente' : cu < 0.8 ? 'regular' : cu <= 0.9 ? 'óptimo' : 'excelente'; }
+  /** Demanda bruta = demanda neta / (Ea · CU · Es). Ea y CU: sector > método de riego > general; Es: sector > general. */
   function eficienciaSector(s, cfg) {
-    const tiene = k => esNum(+s[k]) && +s[k] > 0;
-    const ea = tiene('ea') ? +s.ea : (cfg.ea ?? 0.9), cu = tiene('cu') ? +s.cu : (cfg.cu ?? 0.9), es = tiene('es') ? +s.es : (cfg.es ?? 1);
-    return { ea, cu, es, ef: ea * cu * es, propia: tiene('ea') || tiene('cu') || tiene('es') };
+    const tiene = k => esNum(+s[k]) && +s[k] > 0, e = valorSector(s, cfg, 'ea'), c = valorSector(s, cfg, 'cu'), es = tiene('es') ? +s.es : (cfg.es ?? 1);
+    return { ea: e.v, cu: c.v, es, ef: e.v * c.v * es, propia: tiene('ea') || tiene('cu') || tiene('es'), origenEa: e.origen, origenCu: c.origen, metodoRiego: e.metodo || null, claseCu: claseCU(c.v) };
   }
   /**
    * Demanda de todos los sectores con cada método de Kc (Tabulado, IAF, NDVI, FI), al 100 % de la ETc.
@@ -1859,12 +1892,12 @@
   const API = {
     iso, ms, addDays, diffDays, doy, month, daysInMonth, rangeDays, fmtCorta, MESES, parseFecha, num, clamp, sum, mean, sd, quantile, interp,
     Ra, etoPM, etoHoraria, u2From, evapValiantzas, evapVolumen, completarDia, serieTemporada, pef,
-    afBrote, iaf, kcIAF, kcNDVI, INDICES, INDICES_CLAVES, bandasIndices, calcIndices, statsIndice, interpolarIDW, etapa, ETAPAS, FENO, FENO_S, UMBRALES_GDD, GDD_METODOS, gddDia, fenologiaDia, FRIO_DEF, FRIO_FUENTES, FRIO_NOTA, frioCfg, frioReq, frioAcumulado, anioFrio, brotacionVariedad, forzReqVar, gddDesdeBrotacion, etapaDesdeBrotacion, fasesVariedad, fenologiaPorVariedad, kcTabulado, valorEnFecha, sueloSector, balanceSuelo, turnoMes, reglasDefecto, pctEstrategia, kcDia, ppSistema, semanas, demanda,
+    afBrote, iaf, kcIAF, kcNDVI, INDICES, INDICES_CLAVES, bandasIndices, calcIndices, statsIndice, interpolarIDW, etapa, ETAPAS, FENO, FENO_S, UMBRALES_GDD, GDD_METODOS, gddDia, fenologiaDia, FRIO_DEF, calorRequerido, FRIO_FUENTES, FRIO_NOTA, frioCfg, frioReq, frioAcumulado, anioFrio, brotacionVariedad, forzReqVar, gddDesdeBrotacion, etapaDesdeBrotacion, fasesVariedad, fenologiaPorVariedad, kcTabulado, valorEnFecha, sueloSector, balanceSuelo, turnoMes, reglasDefecto, pctEstrategia, kcDia, ppSistema, semanas, demanda,
     ofertaCanalDia, ofertaPozoDia, oferta, ofertaResumen, simular, optimizar, programa, capacidad,
     kmeans, silhouette, ckmeans1d, silueta1D, suavizarPix, estandarizar, clusterAuto, idw, zonasSectores, agruparSectores, PALETAS, colorPaleta, clasesPresentes, kMaxClases, suavizarZonas, resumenZonas, bordesZonas, gaussNorm, bilineal, remuestrearBilineal, umbralesMedias, clasificarUmbrales, sieve, puntoInteriorGrilla,
     claveCelda, mediasPorZona, etiquetasSuaves, distSegmento, distBorde, filtrarMargen, dilatarMascara, pctNubes, apilarTemporada, zonasTemporada, rampaDivergente, diferenciaCampos, puntosMuestreo, areaAnillo, simplificarDP, vectorizarZonas, laminaZona,
     procesarSonda, factorIrrigacion, frecuenciaSonda, tPareada, compararHistorico, recomendaciones, calcular,
-    METODOS_KC, KC_PROGRAMA, demandaMetodos, seleccionDemanda, ofertaDisponible, aplicadoRiego, clasificarEstrategia, recomendarEstrategia, metodoReferencia, eficienciaSector, filasExportDemanda, escalarOferta
+    METODOS_RIEGO, eaSector, claseCU, METODOS_KC, KC_PROGRAMA, demandaMetodos, seleccionDemanda, ofertaDisponible, aplicadoRiego, clasificarEstrategia, recomendarEstrategia, metodoReferencia, eficienciaSector, filasExportDemanda, escalarOferta
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Engine = API;
 })(typeof window !== 'undefined' ? window : globalThis);

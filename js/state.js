@@ -60,6 +60,8 @@
         sueloDef: { cc: 28, pmp: 14, da: 1.35, prof: 400, mad: 0.3 },
         pef: { umbral: 5, factor: 0.8 },
         ea: 0.9, cu: 0.85, es: 1.0,
+        metodosEa: Object.fromEntries(Object.entries(E.METODOS_RIEGO).map(([k, m]) => [k, m.ea])), // v2.18: Ea por método de riego (editable)
+        metodosCu: Object.fromEntries(Object.entries(E.METODOS_RIEGO).map(([k, m]) => [k, m.cu])), // v2.18: CU por método de riego (editable)
         frio: JSON.parse(JSON.stringify(E.FRIO_DEF)), // v2.16: frío invernal (horas frío / Utah), requerimientos por variedad y GDD de forzamiento
         fenologia: {
           'Chardonnay': { brotacion: '09-05', cuaja: '11-10', envero: '01-10', cosecha: '02-25' },
@@ -181,7 +183,7 @@
     return Object.assign({
       id: uid(), nombre: 'Sector', variedad: 'Chardonnay', portainjerto: '1103 Paulsen', anioPlantacion: '', geom: null, areaHa: 0, areaManual: false,
       entreHilera: 2.2, sobreHilera: 0.8, distGotero: 0.8, caudalGotero: 4, lineasPorHilera: 1, brotesPlanta: 14,
-      lbpEtapa: { 'Brotación': 25, 'Floración': 45, 'Cuaje': 75, 'Envero': 140, 'Madurez': 150 }, suelo: {}, ea: '', cu: '', es: '',
+      lbpEtapa: { 'Brotación': 25, 'Floración': 45, 'Cuaje': 75, 'Envero': 140, 'Madurez': 150 }, suelo: {}, metodoRiego: '', ea: '', cu: '', es: '',
       metodoKc: 'tabla', prioridad: 2, kcMensual: {}, fiMensual: {}, fiMensualManual: false, iafMediciones: [], lamMaxRiego: '', notas: ''
     }, o || {});
   }
@@ -218,7 +220,7 @@
     const txt = (x, n) => String(x ?? '').slice(0, n || 120);
     N.finca.nombre = txt(N.finca.nombre, 120); N.finca.ubicacion = txt(N.finca.ubicacion, 200);
     ['lat', 'lon', 'elev'].forEach(k => { const v = +N.finca[k]; N.finca[k] = isFinite(v) ? v : (k === 'elev' ? 200 : null); });
-    N.sectores = N.sectores.filter(esObj).map(s => { s.nombre = txt(s.nombre, 60) || 'Sector'; s.variedad = txt(s.variedad, 40); s.notas = txt(s.notas, 1000); s.id = txt(s.id, 20) || uid(); if (s.grupoRiego != null) s.grupoRiego = txt(s.grupoRiego, 12); return s; });
+    N.sectores = N.sectores.filter(esObj).map(s => { s.nombre = txt(s.nombre, 60) || 'Sector'; s.variedad = txt(s.variedad, 40); s.notas = txt(s.notas, 1000); s.id = txt(s.id, 20) || uid(); if (s.grupoRiego != null) s.grupoRiego = txt(s.grupoRiego, 12); s.metodoRiego = E.METODOS_RIEGO[s.metodoRiego] ? s.metodoRiego : ''; return s; });
     if (N.clima && !Array.isArray(N.clima.dias)) N.clima.dias = [];
     if (N.sondas && !Array.isArray(N.sondas)) N.sondas = [];
     if (N.historico && !Array.isArray(N.historico)) N.historico = [];

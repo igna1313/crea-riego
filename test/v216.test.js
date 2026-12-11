@@ -20,7 +20,7 @@ const tabla = [];
   ['Chardonnay', 'Merlot', 'Cabernet Sauvignon', 'Malbec'].forEach(v => { const x = F[v];
     if (x.metodo === 'frio') { assert(x.frioInsuf || (x.frioCumplido >= '2026-05-01' && x.frioCumplido <= '2026-08-31' && x.fecha > x.frioCumplido), 'brotación después del frío'); assert(x.fecha >= '2026-06-01' && x.fecha <= '2026-10-31', cod + v + x.fecha); }
     else assert.fail(v + ': ' + x.nota);
-    if (x.frioInsuf) { assert(/no alcanza el requerimiento/.test(x.nota) && x.fecha > '2026-08-31', x.nota); } // invierno suave: el frío del año no cumple el requerimiento → dormancia liberada al cierre del período, se dice
+    if (x.frioInsuf) { assert(/no alcanza el requerimiento|brotación dispareja probable/.test(x.nota) && x.fecha > '2026-08-31', x.nota); } // invierno suave: el frío del año no cumple el requerimiento → dormancia liberada al cierre del período, se dice
     FASES(x); tabla.push([cod, v, x.req, x.frioCumplido || 'no alcanza', x.fecha, x.metodo, x.fases['Floración'], x.fases['Cuaje'], x.fases['Envero'], x.fases['Madurez']]); });
   const solo = ['Chardonnay', 'Merlot', 'Cabernet Sauvignon'].filter(v => F[v].metodo === 'frio').map(v => F[v].fecha); assert.deepStrictEqual(solo, solo.slice().sort(), 'más requerimiento de frío → brotación igual o más tarde');
   // utah con requerimiento propio
