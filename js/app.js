@@ -356,12 +356,12 @@
 
   function logo(sz) {
     // marca plana: gota de agua en azul petróleo con un pámpano (sarmiento) en arcilla
-    return `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" class="logo" role="img" aria-label="CREA RIEGO"><path d="M32 6c9 10.5 15 18.5 15 27a15 15 0 0 1-30 0C17 24.500 23 16.500 32 6z" fill="#0F5C6E"/><path d="M32 48V30" stroke="#fff" stroke-width="2.600" stroke-linecap="round" fill="none"/><path d="M32 38c-6 0-9.500-3.500-9.500-9 6 0 9.500 3.500 9.500 9z" fill="#fff"/><path d="M32 33c5 0 8-2.800 8-7.500-5 0-8 2.800-8 7.500z" fill="#E4EFF1"/><path d="M12 56h40" stroke="#9C4A3C" stroke-width="3.500" stroke-linecap="round"/></svg>`;
+    return `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" class="logo" role="img" aria-label="CREA RIEGO"><path d="M32 6c9 10.5 15 18.5 15 27a15 15 0 0 1-30 0C17 24.500 23 16.500 32 6z" style="fill:var(--verde)"/><path d="M32 48V30" stroke="#fff" stroke-width="2.600" stroke-linecap="round" fill="none"/><path d="M32 38c-6 0-9.500-3.500-9.500-9 6 0 9.500 3.500 9.500 9z" fill="#fff"/><path d="M32 33c5 0 8-2.800 8-7.500-5 0-8 2.800-8 7.500z" style="fill:var(--verde-b)"/><path d="M12 56h40" style="stroke:var(--coral)" stroke-width="3.500" stroke-linecap="round"/></svg>`;
   }
   A.logo = logo;
 
   /* ---------- Arranque ---------- */
-  A.VERSION = '2.15.1';
+  A.VERSION = '2.16.0';
   window.addEventListener('error', e => { if (Auth.logError && e.message && !/ResizeObserver|Script error/.test(e.message)) Auth.logError({ msg: e.message, stack: e.error && e.error.stack, v: A.VERSION, vista: A.vista }); });
   window.addEventListener('unhandledrejection', e => { const r = e.reason || {}; if (Auth.logError && !/abort|cancel/i.test(String(r.message || r))) Auth.logError({ msg: 'Promesa: ' + (r.message || String(r)), stack: r.stack, v: A.VERSION, vista: A.vista }); });
   /* ---------- Versión nueva y aplicación sin conexión ---------- */

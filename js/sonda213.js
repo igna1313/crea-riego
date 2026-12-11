@@ -10,7 +10,7 @@
   const DIA = 86400000;
   const fdh = t => { const d = new Date(t); return d.toISOString().slice(8, 10) + '-' + d.toISOString().slice(5, 7) + '-' + d.toISOString().slice(0, 4) + ' ' + d.toISOString().slice(11, 16); };
   const COLORES = ['#9AD1E8', '#5FB4D6', '#2E93C0', '#1F77A8', '#2D5F94', '#3D4A86', '#4B3A74', '#5A2C62'];
-  const COL_SON = ['#0F5C6E', '#5F7D3A', '#C58B1E', '#8A3B55', '#6A5A7E', '#B4573F'];
+  const COL_SON = A.COL.son; // se renueva en el mismo arreglo al cambiar de tema
   const memo = new Map();
 
   /** Análisis completo de una sonda: eventos, líneas sugeridas, Kcs semanal y frecuencia */
@@ -69,7 +69,7 @@
       for (let j = n - 1; j >= 0; j--) { const top = cap.cum[j], bot = j ? cap.cum[j - 1] : top.map(() => 0); if (!cap.t.length) break; g += `<path d="M${cap.t.map((t, i) => X(t).toFixed(1) + ',' + Y(top[i]).toFixed(1)).join('L')}L${cap.t.slice().reverse().map((t, i) => X(t).toFixed(1) + ',' + Y(bot[cap.t.length - 1 - i]).toFixed(1)).join('L')}Z" fill="${cap.colores[j % cap.colores.length]}" opacity=".92"><title>${esc(cap.nombres[j] || '')}</title></path>`; }
     } else series.forEach(s => { if (!s.d.length) return; g += `<path d="M${s.d.map(p => X(p.t).toFixed(1) + ',' + Y(p.v).toFixed(1)).join('L')}" fill="none" stroke="${s.color}" stroke-width="${s.w || 1.8}" stroke-linejoin="round"/>`; });
     (cfg.hlines || []).forEach(h => { if (isFinite(h.y)) g += `<line x1="${m.l}" x2="${m.l + iw}" y1="${Y(h.y).toFixed(1)}" y2="${Y(h.y).toFixed(1)}" stroke="${h.color}" stroke-width="1.8" stroke-dasharray="7 4"/><text x="${m.l + iw - 4}" y="${(Y(h.y) - 4).toFixed(1)}" text-anchor="end" class="ch-hl" fill="${h.color}">${esc(h.label)} ${n0(h.y, 1)}</text>`; });
-    (cfg.eventos || []).forEach(e => { if (e.t < t0 || e.t > t1) return; const x = X(e.t).toFixed(1), c = e.tipo === 'lluvia' ? '#5B9FB5' : '#2B7A9B'; g += `<line x1="${x}" x2="${x}" y1="${m.t - 2}" y2="${m.t + ih}" stroke="${c}" stroke-width="1" opacity=".35"/><path d="M${x},${m.t + 8}l-4.5,-9h9z" fill="${c}"><title>${esc(e.tipo)} · ${fdh(e.t)} · +${n0(e.subida, 1)} mm</title></path>`; });
+    (cfg.eventos || []).forEach(e => { if (e.t < t0 || e.t > t1) return; const x = X(e.t).toFixed(1), c = e.tipo === 'lluvia' ? A.COL.lluvia : A.COL.nll; g += `<line x1="${x}" x2="${x}" y1="${m.t - 2}" y2="${m.t + ih}" stroke="${c}" stroke-width="1" opacity=".35"/><path d="M${x},${m.t + 8}l-4.5,-9h9z" fill="${c}"><title>${esc(e.tipo)} · ${fdh(e.t)} · +${n0(e.subida, 1)} mm</title></path>`; });
     if (cfg.yLabel) g += `<text x="12" y="${m.t + ih / 2}" class="ch-label" transform="rotate(-90 12 ${m.t + ih / 2})" text-anchor="middle">${esc(cfg.yLabel)}</text>`;
     const leyenda = (cap ? cap.nombres.map((n, j) => ({ name: n, color: cap.colores[j % cap.colores.length], bar: true })) : series.map(s => ({ name: s.name, color: s.color }))).concat((cfg.hlines || []).map(h => ({ name: h.label, color: h.color, line: true })));
     el.innerHTML = `<div class="dc-wrap"><svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img">${g}<line class="dc-guide" y1="${m.t}" y2="${m.t + ih}" visibility="hidden"/><rect class="dc-ov" x="${m.l}" y="${m.t}" width="${iw}" height="${ih}" fill="transparent"/></svg><div class="ch-tip"></div></div><div class="ch-legend">${leyenda.map(l => `<span><i style="background:${l.color};${l.bar ? '' : 'height:3px;border-radius:2px;'}"></i>${esc(l.name)}</span>`).join('')}${(cfg.eventos || []).length ? '<span><i style="background:#1F78B4;height:0;border:5px solid transparent;border-bottom:9px solid #1F78B4;border-top:0;background:none"></i>riego</span><span><i style="background:none;height:0;border:5px solid transparent;border-bottom:9px solid #2AA6B5;border-top:0"></i>lluvia</span>' : ''}</div>`;
@@ -126,7 +126,7 @@
   function dibujar(s, i, box) {
     const e = est(s), an = analisis(s), L = s.lecturas || []; if (!L.length) return;
     const [t0, t1] = rangoT(s, e), nProf = (L[0].p || []).length, esp = s.esp || 100, k = e.unidad === 'pct' ? 100 / (Math.max(1, nProf || (s.columnas || []).length || 1) * esp) : 1, u = e.unidad === 'pct' ? '%' : 'mm';
-    const li = s.lineas || an.sug || {}, hl = [['NLL', li.nll, '#2B7A9B'], ['CCS', li.ccs, '#5F7D3A'], ['PR', li.pr, '#B3261E']].filter(x => isFinite(+x[1]) && x[1] !== '').map(([l, y, c]) => ({ label: l, y: +y * k, color: c }));
+    const li = s.lineas || an.sug || {}, hl = [['NLL', li.nll, A.COL.nll], ['CCS', li.ccs, A.COL.ccs], ['PR', li.pr, A.COL.pr]].filter(x => isFinite(+x[1]) && x[1] !== '').map(([l, y, c]) => ({ label: l, y: +y * k, color: c }));
     graficoTiempo({ el: $(`#dc-sum-${i}`, box), h: 280, t0, t1, yLabel: 'Sumado (' + u + ')', hlines: hl, eventos: an.evs, series: [{ name: 'Sumado: ' + (nProf || '') + (nProf ? ' profundidades' : 'perfil'), color: COL_SON[0], pts: L.map(r => ({ t: r.t, v: r.mm * k })) }] });
     if (nProf) graficoTiempo({ el: $(`#dc-apl-${i}`, box), h: 260, t0, t1, yLabel: 'Apilado (' + u + ')', hlines: hl, eventos: an.evs, capas: { t: L.map(r => r.t), datos: Array.from({ length: nProf }, (_, j) => L.map(r => (r.p && r.p[j] || 0) * k)), nombres: Array.from({ length: nProf }, (_, j) => nombreProf(s, j)), colores: COLORES } });
   }

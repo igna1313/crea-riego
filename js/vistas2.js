@@ -142,7 +142,7 @@
         ${card('Resumen mensual', `<div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Mes</th><th>ETo (mm)</th><th>ETo media (mm/d)</th><th>Evap. tranque (mm)</th><th>Precip. (mm)</th><th>T media (°C)</th><th>GDD</th><th>Días reales</th></tr></thead><tbody>${meses.map(m => { const ds = cl.filter(d => E.month(d.fecha) === m); return `<tr><td>${E.MESES[m]}</td><td>${n0(E.sum(ds.map(d => d.eto)))}</td><td>${n0(E.mean(ds.map(d => d.eto)), 2)}</td><td>${n0(E.sum(ds.map(d => d.evap)))}</td><td>${n0(E.sum(ds.map(d => d.pp || 0)), 1)}</td><td>${n0(E.mean(ds.map(d => d.tmed)), 1)}</td><td>${n0(E.sum(ds.map(d => d.gdd || 0)))}</td><td>${ds.filter(d => d.origen.startsWith('real')).length}</td></tr>`; }).join('')}</tbody></table></div>`)}
         <div class="row"><button class="btn sm" id="b-climcsv">${ico('bajar')} Descargar clima (CSV)</button>${dias.length ? `<button class="btn sm ghost" id="b-climdel">${ico('basura')} Borrar datos de clima</button>` : ''}</div>`;
       C.chart($('#ch-eto'), { x: cl.map(d => E.fmtCorta(d.fecha)), xFull: cl.map(d => d.fecha + ' · ' + (d.pron ? 'pronóstico' : d.origen)), height: 280, yLabel: 'mm/día', y2Label: 'GDD acumulados',
-        series: [{ name: 'ETo real', type: 'bar', color: COL.eto, values: cl.map(d => d.origen.startsWith('real') ? d.eto : NaN) }, { name: 'ETo proyectada (promedio)', type: 'bar', color: '#F8DFA6', values: cl.map(d => d.origen.startsWith('real') ? NaN : d.eto) }, { name: 'Lluvia', type: 'bar', color: COL.agua, values: cl.map(d => d.pp || NaN) }, { name: 'GDD acumulados', type: 'line', axis: 'y2', color: COL.riego, values: gddAc }] });
+        series: [{ name: 'ETo real', type: 'bar', color: COL.eto, values: cl.map(d => d.origen.startsWith('real') ? d.eto : NaN) }, { name: 'ETo proyectada (promedio)', type: 'bar', color: COL.etoProy, values: cl.map(d => d.origen.startsWith('real') ? NaN : d.eto) }, { name: 'Lluvia', type: 'bar', color: COL.agua, values: cl.map(d => d.pp || NaN) }, { name: 'GDD acumulados', type: 'line', axis: 'y2', color: COL.riego, values: gddAc }] });
       $('#b-climcsv').onclick = () => IO.download('clima_' + (P.finca.nombre || 'finca') + '.csv', '﻿' + IO.toCSV([['fecha', 'tmax', 'tmin', 'tmed', 'hr', 'rs_MJ', 'u2_ms', 'pp_mm', 'eto_mm', 'origen']].concat(cl.map(d => [d.fecha, d.tmax ?? '', d.tmin ?? '', n0(d.tmed, 1), d.hr ?? '', n0(d.rs, 1), d.u2 ?? '', d.pp ?? '', n0(d.eto, 2), d.pron ? 'pronóstico' : d.origen]))), 'text/csv');
       const bd = $('#b-climdel'); if (bd) bd.onclick = async () => { if (await confirmar('¿Borrar todos los datos de clima cargados?', 'Borrar')) { P.clima = { fuente: '', dias: [] }; A.cambio(); this.salidas(el); } };
     }
@@ -385,7 +385,7 @@
         const pts = []; for (let k = 0; k < L.length; k += paso) { const sl = L.slice(k, k + paso); pts.push({ t: sl[0].t, mm: E.mean(sl.map(r => r.mm)) }); }
         C.chart($(`#ch-son-${i}`), { x: pts.map(p => E.fmtCorta(E.iso(p.t))), xFull: pts.map(p => new Date(p.t).toISOString().slice(0, 16).replace('T', ' ')), height: 260, yLabel: 'mm en el perfil', noZero: true, legend: true, fmtDec: 1,
           series: [{ name: 'Humedad del perfil', type: 'line', color: COL.agua, width: 1.6, values: pts.map(p => p.mm) }],
-          hlines: s.lineas ? [{ y: s.lineas.nll, label: 'NLL', color: '#2B7A9B' }, { y: s.lineas.ccs, label: 'CCS', color: COL.riego }, { y: s.lineas.pr, label: 'PR', color: COL.deficit }] : [] });
+          hlines: s.lineas ? [{ y: s.lineas.nll, label: 'NLL', color: COL.nll }, { y: s.lineas.ccs, label: 'CCS', color: COL.riego }, { y: s.lineas.pr, label: 'PR', color: COL.deficit }] : [] });
         const dd = (s.fiFilas || []).filter(f => isFinite(f.etc));
         C.chart($(`#ch-cons-${i}`), { x: dd.map(f => E.fmtCorta(f.fecha)), xFull: dd.map(f => f.fecha), height: 220, yLabel: 'mm/día', y2Label: 'FI', fmtDec: 2,
           series: [{ name: 'Consumo sonda', type: 'bar', color: COL.agua, values: dd.map(f => f.etc) }, { name: 'ETo', type: 'line', color: COL.eto, values: dd.map(f => f.eto) }, { name: 'FI', type: 'line', axis: 'y2', color: COL.riego, dash: '4 3', values: dd.map(f => f.fi) }] });
@@ -521,7 +521,7 @@
       const gf = $('[data-out="gddform"]', el);
       if (gf) { const g = P.demanda.gdd || {}; const F = { promedio: 'GDD = máx(0, (Tmáx + Tmín)/2 − Tb)', modificado: 'GDD = máx(0, (mín(Tmáx, Tsup) + máx(Tmín, Tb))/2 − Tb)', seno: 'Curva seno entre Tmín y Tmáx; área sobre Tb menos área sobre Tsup', triangulo: 'Triángulo entre Tmín y Tmáx; GDD = (Tmáx − Tb)²/(2(Tmáx − Tmín)) si Tmín < Tb, con corte en Tsup' }; gf.innerHTML = `<code>${F[g.metodo || 'promedio']}</code><br><small>Ejemplo con Tmáx 28 °C y Tmín 9 °C: promedio ${n0(E.gddDia(28, 9, Object.assign({}, g, { metodo: 'promedio' })), 2)} · modificado ${n0(E.gddDia(28, 9, Object.assign({}, g, { metodo: 'modificado' })), 2)} · seno ${n0(E.gddDia(28, 9, Object.assign({}, g, { metodo: 'seno' })), 2)} · triángulo ${n0(E.gddDia(28, 9, Object.assign({}, g, { metodo: 'triangulo' })), 2)} °C·día</small>`; }
       const cg = $('[data-out="ch-gdd"]', el);
-      if (cg && R.dem.sectores[0]) { const ds = R.dem.sectores[0].dias; const cols = { 'Dormancia': '#F2F0EB', 'Brotación': '#E8EEE2', 'Floración': '#F6EFD9', 'Cuaje': '#E3EEF1', 'Envero': '#ECE8EE', 'Madurez': '#F3E6E1', 'Postcosecha': '#F4F3F0' }; const bands = []; ds.forEach((d, i) => { const l = bands[bands.length - 1]; if (l && l.label === d.etapaFeno) l.to = i; else bands.push({ from: i, to: i, label: d.etapaFeno, color: cols[d.etapaFeno] }); }); C.chart(cg, { x: ds.map(d => E.fmtCorta(d.fecha)), xFull: ds.map(d => `${d.fecha} · ${d.etapaFeno}`), height: 220, yLabel: 'GDD acumulados', legend: true, fmtDec: 0, vbands: bands, series: [{ name: 'GDD acumulados (' + (R.dem.sectores[0].variedad || '') + ')', type: 'line', color: COL.riego, values: ds.map(d => d.gdd) }] }); }
+      if (cg && R.dem.sectores[0]) { const ds = R.dem.sectores[0].dias; const cols = COL.banda; const bands = []; ds.forEach((d, i) => { const l = bands[bands.length - 1]; if (l && l.label === d.etapaFeno) l.to = i; else bands.push({ from: i, to: i, label: d.etapaFeno, color: cols[d.etapaFeno] }); }); C.chart(cg, { x: ds.map(d => E.fmtCorta(d.fecha)), xFull: ds.map(d => `${d.fecha} · ${d.etapaFeno}`), height: 220, yLabel: 'GDD acumulados', legend: true, fmtDec: 0, vbands: bands, series: [{ name: 'GDD acumulados (' + (R.dem.sectores[0].variedad || '') + ')', type: 'line', color: COL.riego, values: ds.map(d => d.gdd) }] }); }
       dmSalidas(el);
       const kc = $('#ch-kc', el); if (kc) C.chart(kc, { x: P.demanda.kcTabla.map(p => String(p[0])), height: 200, legend: false, yLabel: 'Kc', fmtDec: 2, series: [{ name: 'Kc', type: 'line', dots: true, color: COL.riego, values: P.demanda.kcTabla.map(p => p[1]) }] });
       const eje = A.temp.ejeDem || 'sem', D = R.dem;
@@ -538,9 +538,9 @@
   };
 
   /* ---- v2.11: bloque de demanda por método (la vista se centra en la demanda; la fenología queda de contexto) ---- */
-  const DM_MET = { tabla: COL.demanda, iaf: COL.riego, ndvi: '#3E6FA0', fi: COL.pozo };
-  const DM_OFERTA = '#1E2527', DM_APL = '#8A3B55';
-  const DM_BANDA = { 'Dormancia': '#F2F0EB', 'Brotación': '#E8EEE2', 'Floración': '#F6EFD9', 'Cuaje': '#E3EEF1', 'Envero': '#ECE8EE', 'Madurez': '#F3E6E1', 'Postcosecha': '#F4F3F0' };
+  const DM_MET = { get tabla() { return COL.demanda; }, get iaf() { return COL.riego; }, get ndvi() { return COL.ndvi; }, get fi() { return COL.fi; } };
+  
+  const DM_BANDA = COL.banda;
   const DM_BANDA_T = { 'Dormancia': 'Reposo', 'Madurez': 'Madurez / cosecha' };
   const dmSeg = (nm, cur, ops) => `<div class="seg sm" style="margin-bottom:0">${ops.map(([k, t]) => `<label class="${cur === k ? 'on' : ''}"><input type="radio" name="${nm}" value="${k}" ${cur === k ? 'checked' : ''}>${t}</label>`).join('')}</div>`;
   function dmHtml(P) {
@@ -599,11 +599,11 @@
     if (ck) C.chart(ck, { x: xs, xFull, height: 280, yLabel: 'Kc', fmtDec: 2, vbands: bands, series: ok.map(x => ({ name: 'Kc ' + x.nombre, type: 'line', color: DM_MET[x.m], values: x.serie.kc })) });
     const cs = $('[data-out="dm-ch-sem"]', el);
     if (cs) C.chart(cs, { x: sems.map(w => w.corta), xFull: sems.map(w => `${w.label} · ${w.inicio}`), height: 300, yLabel: mm ? 'mm/semana' : 'm³/semana', unit: u, fmtDec: mm ? 1 : 0,
-      series: [{ name: 'Oferta (canal + pozo)', type: 'area', color: DM_OFERTA, fillOpacity: 0.14, width: 2, values: mm ? of.semanalMm : of.semanal }].concat(ok.map(x => ({ name: 'Demanda bruta ' + x.nombre, type: 'line', color: DM_MET[x.m], values: mm ? x.serie.bruta : x.serie.m3 }))) });
+      series: [{ name: 'Oferta (canal + pozo)', type: 'area', color: COL.oferta, fillOpacity: 0.14, width: 2, values: mm ? of.semanalMm : of.semanal }].concat(ok.map(x => ({ name: 'Demanda bruta ' + x.nombre, type: 'line', color: DM_MET[x.m], values: mm ? x.serie.bruta : x.serie.m3 }))) });
     const ca = $('[data-out="dm-ch-acum"]', el);
     const aplS = sel.aplicado.n ? sems.map((w, i) => i <= sel.aplicado.ultimaSem ? (mm ? sel.aplicado.acumMm[i] : sel.aplicado.acum[i]) : NaN) : null;
     if (ca) C.chart(ca, { x: sems.map(w => w.corta), xFull: sems.map(w => `${w.label} · ${w.inicio}`), height: 320, yLabel: mm ? 'mm acumulados' : 'm³ acumulados', unit: u, fmtDec: mm ? 0 : 0,
-      series: [{ name: 'Oferta acumulada (con tranque inicial)', type: 'area', color: DM_OFERTA, fillOpacity: 0.12, width: 2, values: mm ? of.acumMm : of.acum }].concat(ok.map(x => ({ name: 'Demanda bruta ' + x.nombre, type: 'line', color: DM_MET[x.m], values: mm ? x.serie.mmAcum : x.serie.m3Acum })), aplS ? [{ name: 'Aplicado real (cuaderno)', type: 'line', color: DM_APL, dash: '6 3', width: 3, dots: true, values: aplS }] : []) });
+      series: [{ name: 'Oferta acumulada (con tranque inicial)', type: 'area', color: COL.oferta, fillOpacity: 0.12, width: 2, values: mm ? of.acumMm : of.acum }].concat(ok.map(x => ({ name: 'Demanda bruta ' + x.nombre, type: 'line', color: DM_MET[x.m], values: mm ? x.serie.mmAcum : x.serie.m3Acum })), aplS ? [{ name: 'Aplicado real (cuaderno)', type: 'line', color: COL.apl, dash: '6 3', width: 3, dots: true, values: aplS }] : []) });
     const na = $('[data-out="dm-nota-acum"]', el);
     if (na) na.innerHTML = nR ? `<p class="muted small">Aplicado real: ${nR} registros de riego en el cuaderno hasta el ${esc(sel.aplicado.ultima)}; la línea se detiene en la última semana con registro.</p>` : `<div class="aviso agua small">No hay registros de riego del cuaderno para ${esc(nombre)} en esta temporada: agrégalos en <a href="#registro">Registro</a> para ver cuánto se gasta en realidad.</div>`;
     // --- recomendación

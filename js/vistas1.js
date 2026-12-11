@@ -3,7 +3,7 @@
   'use strict';
   const A = root.APP, E = root.Engine, S = root.Estado, C = root.Charts;
   const { $, $$, esc, n0, hm, ico, fld, toast, modal, confirmar, pedirArchivo } = A;
-  const COL = A.COL = { agua: '#2B7A9B', pozo: '#6A5A7E', demanda: '#B4573F', riego: '#5F7D3A', rdc: '#A8651E', rds: '#8A3B55', deficit: '#B3261E', tranque: '#86BACB', eto: '#D1A93F', gris: '#A7A8A2' };
+  const COL = A.COL = Tema.pal; // paleta de series de los gráficos de la interfaz (v2.17: depende del tema elegido en Mi cuenta → Apariencia)
   const ESTR = A.ESTR = { completo: '100% ETc', rdc: 'RDC por variedad', rds: 'RDS', personalizada: 'Personalizada' };
   const mesesTemp = A.mesesTemp = () => { const out = []; let d = A.P.finca.inicio.slice(0, 7) + '-01'; while (d <= A.P.finca.fin) { out.push(+d.slice(5, 7)); d = E.addDays(d, E.daysInMonth(d)); } return out; };
   const semanaHoy = A.semanaHoy = () => { const R = A.R; if (!R) return 0; const hoy = new Date().toISOString().slice(0, 10); const i = R.semanas.findIndex(w => hoy >= w.inicio && hoy <= w.fin); return i < 0 ? (hoy < R.semanas[0].inicio ? 0 : R.semanas.length - 1) : i; };

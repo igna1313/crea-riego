@@ -1,10 +1,10 @@
 /* CREA RIEGO · Service worker: la aplicación abre sin conexión (en el campo) y siempre prefiere la versión más nueva.
  * Estrategia: red primero (con 6 s de espera) y, si no hay conexión, la copia guardada.
  * Solo guarda archivos de este sitio; nunca datos de Firebase, mapas ni imágenes satelitales. */
-const VERSION = '2.15.1';
+const VERSION = '2.16.0';
 const CACHE = 'crea-riego-' + VERSION;
 const BASE = [
-  './', 'index.html', 'config.js', 'manifest.webmanifest', 'css/style.css',
+  './', 'index.html', 'config.js', 'manifest.webmanifest', 'css/style.css', 'js/tema.js',
   'js/engine.js', 'js/prototipo.js', 'js/state.js', 'js/charts.js', 'js/io.js', 'js/geo.js', 'js/kml.js', 'js/muestreo.js', 'js/auth.js', 'js/app.js',
   'js/vistas1.js', 'js/vistas2.js', 'js/vistas3.js', 'js/cem.js', 'js/agrupar.js', 'js/sector.js', 'js/sector2.js', 'js/auto.js', 'js/puntos.js', 'js/navegar.js', 'js/exportar.js', 'js/registro.js', 'js/cuenta.js', 'js/admin.js', 'js/mapacampo.js', 'js/calc213.js', 'js/ui213.js', 'js/sonda213.js',
   'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css', 'vendor/geoman/leaflet-geoman.min.js', 'vendor/geoman/leaflet-geoman.css',
