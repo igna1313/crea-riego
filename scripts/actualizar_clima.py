@@ -9,10 +9,14 @@ estaciones de la Región de Coquimbo, incluidas las de la red INIA
 
 Genera, dentro de la carpeta del sitio:
   data/clima/estaciones.json   índice de estaciones (nombre, coordenadas, fechas)
-  data/clima/<codigo>.json     datos diarios: tmin, tmax, tmed, hr, rs, u2, pp (total del día), eto
+  data/clima/<codigo>.json     datos diarios: tmin, tmax, tmed, hr, rs, u2, pp (total del día), eto y, desde v2.16,
+                               hf7 (horas frío base 7 °C, Weinberger), utah (unidades de frío Utah, Richardson 1974)
+                               y gd10 (grados-día base 10 °C). Vienen de los sensores derivados de CEAZA-Met (shf7, sufu, sgd10);
+                               si la estación no los tiene, se calculan de su serie horaria de temperatura (ver frio_de_horas).
   data/clima/hora/<codigo>.json  datos HORARIOS de las últimas 48 h (ta, hr, u2, rs, pp), solo estaciones activas
 
-Uso:  python3 scripts/actualizar_clima.py [--modo todo|diario|horario] [--desde 2021-08-01] [--provincias 043]
+Uso:  python3 scripts/actualizar_clima.py [--modo todo|diario|horario|frio] [--desde 2021-08-01] [--provincias 043]
+      --modo frio [--solo-faltantes]  completa hf7/utah/gd10 de todo el historial de los archivos diarios ya descargados
 Lo ejecuta cada hora la tarea de GitHub Actions (.github/workflows/clima.yml): cada hora el modo
 horario y, una vez al día, también el diario.
 Solo usa la biblioteca estándar de Python.
@@ -32,7 +36,7 @@ WS = "https://www.ceazamet.cl/ws/pop_ws.php"
 UA = "CREA-RIEGO/1.0 (plataforma de riego, github.com/igna1313/crea-riego)"
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SALIDA = os.path.join(RAIZ, "data", "clima")
-COLUMNAS = ["fecha", "tmin", "tmax", "tmed", "hr", "rs", "u2", "pp", "eto"]
+COLUMNAS = ["fecha", "tmin", "tmax", "tmed", "hr", "rs", "u2", "pp", "eto", "hf7", "utah", "gd10"]
 
 # Nombre del tipo de sensor en CEAZA-Met → variable de la plataforma
 SENSORES = {
@@ -42,7 +46,11 @@ SENSORES = {
     "Radiación Solar": "rs",
     "Precipitación": "pp",
     "Evapotranspiración": "eto",
+    "Horas Frio Base 7": "hf7",
+    "Unidades de Frio Utah": "utah",
+    "Grados Dia Base 10": "gd10",
 }
+FRIO_VARS = ("hf7", "utah", "gd10")
 
 
 def pedir(params, intentos=3, pausa=0.6):
@@ -156,6 +164,64 @@ def serie(s_cod, desde, hasta):
     return {f["fecha"][:10]: f for f in (d.get("serie") or []) if f.get("fecha")}
 
 
+# ---------------------------------------------------------------- frío invernal (v2.16)
+def utah_hora(t):
+    """Unidades Utah de una hora (Richardson et al., 1974), T en °C."""
+    if t <= 1.4:
+        return 0.0
+    if t <= 2.4:
+        return 0.5
+    if t <= 9.1:
+        return 1.0
+    if t <= 12.4:
+        return 0.5
+    if t <= 15.9:
+        return 0.0
+    if t <= 18.0:
+        return -0.5
+    return -1.0
+
+
+def frio_de_horas(temps):
+    """Horas frío base 7 °C (T <= 7, Weinberger), unidades Utah y grados-día base 10 de un día a partir de sus temperaturas horarias.
+    Con menos de 20 horas válidas el día no es confiable y devuelve None. Si faltan algunas horas (hasta 4) se escalan a 24."""
+    t = [x for x in temps if x is not None]
+    if len(t) < 20:
+        return None
+    k = 24.0 / len(t)
+    return {"hf7": round(sum(1 for x in t if x <= 7.0) * k, 2), "utah": round(sum(utah_hora(x) for x in t) * k, 2),
+            "gd10": round(sum(max(0.0, x - 10.0) for x in t) / len(t), 3)}
+
+
+def frio_calculado(sens, desde, hasta):
+    """Frío por día calculado de la serie horaria de temperatura del aire de la estación, en [desde, hasta] (solo abril–septiembre,
+    que es lo que importa para la brotación; el resto del año no se calcula). Devuelve {fecha: {hf7, utah, gd10}}."""
+    ta = sens.get("ta")
+    if not ta:
+        return {}
+    out = {}
+    d0, d1 = dt.date.fromisoformat(desde), dt.date.fromisoformat(hasta)
+    for y in range(d0.year, d1.year + 1):
+        a, b = max(d0, dt.date(y, 4, 1)), min(d1, dt.date(y, 9, 30))
+        if a > b:
+            continue
+        por = {}
+        for k, f in serie_hora(ta["s_cod"], a.isoformat(), b.isoformat()).items():
+            v = num(f.get("prom"))
+            if v is not None:
+                por.setdefault(k[:10], []).append(v)
+        for dia, temps in por.items():
+            r = frio_de_horas(temps)
+            if r:
+                out[dia] = r
+    return out
+
+
+def completar_fila(fila):
+    """Las filas antiguas tienen 9 valores; se completan con None hasta las columnas actuales."""
+    return fila + [None] * (len(COLUMNAS) - len(fila))
+
+
 SENS_EST = {}  # código de sensor por variable de cada estación (se guarda en el JSON para mostrarlo en la vista Clima)
 
 
@@ -166,7 +232,7 @@ def actualizar_estacion(est, desde_global, hasta):
         with open(ruta, encoding="utf-8") as fh:
             viejo = json.load(fh)
         for fila in viejo.get("dias", []):
-            previo[fila[0]] = fila
+            previo[fila[0]] = completar_fila(fila)
     # incremental: volver 5 días atrás para recoger datos corregidos
     if previo:
         desde = (dt.date.fromisoformat(max(previo)) - dt.timedelta(days=5)).isoformat()
@@ -179,6 +245,7 @@ def actualizar_estacion(est, desde_global, hasta):
     if "ta" not in sens and "eto" not in sens:
         return None, ruta
     datos = {var: serie(s["s_cod"], desde, hasta) for var, s in sens.items()}
+    calc = frio_calculado(sens, desde, hasta) if any(v not in sens for v in FRIO_VARS) else {}  # estaciones sin sensores de frío
     fechas = sorted(set().union(*[set(d.keys()) for d in datos.values()])) if datos else []
     for f in fechas:
         if f < desde or f > hasta:
@@ -195,7 +262,13 @@ def actualizar_estacion(est, desde_global, hasta):
         u2 = u2_desde(vv, (sens.get("vv") or {}).get("altura"))
         pp = pp_dia(datos.get("pp", {}).get(f))
         eto = g("eto", "max")
-        fila = [f, tmin, tmax, tmed, hr, rs, u2, pp, eto]
+        fr = {}
+        for var in FRIO_VARS:  # sensor derivado de CEAZA; si falta, el calculado de la serie horaria
+            v = g(var, "prom") if var in sens and pc(var) >= 70 else None
+            fr[var] = v if v is not None else (calc.get(f) or {}).get(var)
+        if fr["gd10"] is not None and "gd10" not in sens and tmin is not None and tmax is not None:
+            fr["gd10"] = round(max(0.0, (tmin + tmax) / 2 - 10.0), 3)  # mismo método que el sensor sgd10 de CEAZA y que la plataforma (promedio simple)
+        fila = [f, tmin, tmax, tmed, hr, rs, u2, pp, eto, fr["hf7"], fr["utah"], fr["gd10"]]
         fila = [fila[0]] + [None if v is None else round(v, 2) for v in fila[1:]]
         if any(v is not None for v in fila[1:]):
             previo[f] = fila
@@ -380,12 +453,71 @@ def modo_pp(lista, verificar, desde_v, hasta_v):
             print("   DIFIERE", x)
 
 
+def modo_frio(lista, solo_faltantes):
+    """Completa hf7, utah y gd10 en TODO el historial de los archivos diarios ya descargados (los días nuevos los completa el modo diario).
+    Usa los sensores derivados de CEAZA (shf7, sufu, sgd10) y, donde no existen, la serie horaria de temperatura."""
+    hechas = 0
+
+    def una(est):
+        ruta = os.path.join(SALIDA, est["cod"] + ".json")
+        if not os.path.exists(ruta):
+            return "sin archivo"
+        with open(ruta, encoding="utf-8") as fh:
+            doc = json.load(fh)
+        dias = doc.get("dias", [])
+        if not dias:
+            return "vacío"
+        if solo_faltantes and doc.get("columnas") == COLUMNAS and doc.get("frio_fuente") is not None:
+            return "ya tiene"
+        dias = [completar_fila(f) for f in dias]
+        d1, d2 = dias[0][0], dias[-1][0]
+        sens = sensores(est["cod"])
+        series = {v: serie(sens[v]["s_cod"], d1, d2) for v in FRIO_VARS if v in sens}
+        calc = frio_calculado(sens, d1, d2) if any(v not in sens for v in FRIO_VARS) else {}
+        idx = {"hf7": 9, "utah": 10, "gd10": 11}
+        n = {v: 0 for v in FRIO_VARS}
+        for fila in dias:
+            f = fila[0]
+            for v in FRIO_VARS:
+                val = None
+                if v in series:
+                    x = series[v].get(f)
+                    pc = num((x or {}).get("data_pc")) or 0
+                    val = num((x or {}).get("prom")) if pc >= 70 else None
+                if val is None:
+                    val = (calc.get(f) or {}).get(v)
+                if v == "gd10" and v not in sens and fila[1] is not None and fila[2] is not None:
+                    val = max(0.0, (fila[1] + fila[2]) / 2 - 10.0)  # promedio simple de Tmín y Tmáx, como el sensor sgd10 de CEAZA
+                fila[idx[v]] = None if val is None else round(val, 3)
+                n[v] += val is not None
+        doc["columnas"] = COLUMNAS
+        doc["dias"] = dias
+        doc["frio_fuente"] = {v: ("sensor CEAZA" if v in sens else "calculado de la serie horaria") for v in FRIO_VARS}
+        with open(ruta, "w", encoding="utf-8") as fh:
+            json.dump(doc, fh, ensure_ascii=False, separators=(",", ":"))
+        print(f"  {est['cod']:<8} hf7 {n['hf7']} · utah {n['utah']} · gd10 {n['gd10']} días · {', '.join(doc['frio_fuente'].values())[:60]}", flush=True)
+        return "ok"
+
+    def seguro(est):
+        try:
+            return una(est)
+        except Exception as e:  # noqa: BLE001
+            print(f"  ! {est['cod']} {est['nombre']}: {e}", file=sys.stderr)
+            return "error"
+
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        res = list(ex.map(seguro, lista))
+    for r in sorted(set(res)):
+        print(f"{r}: {res.count(r)}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--desde", default="2021-08-01")
     ap.add_argument("--provincias", default="", help="códigos de provincia separados por coma (043 = Limarí); vacío = todas")
     ap.add_argument("--solo", default="", help="códigos de estación separados por coma (opcional)")
-    ap.add_argument("--modo", default="todo", choices=["todo", "diario", "horario", "pp"])
+    ap.add_argument("--modo", default="todo", choices=["todo", "diario", "horario", "pp", "frio"])
+    ap.add_argument("--solo-faltantes", action="store_true", help="con --modo frio: solo los archivos sin hf7/utah/gd10")
     ap.add_argument("--verificar", action="store_true", help="con --modo pp: compara también con la suma de la serie horaria")
     ap.add_argument("--verif-desde", default="2026-07-14")
     ap.add_argument("--verif-hasta", default="2026-07-21")
@@ -402,6 +534,9 @@ def main():
         return
     if a.modo == "pp":
         modo_pp(lista, a.verificar, a.verif_desde, a.verif_hasta)
+        return
+    if a.modo == "frio":
+        modo_frio(lista, a.solo_faltantes)
         return
     indice = []
     for est in lista:
@@ -421,6 +556,7 @@ def main():
                "actualizado": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"), "columnas": COLUMNAS, "dias": filas}
         if SENS_EST.get(est["cod"]):
             doc["sensores"] = SENS_EST[est["cod"]]
+            doc["frio_fuente"] = {v: ("sensor CEAZA" if v in SENS_EST[est["cod"]] else "calculado de la serie horaria") for v in FRIO_VARS}
         with open(ruta, "w", encoding="utf-8") as fh:
             json.dump(doc, fh, ensure_ascii=False, separators=(",", ":"))
         con_eto = sum(1 for f in filas if f[8] is not None)

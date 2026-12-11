@@ -260,6 +260,7 @@
     renderNav(); ir(location.hash.slice(1) || 'inicio');
     if (A.actualizarEstacionAuto) A.actualizarEstacionAuto();
     if (A.autoIniciar) A.autoIniciar();
+    if (A.migrarMuestreoAuto) A.migrarMuestreoAuto().catch(e => console.warn('Migración de puntos de muestreo:', e && e.message));
   }
   A.abrirProyecto = abrirProyecto; A.normalizar = normalizar;
 
@@ -361,7 +362,7 @@
   A.logo = logo;
 
   /* ---------- Arranque ---------- */
-  A.VERSION = '2.16.0';
+  A.VERSION = '2.17.0';
   window.addEventListener('error', e => { if (Auth.logError && e.message && !/ResizeObserver|Script error/.test(e.message)) Auth.logError({ msg: e.message, stack: e.error && e.error.stack, v: A.VERSION, vista: A.vista }); });
   window.addEventListener('unhandledrejection', e => { const r = e.reason || {}; if (Auth.logError && !/abort|cancel/i.test(String(r.message || r))) Auth.logError({ msg: 'Promesa: ' + (r.message || String(r)), stack: r.stack, v: A.VERSION, vista: A.vista }); });
   /* ---------- Versión nueva y aplicación sin conexión ---------- */

@@ -24,10 +24,17 @@
 
   /* ---------- Conjuntos de puntos de muestreo guardados ---------- */
   A.muestreoSets = sid => (ML()[sid] || []);
+  /** Versión del generador (216 = v2.16): los conjuntos con gen < 216 y modo distinto de «mayor» son antiguos (repartidos por zonas) y se regeneran en la zona de mayor área,
+   *  salvo que el usuario haya elegido repartir de forma explícita (usr = true, con gen ≥ 216). */
+  const GEN = 216;
+  const esAntiguo = set => !!set && set.modo !== 'mayor' && !(set.gen >= GEN && set.usr === true);
+  A.muestreoAntiguo = esAntiguo;
+  /** ¿Se dibuja en el mapa? Los conjuntos antiguos no se dibujan (pines dispersos) hasta regenerarlos */
+  A.muestreoDibujable = set => !!set && !!set.ver && !esAntiguo(set);
   /** Pone pines de un conjunto en un grupo de capas de Leaflet */
   function pinesDe(set, nombre, grupo) {
     set.puntos.forEach(p => {
-      const mk = root.L.marker([p.lat, p.lon], { icon: pin(p.n, colorZona(p.zona, set.k, set)), title: `P${p.n}`, riseOnHover: true }).bindPopup(popupPunto(set, p, nombre)).addTo(grupo);
+      const mk = root.L.marker([p.lat, p.lon], { icon: pin(p.n, colorZona(set.modo === 'mayor' && set.info ? set.info.zona : p.zona, set.k, set)), title: `P${p.n}`, riseOnHover: true }).bindPopup(popupPunto(set, p, nombre)).addTo(grupo);
       mk.on('popupopen', ev => { const b = ev.popup.getElement().querySelector('[data-ir]'); if (b) b.onclick = e => { e.stopPropagation(); mk.closePopup(); A.irAlPunto(set.sid, set.id, p.n); }; });
     });
   }
@@ -38,7 +45,7 @@
     const L = root.L, gm = Geo.capa && Geo.capa('muestreo'), gr = Geo.capa && Geo.capa('refs'); if (!L || !gm || !gr) return;
     gm.clearLayers(); gr.clearLayers();
     const P = A.P;
-    P.sectores.forEach(s => (ML()[s.id] || []).forEach(set => { if (set.ver) pinesDe(set, s.nombre, gm); }));
+    P.sectores.forEach(s => (ML()[s.id] || []).forEach(set => { if (A.muestreoDibujable(set)) pinesDe(set, s.nombre, gm); }));
     RF().forEach(r => { if ((P.puntosRefVer || {})[r.grupo] === false) return; L.marker([r.lat, r.lon], { icon: pin(r.n != null ? r.n : '·', COLOR_REF, 'cuadrado'), title: r.nombre, riseOnHover: true }).bindTooltip(esc(String(r.nombre || '')), { permanent: true, direction: 'right', offset: [12, -20], className: 'tt-ref' }).bindPopup(`<b>${esc(r.grupo)} · ${esc(r.nombre)}</b><br>${r.lat.toFixed(6)}, ${r.lon.toFixed(6)}`).addTo(gr); });
     if (Geo.ordenarEtiquetas) setTimeout(Geo.ordenarEtiquetas, 0);
   };
@@ -61,9 +68,9 @@
     else if (prm.modo === 'zona') o.porZona = Math.max(1, Math.min(5, Math.floor(+prm.n || 1))); else o.total = Math.max(1, Math.min(20, Math.floor(+prm.n || 1)));
     const r = prm.modo === 'mayor' ? M.generarMayor(G, o) : M.generar(G, o), pr = Geo.projector(ctx.cap.epsg), k = Math.max(2, ...r.zonas.map(z => z.zona + 1));
     const puntos = r.puntos.map(q => { const [lon, lat] = pr.inv(q.x, q.y), u = utm(lon, lat); return { n: q.n, zona: q.zona, lat: +lat.toFixed(7), lon: +lon.toFixed(7), valor: +q.valor.toFixed(4), mediana: +q.mediana.toFixed(4), zonaHa: +q.areaHa.toFixed(3), manchaHa: +q.manchaHa.toFixed(3), dBordeM: Math.round(q.dBordeM), huso: u.huso, este: u.este, norte: u.norte, x: +q.x.toFixed(1), y: +q.y.toFixed(1) }; });
-    return { id: 'm' + Date.now().toString(36), sid: ctx.sid, fecha: ctx.fecha, creado: new Date().toISOString().slice(0, 10), fuente: ctx.tipo, etiqueta: ctx.etiqueta, indice: ctx.cap.D ? ctx.cap.D.nombre : '', epsg: ctx.cap.epsg, colores: ctx.cap.colorMedia && ctx.zs && ctx.zs.zonas[ctx.si] ? Object.fromEntries(ctx.zs.zonas[ctx.si].map(z => [z.c, ctx.cap.colorMedia(z.media)])) : undefined, modo: prm.modo, n: +prm.n, sepM: o.sepM, k, ver: true, faltan: r.faltan, info: r.info ? { zona: r.info.zona, areaHa: +r.info.areaHa.toFixed(3), pctSector: +r.info.pctSector.toFixed(1), manchaHa: +r.info.manchaHa.toFixed(3), sepPedidaM: r.info.sepPedidaM, sepUsadaM: r.info.sepUsadaM, avisos: r.info.avisos } : undefined, zonas: r.zonas.map(z => ({ zona: z.zona, areaHa: +z.areaHa.toFixed(3), cuota: z.cuota, colocados: z.colocados, nManchas: z.nManchas, manchaHa: +z.manchaHa.toFixed(3) })), puntos };
+    return { id: 'm' + Date.now().toString(36), sid: ctx.sid, fecha: ctx.fecha, creado: new Date().toISOString().slice(0, 10), fuente: ctx.tipo, etiqueta: ctx.etiqueta, indice: ctx.cap.D ? ctx.cap.D.nombre : '', epsg: ctx.cap.epsg, colores: ctx.cap.colorMedia && ctx.zs && ctx.zs.zonas[ctx.si] ? Object.fromEntries(ctx.zs.zonas[ctx.si].map(z => [z.c, ctx.cap.colorMedia(z.media)])) : undefined, modo: prm.modo, gen: GEN, usr: prm.modo !== 'mayor', n: +prm.n, sepM: o.sepM, k, ver: true, faltan: r.faltan, info: r.info ? { zona: r.info.zona, areaHa: +r.info.areaHa.toFixed(3), pctSector: +r.info.pctSector.toFixed(1), manchaHa: +r.info.manchaHa.toFixed(3), sepPedidaM: r.info.sepPedidaM, sepUsadaM: r.info.sepUsadaM, avisos: r.info.avisos } : undefined, zonas: r.zonas.map(z => ({ zona: z.zona, areaHa: +z.areaHa.toFixed(3), cuota: z.cuota, colocados: z.colocados, nManchas: z.nManchas, manchaHa: +z.manchaHa.toFixed(3) })), puntos };
   };
-  const etqModo = set => set.modo === 'mayor' ? set.n + ' en la zona de mayor área' : set.modo === 'zona' ? set.n + ' por zona' : set.n + ' en total repartidos por zonas';
+  const etqModo = set => set.modo === 'mayor' ? set.n + ' en la zona de mayor área' : set.modo === 'zona' ? set.n + ' por zona (elegido por el usuario)' : set.n + ' en total repartidos por zonas (elegido por el usuario)';
   /** Línea «Zona de mayor área: Zx · y ha (z % del sector) · mancha usada: w ha» */
   A.lineaZonaMayor = set => { const i = set && set.info; return i ? `Zona de mayor área: Z${i.zona + 1} · ${n0(i.areaHa, 2)} ha (${n0(i.pctSector, 0)} % del sector) · mancha usada: ${n0(i.manchaHa, 2)} ha` : ''; };
   /** Guarda el conjunto en el proyecto (reemplaza el del mismo sector, fuente y fecha) y deja visible solo este */
@@ -72,6 +79,50 @@
     L[sid].forEach(s => { s.ver = false; }); L[sid].unshift(set); if (L[sid].length > MAX_SETS) L[sid].length = MAX_SETS;
     if (A.bitacora) A.bitacora('suelo', `Generó ${set.puntos.length} puntos de muestreo (${set.etiqueta}, ${etqModo(set)}) en ${(A.P.sectores.find(s => s.id === sid) || {}).nombre || sid}`);
     A.cambio(); A.pintarPuntosMapa(); return set;
+  };
+
+  /* ---------- Migración (v2.16): conjuntos antiguos (repartidos por zonas) → zona de mayor área ---------- */
+  const migrando = new Set(), fallidos = new Set();
+  /** Regenera, en la zona de mayor área, los conjuntos antiguos del sector de `ctx` que vienen de la misma fuente (fecha, temporada o CEM). Conserva id, visibilidad, n.º de puntos y separación. Devuelve cuántos regeneró */
+  A.migrarMuestreo = async function (ctx) {
+    let hechos = 0; const sid = ctx.sid;
+    for (const old of (ML()[sid] || []).slice()) {
+      if (!esAntiguo(old) || old.fuente !== ctx.tipo || migrando.has(old.id) || fallidos.has(old.id)) continue;
+      migrando.add(old.id);
+      try {
+        const n = Math.max(1, Math.min(20, (old.puntos || []).length || +old.n || 6)), ns = await A.generarMuestreo(ctx, { modo: 'mayor', n, sepM: old.sepM || 20 });
+        ns.id = old.id; ns.ver = old.ver; const L = ML()[sid] || [], i = L.findIndex(x => x.id === old.id); if (i < 0) continue;
+        L[i] = ns; hechos++;
+        ML()[sid] = L.filter((x, j) => !(j > i && esAntiguo(x) && x.fuente === ns.fuente && x.etiqueta === ns.etiqueta && x.fecha === ns.fecha));
+      } catch (e) { fallidos.add(old.id); console.warn('Migración de puntos de muestreo:', e.message); }
+      finally { migrando.delete(old.id); }
+    }
+    if (hechos) { const nom = (A.P.sectores.find(s => s.id === sid) || {}).nombre || sid; if (A.bitacora) A.bitacora('suelo', `Regeneró ${hechos} conjunto(s) de puntos de muestreo antiguos de ${nom} en la zona de mayor área`); A.cambio(); A.pintarPuntosMapa(); }
+    return hechos;
+  };
+  /** Al abrir el proyecto: regenera sin abrir el panel los conjuntos antiguos cuyas zonas se pueden reconstruir (mapa de la fecha guardado o capa CEM); el resto se regenera al abrir el sector */
+  A.migrarMuestreoAuto = async function () {
+    const P = A.P; A.temp.pm = { modo: 'mayor', n: 6, nz: 2, sep: 20 }; // el modo repartir solo rige si el usuario lo elige en esta sesión
+    const pend = P.sectores.filter(s => (ML()[s.id] || []).some(esAntiguo)); if (!pend.length) return 0;
+    await Geo.ensureProj4(); let tot = 0;
+    for (const s of pend) {
+      for (const f of [...new Set((ML()[s.id] || []).filter(esAntiguo).map(x => x.fuente + '|' + x.fecha + '|' + x.indice))]) {
+        const [fuente, fecha, indN] = f.split('|'); let ctx = null;
+        try {
+          if (fuente === 'fecha' && P.ndvi && P.ndvi.mapas && P.ndvi.mapas[fecha]) {
+            const ik = Object.keys(root.Engine.INDICES).find(k => root.Engine.INDICES[k].nombre === indN) || 'ndvi', cap = A.capaActual({ fecha, indice: ik }), zs = cap && A.zonasSuaves(cap, 'grupos'), si = cap ? cap.sids.indexOf(s.id) : -1;
+            if (zs && si >= 0 && zs.zonas[si]) ctx = { sid: s.id, nombre: s.nombre, cap, zs, si, tipo: 'fecha', etiqueta: `${cap.D.nombre} · ${fecha}`, fecha };
+          } else if (fuente === 'cem' && P.cem && P.cem.grilla && A.cemDescriptor) {
+            const c = (P.cem.capas || []).find(q => P.cem.grilla.vals[q.id] && (ML()[s.id] || []).some(x => esAntiguo(x) && x.fuente === 'cem' && x.etiqueta.includes(q.nombre)));
+            if (c) { const prev = A.temp.cemSel; A.temp.cemSel = c.id; const cap = A.cemDescriptor(); A.temp.cemSel = prev; const zs = cap && A.zonasSuaves(cap, 'grupos'), si = cap ? cap.sids.indexOf(s.id) : -1;
+              if (zs && si >= 0 && zs.zonas[si]) ctx = { sid: s.id, nombre: s.nombre, cap, zs, si, tipo: 'cem', etiqueta: `Suelo · ${/cem/i.test(c.nombre) ? c.nombre : 'CEM ' + c.nombre}${c.profundidad ? ' (' + c.profundidad + ')' : ''}`, fecha: c.fecha || String(c.importado || new Date().toISOString()).slice(0, 10) }; }
+          }
+        } catch (e) { ctx = null; }
+        if (ctx) tot += await A.migrarMuestreo(ctx);
+      }
+    }
+    if (A.vista === 'campo' || A.vista === 'sectores') A.pintarPuntosMapa();
+    return tot;
   };
 
   /* ---------- Exportación ---------- */
@@ -98,15 +149,19 @@
     if (!box) return; const st = A.temp.pm, sid = sector.id, sets = A.muestreoSets(sid);
     if (!st.act || !sets.some(x => x.id === st.act)) st.act = (sets.find(x => x.ver) || sets[0] || {}).id;
     const set = sets.find(x => x.id === st.act);
+    if (ctx && sets.some(x => esAntiguo(x) && x.fuente === ctx.tipo && !fallidos.has(x.id)) && !box.dataset.migrando) { // v2.16: conjunto antiguo → se regenera en la zona de mayor área
+      box.dataset.migrando = '1';
+      A.migrarMuestreo(ctx).then(n => { delete box.dataset.migrando; if (n) { if (ctx.onPintar) ctx.onPintar(); else A.pintarPuntosMapa(); if (box.isConnected) A.muestreoUI(box, ctx, sector); toast(`${n} conjunto(s) de puntos antiguos regenerado(s) en la zona de mayor área`); } }).catch(() => { delete box.dataset.migrando; });
+    }
     const pintar = () => { A.pintarPuntosMapa(); if (ctx && ctx.onPintar) ctx.onPintar(); else if (A.pm2Pintar) A.pm2Pintar(); };
     const nIn = st.modo === 'zona' ? `<input type="number" data-pm="n" min="1" max="5" step="1" value="${Math.min(5, st.nz)}">` : `<input type="number" data-pm="n" min="1" max="20" step="1" value="${Math.min(20, st.n)}">`;
-    const refs = RF(), tabla = set ? `${set.info ? `<p class="small" data-zmayor><b>${esc(A.lineaZonaMayor(set))}</b>${(set.info.avisos || []).map(a => `<br><span class="sol">${esc(a)}</span>`).join('')}</p>` : ''}<div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>N°</th><th>Zona</th><th>Superficie de la zona</th><th>Latitud</th><th>Longitud</th><th>UTM (huso, este, norte)</th><th>${esc(set.indice || 'Valor')}</th><th></th></tr></thead><tbody>${set.puntos.map(p => `<tr data-pn="${p.n}"><td><b>${p.n}</b></td><td><i class="sw" style="background:${colorZona(p.zona, set.k, set)}"></i>Z${p.zona + 1}</td><td>${n0(p.zonaHa, 2)} ha</td><td>${p.lat.toFixed(6).replace('.', ',')}</td><td>${p.lon.toFixed(6).replace('.', ',')}</td><td>${esc(p.huso)} · ${n0(p.este, 0)} · ${n0(p.norte, 0)}</td><td>${n0(p.valor, 3)}</td><td><button class="btn sm" data-ir="${p.n}">Ir al punto</button></td></tr>`).join('')}</tbody></table></div>
+    const refs = RF(), tabla = set && esAntiguo(set) ? `<p class="small"><span class="sol">Este conjunto se creó con una versión anterior (puntos repartidos por todas las zonas) y no se muestra en el mapa. ${ctx && ctx.tipo === set.fuente ? 'Se está regenerando en la zona de mayor área.' : 'Se regenerará en la zona de mayor área al abrir este sector con zonas de la misma fuente, o toca «Generar de nuevo».'}</span></p>` : set ? `${set.info ? `<p class="small" data-zmayor><b>${esc(A.lineaZonaMayor(set))}</b>${(set.info.avisos || []).map(a => `<br><span class="sol">${esc(a)}</span>`).join('')}</p>` : ''}<div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>N°</th><th>Zona</th><th>Superficie de la zona</th><th>Latitud</th><th>Longitud</th><th>UTM (huso, este, norte)</th><th>${esc(set.indice || 'Valor')}</th><th></th></tr></thead><tbody>${set.puntos.map(p => `<tr data-pn="${p.n}"><td><b>${p.n}</b></td><td><i class="sw" style="background:${colorZona(p.zona, set.k, set)}"></i>Z${p.zona + 1}</td><td>${n0(p.zonaHa, 2)} ha</td><td>${p.lat.toFixed(6).replace('.', ',')}</td><td>${p.lon.toFixed(6).replace('.', ',')}</td><td>${esc(p.huso)} · ${n0(p.este, 0)} · ${n0(p.norte, 0)}</td><td>${n0(p.valor, 3)}</td><td><button class="btn sm" data-ir="${p.n}">Ir al punto</button></td></tr>`).join('')}</tbody></table></div>
       <p class="muted small">Zonas: ${set.zonas.filter(z => set.modo !== 'mayor' || z.cuota || z.colocados).map(z => `Z${z.zona + 1} ${n0(z.areaHa, 2)} ha → ${z.colocados} punto${z.colocados === 1 ? '' : 's'}${z.cuota !== z.colocados ? ` (pedidos ${z.cuota})` : ''}`).join(' · ')}.${set.faltan ? ` <span class="sol">No cupieron ${set.faltan} punto(s) con la separación de ${set.sepM} m.</span>` : ''}</p>
       <div class="row wrap"><button class="btn sm" data-pmx="csv">CSV</button><button class="btn sm" data-pmx="xlsx">Excel</button><button class="btn sm" data-pmx="gpx">GPX</button><button class="btn sm" data-pmx="kml">KML</button>${refs.length && ctx ? '<button class="btn sm" data-pmx="cmp">Comparar con calicatas</button>' : ''}</div><div data-pmcmp></div>` : '';
-    box.innerHTML = `<p class="muted small">Por defecto los puntos van <b>todos en la zona de mayor superficie</b> del sector (la que decide el riego), dentro de su mancha contigua más grande, agrupados, en puntos interiores y con valor cercano a la mediana de la zona; si no caben con la separación pedida se reduce hasta 10 m y se avisa. Las otras opciones: <b>Repartir por todas las zonas</b> (los puntos se reparten entre las zonas según su superficie, mínimo 1 por zona si alcanzan, cada uno en la mancha mayor de su zona) o <b>Por zona</b> (1–5 en cada zona).</p>
+    box.innerHTML = `<p class="muted small">Por defecto los puntos van <b>todos en la zona de mayor superficie</b> del sector (la que decide el riego), dentro de su mancha contigua más grande, agrupados, en puntos interiores y con valor cercano a la mediana de la zona; si no caben con la separación pedida se reduce hasta 10 m y se avisa. Los conjuntos creados con versiones anteriores se regeneran solos así. Las otras opciones, que solo rigen si las eliges tú: <b>Repartir por todas las zonas</b> (los puntos se reparten entre las zonas según su superficie, mínimo 1 por zona si alcanzan, cada uno en la mancha mayor de su zona) o <b>Por zona</b> (1–5 en cada zona).</p>
       <div class="row wrap"><label class="fld inline"><span>Cantidad</span><select data-pm="modo"><option value="mayor" ${st.modo === 'mayor' ? 'selected' : ''}>En la zona de mayor área</option><option value="total" ${st.modo === 'total' ? 'selected' : ''}>Repartir por todas las zonas</option><option value="zona" ${st.modo === 'zona' ? 'selected' : ''}>Por zona</option></select></label><label class="fld inline"><span>${st.modo === 'zona' ? 'Puntos por zona (1–5)' : st.modo === 'mayor' ? 'Puntos en la zona mayor (1–20)' : 'Puntos en el sector (1–20)'}</span>${nIn}</label><label class="fld inline"><span>Separación mínima (m)</span><input type="number" data-pm="sep" min="5" max="300" step="5" value="${st.sep}"></label><button class="btn sm primary" data-pm="gen" ${ctx ? '' : 'disabled'}>${set ? 'Generar de nuevo' : 'Generar puntos'}</button></div>
       ${ctx ? `<p class="muted small">Zonas: ${esc(ctx.etiqueta)}.</p>` : '<p class="muted small">Necesita zonas en pantalla para este sector (calcula el índice o importa CEM).</p>'}
-      ${sets.length ? `<div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Guardados en este sector</th><th>Fecha</th><th>Puntos</th><th>En el mapa</th><th></th></tr></thead><tbody>${sets.map(x => `<tr class="${x.id === st.act ? 'sel' : ''}" data-set="${esc(x.id)}"><td>${esc(x.etiqueta)}</td><td>${esc(x.fecha)}</td><td>${x.puntos.length} (${etqModo(x)}, ≥ ${(x.info && x.info.sepUsadaM) || x.sepM} m)</td><td><input type="checkbox" data-pver="${esc(x.id)}" ${x.ver ? 'checked' : ''}></td><td><button class="icon-btn" data-pdel="${esc(x.id)}" title="Eliminar">×</button></td></tr>`).join('')}</tbody></table></div>` : ''}
+      ${sets.length ? `<div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Guardados en este sector</th><th>Fecha</th><th>Puntos</th><th>En el mapa</th><th></th></tr></thead><tbody>${sets.map(x => `<tr class="${x.id === st.act ? 'sel' : ''}" data-set="${esc(x.id)}"><td>${esc(x.etiqueta)}</td><td>${esc(x.fecha)}</td><td>${x.puntos.length} (${etqModo(x)}, ≥ ${(x.info && x.info.sepUsadaM) || x.sepM} m)${esAntiguo(x) ? ' · <span class="sol">antiguo: se regenera en la zona de mayor área</span>' : ''}</td><td><input type="checkbox" data-pver="${esc(x.id)}" ${x.ver ? 'checked' : ''}></td><td><button class="icon-btn" data-pdel="${esc(x.id)}" title="Eliminar">×</button></td></tr>`).join('')}</tbody></table></div>` : ''}
       ${tabla}`;
     const rd = () => A.muestreoUI(box, ctx, sector);
     $$('[data-pm="modo"]', box).forEach(e => e.onchange = () => { st.modo = e.value; rd(); });

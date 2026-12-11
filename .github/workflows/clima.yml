@@ -11,6 +11,10 @@ on:
         description: "Descargar también los datos diarios"
         type: boolean
         default: false
+      frio:
+        description: "Recalcular horas frío, Utah y GDD de todo el historial (--modo frio)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -29,6 +33,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Horas frío base 7, unidades Utah y GDD base 10 del historial (todo si se pide; si no, solo archivos que aún no los tienen)
+        env:
+          FORZAR_FRIO: ${{ inputs.frio }}
+        run: |
+          if [ "$FORZAR_FRIO" = "true" ]; then
+            python3 scripts/actualizar_clima.py --modo frio
+          else
+            python3 scripts/actualizar_clima.py --modo frio --solo-faltantes
+          fi
       - name: Descargar datos diarios (una vez al día, desde las 09 UTC)
         env:
           FORZAR: ${{ inputs.diario }}

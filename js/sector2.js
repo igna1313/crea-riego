@@ -149,7 +149,7 @@
   /** Pines con número de los conjuntos visibles del sector en el mapa del panel */
   function dibujarPuntos() {
     const st = S(), s = A.spSector(); if (!st || !st.lyrP || !s) return; st.lyrP.clearLayers();
-    A.muestreoSets(s.id).forEach(set => { if (set.ver) A.pinesDe(set, s.nombre, st.lyrP); });
+    A.muestreoSets(s.id).forEach(set => { if (A.muestreoDibujable(set)) A.pinesDe(set, s.nombre, st.lyrP); });
   }
   A.pm2Pintar = dibujarPuntos;
   /** Contexto de zonas del panel para generar puntos: {sid, cap, zs, si, tipo, etiqueta, fecha} */

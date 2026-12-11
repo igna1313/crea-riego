@@ -71,11 +71,12 @@
         <h4>Datos de entrada</h4>
         <table class="tbl compacta"><tbody>
           <tr><td>Variedad del sector</td><td><b>${esc(s.variedad)}</b></td></tr>
-          <tr><td>Fecha de brotación (${esc(s.variedad)})</td><td><input type="date" id="m213-bro" value="${fen.brotacion ? S.fechaEnTemporada(fen.brotacion, P.finca.inicio) : ''}" ${!fen.brotacion ? '' : ''}> <small class="muted">editable por variedad</small></td></tr>
-          <tr><td>Brotación efectiva en el cálculo</td><td><b>${bro ? fd(bro.fecha) : 'aún no ocurre'}</b> <small class="muted">${modoGdd ? 'por umbral de GDD (' + n0((d.umbralesGDD || {})['Brotación'] ?? E.UMBRALES_GDD['Brotación']) + ' GDD desde el 1 de agosto)' : 'por la fecha de la variedad'}</small></td></tr>
+          <tr><td>Fecha de brotación observada (${esc(s.variedad)})</td><td><input type="date" id="m213-obs" value="${esc(fen.brotObs || '')}"> <small class="muted">si la ingresas, manda sobre el cálculo en todas las vistas</small></td></tr>
+          <tr><td>Fecha de brotación prevista (${esc(s.variedad)})</td><td><input type="date" id="m213-bro" value="${fen.brotacion ? S.fechaEnTemporada(fen.brotacion, P.finca.inicio) : ''}" ${!fen.brotacion ? '' : ''}> <small class="muted">solo se usa en «Fechas por variedad»</small></td></tr>
+          <tr><td>Brotación efectiva en el cálculo</td><td><b>${bro ? fd(bro.fecha) : 'aún no ocurre'}</b> <small class="muted">${modoGdd ? (ds.feno ? esc(ds.feno.nota) : '') : 'por la fecha de la variedad'}</small></td></tr>
           <tr><td>Hoy (${fd(dia.fecha)})</td><td>GDD desde brotación: <b>${n0(dia.gddBrot)}</b> · etapa: <b>${esc(dia.etapaFeno)}</b></td></tr>
           <tr><td>Kc vigente</td><td><b>${n0(kcV, 2)}</b> → ETc = ${n0(dia.eto, 2)} × ${n0(kcV, 2)} = <b>${n0(dia.eto * kcV, 2)} mm/día</b></td></tr></tbody></table>
-        ${modoGdd ? `<p class="aviso sol small">Ahora las etapas se calculan por grados-día, por eso la fecha de brotación que escribas se guarda pero <b>no cambia el cálculo</b> hasta que uses fechas por variedad. <button class="btn sm" id="m213-usar-fechas">Usar fechas por variedad</button></p>` : `<p class="muted small">Etapas por «Fechas por variedad»: los GDD parten de la fecha de brotación de la variedad.</p>`}
+        ${modoGdd ? `<p class="muted small">Las etapas se calculan por grados-día desde la brotación (observada, o frío + forzamiento, o 80 GDD desde el inicio). La fecha «prevista» solo cuenta si pasas a fechas por variedad. <button class="btn sm" id="m213-usar-fechas">Usar fechas por variedad</button></p>` : `<p class="muted small">Etapas por «Fechas por variedad»: los GDD parten de la fecha de brotación de la variedad.</p>`}
         <h4>Tabla Kc vs GDD (editable en «Curva Kc vs grados-día», abajo)</h4>
         <div class="tabla-wrap alto-s"><table class="tbl compacta"><thead><tr><th>GDD desde brotación</th><th>Kc</th></tr></thead><tbody>${pts.map((p, i) => { const sig = pts[i + 1], act = dia.gddBrot >= p[0] && (!sig || dia.gddBrot < sig[0]); return `<tr class="${act ? 'sel' : ''}"><td>${n0(p[0])}</td><td>${n0(p[1], 2)}${act ? ' ◀ tramo actual' : ''}</td></tr>`; }).join('')}</tbody></table></div>
       </div><div><h4>Resultado en la temporada</h4><div id="m213-ch-tab"></div></div></div>
@@ -180,6 +181,7 @@
   function enlazarMetodos(box, s) {
     const P = A.P, d = P.demanda;
     const bro = $('#m213-bro', box); if (bro) bro.onchange = () => { const v = s.variedad; d.fenologia[v] = d.fenologia[v] || Object.assign({}, d.fenologia._todas); d.fenologia[v].brotacion = bro.value ? bro.value.slice(5) : ''; A.cambio(); toast('Fecha de brotación de ' + v + ' guardada'); };
+    const obs = $('#m213-obs', box); if (obs) obs.onchange = () => { const v = s.variedad; d.fenologia[v] = d.fenologia[v] || Object.assign({}, d.fenologia._todas, { brotObs: undefined }); d.fenologia[v].brotObs = obs.value || ''; A.cambio(); toast(obs.value ? 'Brotación observada de ' + v + ' guardada: tiene prioridad' : 'Brotación de ' + v + ': se calcula por frío y GDD'); };
     const uf = $('#m213-usar-fechas', box); if (uf) uf.onclick = () => { d.fenoModo = 'fechas'; A.cambio(); toast('Etapas por fechas de cada variedad'); setTimeout(() => { A.vistas.demanda.render($('#view')); A.enlazar($('#view')); }, 200); };
     // IAF: vista previa y guardado
     const leer = () => { const pl = [0, 1, 2, 3].map(p => $$(`[data-pl="${p}"]`, box).map(i => num(i.value)).filter(v => isFinite(v) && v > 0)); return pl; };

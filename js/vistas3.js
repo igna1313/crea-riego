@@ -208,7 +208,9 @@
         ${card('Demanda hídrica', [
           F('ETo', 'Penman-Monteith FAO-56', 'ETo = [0,408Δ(Rn−G) + γ·900/(T+273)·u₂·(es−ea)] / [Δ + γ(1+0,34u₂)]', 'Allen et al. (1998). Si falta Rs se estima por Hargreaves-Samani.'),
           F('ETc', 'Evapotranspiración del cultivo', 'ETc = Kc · ETo', 'FAO-56; Kc tabulado: curva vs GDD desde brotación (Anexo 2, Fidelibus et al., 2022) o valor por etapa.'),
-          F('GDD', 'Tiempo térmico', 'Promedio: máx(0,(Tmáx+Tmín)/2 − Tb) · Modificado · Seno simple · Triángulo simple', 'Tb = 10 °C; acumulado desde el 1 de agosto. Etapas: brotación 80, floración 350, cuaje 450, envero 850, madurez 1200 GDD (Paredes et al., 2025).'),
+          F('GDD', 'Tiempo térmico', 'Promedio: máx(0,(Tmáx+Tmín)/2 − Tb) · Modificado · Seno simple · Triángulo simple', 'Tb = 10 °C. Etapas: brotación 80, floración 350, cuaje 450, envero 850, madurez 1200 GDD (Paredes et al., 2025); desde v2.16 las fases posteriores cuentan los GDD desde la fecha de brotación de la variedad (observada, o frío + forzamiento, o 80 GDD desde el inicio si no hay datos de frío).'),
+          F('Horas frío', 'Frío invernal (base 7 °C)', 'HF = nº de horas con T ≤ 7 °C entre el 1 de mayo y el 31 de agosto', 'Weinberger (1950). Brotación = día en que, cumplido el requerimiento de frío de la variedad, se acumulan los GDD de forzamiento (80 por defecto). Requerimientos en Demanda y Kc.'),
+          F('Utah', 'Unidades de frío Utah', 'Por hora: T ≤ 1,4 → 0 · 1,5–2,4 → 0,5 · 2,5–9,1 → 1 · 9,2–12,4 → 0,5 · 12,5–15,9 → 0 · 16–18 → −0,5 · > 18 → −1', 'Richardson et al. (1974). La acumulación no baja de 0.'),
           F('Ec. 3', 'Área foliar', 'AF = 17,184 · LBP − 325,03', 'Costanza et al. (2004). Se aplica por brote (cm²) y se multiplica por los brotes de la planta.'),
           F('Ec. 4', 'Índice de área foliar', 'IAF = AF / superficie de suelo', 'Watson (1947). 2,2 × 0,8 = 1,76 m² por planta.'),
           F('Ec. 5', 'Kc por IAF', 'Kc = 0,54 · IAF + 0,16', 'Munitz et al. (2019).'),
@@ -234,7 +236,7 @@
           <dt>NLL · CCS · PR</dt><dd>Nivel de lleno, capacidad de campo sonda y punto de recarga: líneas de gestión del riego inteligente.</dd>
           <dt>RDC</dt><dd>Riego deficitario controlado: menos agua en etapas fenológicas no críticas.</dd>
           <dt>RDS</dt><dd>Riego deficitario sostenido: fracción constante de la ETc.</dd>
-          <dt>GDD</dt><dd>Grados-día: Σ máx(0, Tmedia − 10 °C) desde brotación.</dd></dl>`)}</div>
+          <dt>GDD</dt><dd>Grados-día: Σ máx(0, Tmedia − 10 °C) desde brotación.</dd><dt>Horas frío / Utah</dt><dd>Frío invernal acumulado (≤ 7 °C; unidades Utah de Richardson) que libera la dormancia de las yemas; fija la fecha de brotación junto con los GDD de forzamiento.</dd></dl>`)}</div>
         ${card('Formatos de archivo aceptados', `<div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Dato</th><th>Columnas mínimas</th><th>Ejemplo</th></tr></thead><tbody>
           <tr><td>Clima diario u horario</td><td>fecha, (hora), tmax/tmin o temperatura, hr, radiación, viento, lluvia, (eto)</td><td><code>2025-10-01;24,1;9,3;62;21,4;1,8;0;4,2</code></td></tr>
           <tr><td>Sonda de capacitancia</td><td>fecha y hora + humedad por profundidad (% vol) o suma (mm)</td><td><code>01/10/2025 13:00;28,1;30,4;31,2</code></td></tr>

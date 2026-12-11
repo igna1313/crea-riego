@@ -294,6 +294,151 @@
     const e = fenologiaDia(fecha, 0, fen, { fenoModo: 'fechas' }); return FENO_S[e] === 'S0' ? 'S1' : FENO_S[e];
   }
 
+  /* ---------------------------------------------------------------
+     Frío invernal y brotación unificada (v2.16)
+     Horas frío base 7 °C (Weinberger) y unidades Utah (Richardson et al., 1974) vienen de los sensores de CEAZA-Met
+     (shf7, sufu) o se calculan de la serie horaria en scripts/actualizar_clima.py; llegan como hf7 y utah en cada día de clima.
+     --------------------------------------------------------------- */
+  /** Requerimientos de frío por variedad (horas frío ≤ 7,2 °C hasta superar la endodormancia, Anzanello et al., 2018: Chardonnay 136, Merlot 298, Cabernet Sauvignon 392).
+   *  Para las demás variedades no hay un valor varietal publicado con consenso: se usa 225 h, el punto medio del rango de 50–400 h de Vitis vinifera (Dokoozlian, 1999). Todo es editable. */
+  const FRIO_DEF = {
+    usar: true, metodo: 'hf7', ini: '05-01', fin: '08-31', forzGDD: 80,
+    req: { hf7: { 'Chardonnay': 136, 'Merlot': 298, 'Cabernet Sauvignon': 392, '_otra': 225 }, utah: {} }, forz: {}
+  };
+  const FRIO_FUENTES = [
+    'Anzanello, R., Fialho, F. B. y Santos, H. P. (2018). Chilling requirements and dormancy evolution in grapevine buds. Ciência e Agrotecnologia 42(4): 364–371. Chardonnay 136, Merlot 298 y Cabernet Sauvignon 392 horas frío (≤ 7,2 °C) para superar la endodormancia (50 % de brotación).',
+    'Dokoozlian, N. K. (1999). Chilling temperature and duration interact on the budbreak of «Perlette» grapevine cuttings. HortScience 34(6): 1054–1056. Vitis vinifera: entre 50 y 400 horas bajo 7 °C según genotipo y condiciones.',
+    'Kovaleski, A. P., Reisch, B. I. y Londo, J. P. (2018). Deacclimation kinetics as a quantitative phenotype for delineating the dormancy transition and thermal efficiency for budbreak in Vitis species. AoB Plants 10: ply066. Plantea que el requerimiento de frío puede ser mucho más parecido entre genotipos de lo que se creía.',
+    'Richardson, E. A., Seeley, S. D. y Walker, D. R. (1974). A model for estimating the completion of rest for «Redhaven» and «Elberta» peach trees. HortScience 9: 331–332 (modelo Utah). Weinberger, J. H. (1950). Chilling requirements of peach varieties. Proc. Am. Soc. Hortic. Sci. 56: 122–128 (horas bajo 7,2 °C).'
+  ];
+  const FRIO_NOTA = 'No hay consenso sobre el requerimiento de frío de las variedades de vid: depende del método (esquejes o yemas aisladas), del criterio (50 % de brotación), del modelo de frío (horas, Utah, porciones) y del sitio, y los valores publicados para una misma variedad varían mucho. Solo Chardonnay, Merlot y Cabernet Sauvignon tienen un valor varietal medido con horas ≤ 7,2 °C; para las demás se usa un valor genérico. No hay valores en unidades Utah con respaldo para vid: si prefieres Utah, ingresa tu propio valor. Tómalos como punto de partida y reemplázalos por observaciones propias (fecha de brotación observada).';
+  const FECHA_RE = /^\d{4}-\d{2}-\d{2}$/;
+  const frioCfg = cfg => { const f = (cfg && cfg.frio) || {}; return Object.assign({}, FRIO_DEF, f, { req: { hf7: Object.assign({}, FRIO_DEF.req.hf7, (f.req || {}).hf7), utah: Object.assign({}, (f.req || {}).utah) }, forz: Object.assign({}, f.forz) }); };
+  /** Requerimiento (h o unidades Utah) de una variedad; null si no hay valor */
+  function frioReq(frio, variedad, criterio) { const t = (frio.req || {})[criterio] || {}, v = +(t[variedad] != null && t[variedad] !== '' ? t[variedad] : t._otra); return isFinite(v) && v > 0 ? v : null; }
+  /** Año del período de frío de la temporada que parte en `inicio` (mayo–agosto del año en que comienza, o del anterior si parte antes de mayo) */
+  const anioFrio = (inicio, frio) => +inicio.slice(0, 4) - (+inicio.slice(5, 7) < +frio.ini.slice(0, 2) ? 1 : 0);
+  /**
+   * Frío diario y acumulado en el período (ini–fin del año `anio`). dias = días de clima crudos {fecha, hf7, utah}.
+   * Horas frío: suma de hf7. Utah: suma diaria con piso en 0 (la acumulación no baja de 0, como en la mayoría de las implementaciones).
+   * Devuelve {filas: [{fecha, hf, utah, hfAc, utahAc, faltan}], ultimo (último día con dato), faltan, hf, utah}
+   */
+  function frioAcumulado(dias, anio, frio) {
+    const M = new Map((dias || []).map(d => [d.fecha, d])), ini = `${anio}-${frio.ini}`, fin = `${anio}-${frio.fin}`, fechas = rangeDays(ini, fin);
+    const H = fechas.map(f => { const d = M.get(f); return d && esNum(d.hf7) ? d.hf7 : null; }), U = fechas.map(f => { const d = M.get(f); return d && esNum(d.utah) ? d.utah : null; });
+    // huecos interiores cortos (≤ 7 días seguidos con valor a ambos lados): se rellenan con el promedio de los días vecinos y se cuentan como estimados
+    const rellenar = arr => {
+      let est = 0;
+      for (let i = 0; i < arr.length; i++) {
+        if (arr[i] != null) continue; let j = i; while (j < arr.length && arr[j] == null) j++;
+        const n = j - i, izq = i > 0 ? arr[i - 1] : null, der = j < arr.length ? arr[j] : null;
+        if (izq != null && der != null && n <= 7) { for (let q = i; q < j; q++) arr[q] = (izq + der) / 2; est += n; }
+        i = j;
+      }
+      return est;
+    };
+    const orig = fechas.map((f, i) => H[i] != null || U[i] != null), estH = rellenar(H), estU = rellenar(U);
+    let hf = 0, ut = 0, falt = 0, ultimo = null;
+    const filas = fechas.map((f, i) => {
+      const okH = H[i] != null, okU = U[i] != null;
+      if (okH) hf += H[i]; if (okU) ut = Math.max(0, ut + U[i]);
+      if (!okH && !okU) falt++; else ultimo = f;
+      return { fecha: f, hf: okH ? H[i] : null, utah: okU ? U[i] : null, hfAc: hf, utahAc: ut, faltan: falt, estimado: !orig[i] && (okH || okU) };
+    });
+    return { filas, ultimo, faltan: falt, estimados: Math.max(estH, estU), hf, utah: ut };
+  }
+  /** GDD de un día de clima crudo (o de la serie); null si no se puede calcular */
+  function gddDeDia(d, gcfg) {
+    if (!d) return null; if (esNum(d.gdd)) return d.gdd;
+    const g = gddDia(d.tmax, d.tmin, gcfg); if (esNum(g)) return g;
+    const tm = esNum(d.tmed) ? d.tmed : null; return tm != null ? Math.max(0, tm - ((gcfg && gcfg.tb) ?? 10)) : null;
+  }
+  /**
+   * Fecha de brotación de una variedad, única para todas las vistas. Prioridad:
+   *  1) 'manual': fecha observada (demanda.fenologia[variedad].brotObs), siempre manda.
+   *  2) 'frio': se cumple el requerimiento de frío (horas frío o Utah) y desde el día siguiente se acumulan los GDD base 10 de forzamiento (80 por defecto) hasta brotación.
+   *  3) 'gdd80': método anterior, GDD de brotación (80) acumulados desde el inicio de la temporada; se usa si no hay datos de frío suficientes (se explica en `nota`).
+   * P = proyecto para el motor (P.clima.dias crudos, P.demanda, P.finca); clima = serie de la temporada (con proyección).
+   * Devuelve {variedad, fecha, metodo, criterio, req, forz, frioCumplido, frioAcum, gddPrev (GDD desde la brotación hasta el día anterior al inicio), nota}.
+   */
+  function brotacionVariedad(P, clima, variedad) {
+    const cfg = P.demanda || {}, fenAll = cfg.fenologia || {}, fen = fenAll[variedad] || fenAll._todas || {}, frio = frioCfg(cfg), U = Object.assign({}, UMBRALES_GDD, cfg.umbralesGDD || {}), gcfg = cfg.gdd;
+    const inicio = P.finca.inicio, raw = (P.clima && P.clima.dias) || [], res = { variedad, fecha: null, metodo: 'gdd80', criterio: null, req: null, forz: null, frioCumplido: null, frioAcum: null, gddPrev: 0, nota: '' };
+    const CM = new Map(clima.map(d => [d.fecha, d])), RM = new Map(raw.map(d => [d.fecha, d]));
+    const fin = fen.brotObs && FECHA_RE.test(fen.brotObs) ? fen.brotObs : null;
+    let decidido = false;
+    if (fin) { Object.assign(res, { fecha: fin, metodo: 'manual', nota: 'Fecha de brotación observada, ingresada por el usuario (tiene prioridad sobre el cálculo).' }); decidido = true; }
+    let motivo = '';
+    if (!decidido && frio.usar !== false) {
+      const anio = anioFrio(inicio, frio), ac = frioAcumulado(raw, anio, frio);
+      let crit = frio.metodo === 'utah' ? 'utah' : 'hf7', req = frioReq(frio, variedad, crit);
+      if (crit === 'utah' && !req) { crit = 'hf7'; req = frioReq(frio, variedad, 'hf7'); motivo = 'No hay un requerimiento en unidades Utah para esta variedad: se usan horas frío. '; }
+      const k = crit === 'hf7' ? 'hfAc' : 'utahAc', uni = crit === 'hf7' ? 'h' : 'unidades Utah', i = req ? ac.filas.findIndex(x => x.fecha <= (ac.ultimo || '') && x[k] >= req) : -1, nF = ac.filas.length, ultF = ac.filas[nF - 1].fecha;
+      res.criterio = crit; res.req = req; const m0 = motivo;
+      let iUso = i, insuf = false; // iUso = índice del día en que se libera la dormancia; insuf = el frío del año no alcanzó
+      if (!req) motivo += 'No hay requerimiento de frío para esta variedad. ';
+      else if (!ac.ultimo) motivo += `No hay datos de ${crit === 'hf7' ? 'horas frío' : 'Utah'} entre el ${ac.filas[0].fecha} y el ${ultF} (la estación debe entregar hf7/utah; vuelve a descargar el clima). `;
+      else if (i < 0 && ac.faltan > Math.max(3, 0.06 * nF) && ac.ultimo < ultF) motivo += `El período de frío aún no termina (datos hasta el ${ac.ultimo}; acumulado ${n1(ac.filas.filter(x => x.fecha <= ac.ultimo).pop()[k])} de ${req} ${uni}). `;
+      else if (i < 0 && ac.faltan > Math.max(3, 0.06 * nF)) motivo += `Faltan ${ac.faltan} días de datos de frío en el período y el requerimiento no se alcanza con los que hay. `;
+      else if (i >= 0 && ac.filas[i].faltan > Math.max(3, 0.06 * (i + 1))) motivo += `Faltan ${ac.filas[i].faltan} días de datos de frío antes de cumplir el requerimiento (máximo tolerado ${Math.max(3, Math.floor(0.06 * (i + 1)))}). `;
+      else { if (i < 0) { iUso = nF - 1; insuf = true; } }
+      if (iUso >= 0 && motivo === m0) {
+        // el invierno completo no alcanzó el requerimiento: se asume liberada la dormancia el último día del período (la brotación se retrasa) y se avisa
+        const forz = +(frio.forz[variedad] > 0 ? frio.forz[variedad] : frio.forzGDD) || U['Brotación'], fAcum = ac.filas[iUso][k];
+        let a = 0, fecha = null, falt = 0, f = addDays(ac.filas[iUso].fecha, 1);
+        const fMax = clima.length ? clima[clima.length - 1].fecha : inicio;
+        for (; f <= fMax; f = addDays(f, 1)) {
+          const g = f < inicio ? gddDeDia(RM.get(f), gcfg) : gddDeDia(CM.get(f), gcfg);
+          if (g == null) { falt++; continue; }
+          a += g; if (a >= forz) { fecha = f; break; }
+        }
+        const tb = (gcfg && gcfg.tb) ?? 10;
+        if (fecha && falt <= 5) Object.assign(res, { fecha, metodo: 'frio', forz, frioCumplido: insuf ? null : ac.filas[iUso].fecha, frioInsuf: insuf, frioAcum: fAcum,
+          nota: insuf ? `El frío del año (${n1(fAcum)} de ${req} ${uni}) no alcanza el requerimiento: se asume liberada la dormancia el ${ac.filas[iUso].fecha} (último día del período, la brotación se retrasa) y desde ahí ${forz} GDD base ${tb} °C de forzamiento hasta la brotación. ${m0}`.trim()
+            : `Frío cumplido el ${ac.filas[iUso].fecha} (${n1(fAcum)} ${uni} ≥ ${req}); luego ${forz} GDD base ${tb} °C de forzamiento hasta la brotación. ${m0}`.trim() });
+        else motivo += fecha ? `Faltan ${falt} días de temperatura en el forzamiento. ` : `Tras liberarse la dormancia (${ac.filas[iUso].fecha}) no se completan los ${forz} GDD de forzamiento dentro de la temporada. `;
+      }
+    } else if (!decidido && frio.usar === false) motivo = 'El cálculo por frío está desactivado. ';
+    if (res.metodo !== 'manual' && res.metodo !== 'frio') {
+      let acc = 0; const d0 = clima.find(d => { acc += esNum(d.gdd) ? d.gdd : 0; return acc >= U['Brotación']; });
+      Object.assign(res, { metodo: 'gdd80', fecha: d0 ? d0.fecha : null, nota: `${motivo}Se usa el método anterior: ${U['Brotación']} GDD acumulados desde el ${inicio}.`.trim() });
+    }
+    if (res.fecha && res.fecha < inicio) { let g = 0; for (let f = res.fecha; f < inicio; f = addDays(f, 1)) { const v = gddDeDia(RM.get(f), gcfg); if (v != null) g += v; } res.gddPrev = g; }
+    return res;
+  }
+  const n1 = v => (Math.round(v * 10) / 10).toString();
+  /** GDD acumulados desde la brotación, día a día de `clima` (con el método 'gdd80' equivale a GDD desde el inicio − umbral de brotación) */
+  function gddDesdeBrotacion(clima, fv, U) {
+    let acc = 0, accB = fv.gddPrev || 0;
+    return clima.map(d => {
+      const g = esNum(d.gdd) ? d.gdd : 0; acc += g;
+      if (fv.metodo === 'gdd80') return Math.max(0, acc - U['Brotación']);
+      if (!fv.fecha || d.fecha < fv.fecha) return 0;
+      accB += g; return accB;
+    });
+  }
+  /** Etapa del día por GDD desde la brotación (umbrales de la planilla: floración 350, cuaje 450, envero 850, madurez 1200 menos los 80 de brotación) */
+  function etapaDesdeBrotacion(fecha, accB, fv, U) {
+    if (!fv.fecha || fecha < fv.fecha) return 'Dormancia';
+    let e = 'Brotación'; ['Floración', 'Cuaje', 'Envero', 'Madurez'].forEach(k => { if (accB >= U[k] - U['Brotación']) e = k; });
+    return e;
+  }
+  /** Fechas estimadas de las fases de una variedad: {Brotación, Floración, Cuaje, Envero, Madurez} (null si no se alcanzan en la temporada) */
+  function fasesVariedad(clima, fv, U) {
+    const accB = gddDesdeBrotacion(clima, fv, U), out = { 'Brotación': fv.fecha }, gdd = { 'Brotación': 0 };
+    ['Floración', 'Cuaje', 'Envero', 'Madurez'].forEach(k => { const req = U[k] - U['Brotación'], i = fv.fecha ? clima.findIndex((d, j) => d.fecha >= fv.fecha && accB[j] >= req) : -1; out[k] = i >= 0 ? clima[i].fecha : null; gdd[k] = req; });
+    return { fechas: out, gddDesdeBrot: gdd };
+  }
+  const _fenoCache = new WeakMap();
+  /** Brotación y fases de todas las variedades (las de los sectores y las de la tabla de fenología), calculadas una vez por serie de clima */
+  function fenologiaPorVariedad(P, clima) {
+    const cfg = P.demanda || {}, clave = JSON.stringify([cfg.frio, cfg.umbralesGDD, cfg.gdd, Object.entries(cfg.fenologia || {}).map(([v, f]) => [v, f && f.brotObs]), P.finca.inicio, P.sectores.map(s => s.variedad)]), hit = _fenoCache.get(clima);
+    if (hit && hit.clave === clave && hit.n === ((P.clima && P.clima.dias) || []).length) return hit.r;
+    const U = Object.assign({}, UMBRALES_GDD, cfg.umbralesGDD || {}), vars = [...new Set((P.sectores || []).map(s => s.variedad).filter(Boolean).concat(Object.keys(cfg.fenologia || {}).filter(v => v !== '_todas')))], r = {};
+    vars.concat(['_todas']).forEach(v => { const fv = brotacionVariedad(P, clima, v), fa = fasesVariedad(clima, fv, U); r[v] = Object.assign(fv, { fases: fa.fechas, gddDesdeBrot: fa.gddDesdeBrot }); });
+    _fenoCache.set(clima, { clave, n: ((P.clima && P.clima.dias) || []).length, r }); return r;
+  }
+
   /** Reglas por defecto según el proyecto (Shellie 2019; Kar et al. 2025; Basile et al. 2012) */
   function reglasDefecto() {
     return {
@@ -415,16 +560,20 @@
       const s = opts.metodoForzado ? Object.assign({}, s0, { metodoKc: opts.metodoForzado }) : (KC_PROGRAMA.includes(s0.kcPrograma) ? Object.assign({}, s0, { metodoKc: s0.kcPrograma }) : s0);
       const ea = esNum(+s.ea) && +s.ea > 0 ? +s.ea : (cfg.ea ?? 0.9), cu = esNum(+s.cu) && +s.cu > 0 ? +s.cu : (cfg.cu ?? 0.9), es = esNum(+s.es) && +s.es > 0 ? +s.es : (cfg.es ?? 1);
       const efTotal = ea * cu * es;
-      const fen = (cfg.fenologia || {})[s.variedad] || (cfg.fenologia || {})['_todas'] || {};
+      let fen = (cfg.fenologia || {})[s.variedad] || (cfg.fenologia || {})['_todas'] || {};
+      if (fen.brotObs && FECHA_RE.test(fen.brotObs)) fen = Object.assign({}, fen, { brotacion: fen.brotObs }); // la fecha observada manda también en el modo por fechas
       const modoGdd = (cfg.fenoModo || 'gdd') === 'gdd';
       const U = Object.assign({}, UMBRALES_GDD, cfg.umbralesGDD || {});
+      // v2.16: una sola fecha de brotación por variedad (observada > frío + forzamiento > 80 GDD desde el inicio); el resto de las etapas cuentan GDD desde ella
+      const fv = modoGdd ? (opts.feno && opts.feno[s.variedad]) || (fenologiaPorVariedad(P, clima)[s.variedad] || fenologiaPorVariedad(P, clima)._todas) : null, accBr = fv ? gddDesdeBrotacion(clima, fv, U) : null;
       let acc = 0, accBrot = 0, brotado = false;
-      const dias = clima.map(d => {
+      const dias = clima.map((d, di) => {
         acc += esNum(d.gdd) ? d.gdd : 0;
-        const feno = fenologiaDia(d.fecha, acc, fen, cfg);
+        let feno = modoGdd ? etapaDesdeBrotacion(d.fecha, accBr[di], fv, U) : fenologiaDia(d.fecha, acc, fen, cfg);
+        if (modoGdd && fen.cosecha && d.fecha >= fen.cosecha && cfg.usarCosecha) feno = 'Postcosecha';
         if (!brotado && feno !== 'Dormancia') brotado = true;
         if (brotado) accBrot += esNum(d.gdd) ? d.gdd : 0;
-        const gddBrot = modoGdd ? Math.max(0, acc - U['Brotación']) : accBrot;
+        const gddBrot = modoGdd ? accBr[di] : accBrot;
         const k = kcDia({ cfg, sector: s, fecha: d.fecha, feno, gddBrot });
         const et = FENO_S[feno];
         const pct = pctEstrategia(estrategia || cfg.estrategia || 'completo', s.variedad, et, cfg.reglas);
@@ -457,7 +606,7 @@
         const etcMax = Math.max(...ds.map(d => d.etcAj));
         return { etapa: f, dias: ds.length, desde: ds[0].fecha, hasta: ds[ds.length - 1].fecha, riegos: nR, frecuencia: nR ? ds.length / nR : null, tiempoRiego: suelo.umbral / (pp * efTotal), tiempoDiario: etcMax / (pp * efTotal), etcMedia: mean(ds.map(d => d.etcAj)), etcMax, kc: mean(ds.map(d => d.kc)) };
       }).filter(Boolean);
-      return { id: s.id, nombre: s.nombre, variedad: s.variedad, area, semanas: semS, dias, suelo, porEtapa, efTotal, pp, totalMm: sum(semS.map(w => w.db)), totalM3: sum(semS.map(w => w.m3)) };
+      return { id: s.id, nombre: s.nombre, variedad: s.variedad, feno: fv, area, semanas: semS, dias, suelo, porEtapa, efTotal, pp, totalMm: sum(semS.map(w => w.db)), totalM3: sum(semS.map(w => w.m3)) };
     });
     const totalSem = sem.map((w, i) => sum(sectores.map(s => s.semanas[i].m3)));
     return { semanas: sem, sectores, totalSem, total: sum(totalSem), efTotal: sectores.length ? mean(sectores.map(s => s.efTotal)) : (cfg.ea ?? 0.9) * (cfg.cu ?? 0.9) * (cfg.es ?? 1) };
@@ -1288,7 +1437,7 @@
     const opt = P.programa && P.programa.aplicarOptimizacion !== false;
     const prog = programa(P, dem, opt ? optim.factores : null, opt ? optim.factoresSem : null);
     const cap = capacidad(P, prog);
-    const R = { clima, of, estrategias, dem, sim, optim, prog, capacidad: cap, semanas: dem.semanas };
+    const R = { clima, of, estrategias, dem, sim, optim, prog, capacidad: cap, semanas: dem.semanas, feno: fenologiaPorVariedad(P, clima) };
     R.recomendaciones = recomendaciones(P, R);
     return R;
   }
@@ -1688,7 +1837,7 @@
   const API = {
     iso, ms, addDays, diffDays, doy, month, daysInMonth, rangeDays, fmtCorta, MESES, parseFecha, num, clamp, sum, mean, sd, quantile, interp,
     Ra, etoPM, etoHoraria, u2From, evapValiantzas, evapVolumen, completarDia, serieTemporada, pef,
-    afBrote, iaf, kcIAF, kcNDVI, INDICES, INDICES_CLAVES, bandasIndices, calcIndices, statsIndice, interpolarIDW, etapa, ETAPAS, FENO, FENO_S, UMBRALES_GDD, GDD_METODOS, gddDia, fenologiaDia, kcTabulado, valorEnFecha, sueloSector, balanceSuelo, turnoMes, reglasDefecto, pctEstrategia, kcDia, ppSistema, semanas, demanda,
+    afBrote, iaf, kcIAF, kcNDVI, INDICES, INDICES_CLAVES, bandasIndices, calcIndices, statsIndice, interpolarIDW, etapa, ETAPAS, FENO, FENO_S, UMBRALES_GDD, GDD_METODOS, gddDia, fenologiaDia, FRIO_DEF, FRIO_FUENTES, FRIO_NOTA, frioCfg, frioReq, frioAcumulado, anioFrio, brotacionVariedad, gddDesdeBrotacion, etapaDesdeBrotacion, fasesVariedad, fenologiaPorVariedad, kcTabulado, valorEnFecha, sueloSector, balanceSuelo, turnoMes, reglasDefecto, pctEstrategia, kcDia, ppSistema, semanas, demanda,
     ofertaCanalDia, ofertaPozoDia, oferta, ofertaResumen, simular, optimizar, programa, capacidad,
     kmeans, silhouette, ckmeans1d, silueta1D, suavizarPix, estandarizar, clusterAuto, idw, zonasSectores, agruparSectores, PALETAS, colorPaleta, clasesPresentes, kMaxClases, suavizarZonas, resumenZonas, bordesZonas, gaussNorm, bilineal, remuestrearBilineal, umbralesMedias, clasificarUmbrales, sieve, puntoInteriorGrilla,
     claveCelda, mediasPorZona, etiquetasSuaves, distSegmento, distBorde, filtrarMargen, dilatarMascara, pctNubes, apilarTemporada, zonasTemporada, rampaDivergente, diferenciaCampos, puntosMuestreo, areaAnillo, simplificarDP, vectorizarZonas, laminaZona,

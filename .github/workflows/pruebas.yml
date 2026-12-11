@@ -24,6 +24,10 @@ jobs:
         run: node test/engine.test.js > /dev/null && echo "motor ok"
       - name: ETo horaria y archivos horarios (v2.8)
         run: node test/v28.test.js
+      - name: Frío invernal, brotación unificada y migración del muestreo (v2.16)
+        run: node test/v216.test.js > /dev/null && echo "v2.16 ok"
+      - name: Script de clima (sintaxis)
+        run: python3 -m py_compile scripts/actualizar_clima.py scripts/validar_frio.py && echo "py ok"
       - name: Actualización automática de Sentinel-2 (v2.10)
         run: node test/auto.test.js
       - name: Versión y archivos sin conexión

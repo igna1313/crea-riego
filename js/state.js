@@ -60,6 +60,7 @@
         sueloDef: { cc: 28, pmp: 14, da: 1.35, prof: 400, mad: 0.3 },
         pef: { umbral: 5, factor: 0.8 },
         ea: 0.9, cu: 0.85, es: 1.0,
+        frio: JSON.parse(JSON.stringify(E.FRIO_DEF)), // v2.16: frío invernal (horas frío / Utah), requerimientos por variedad y GDD de forzamiento
         fenologia: {
           'Chardonnay': { brotacion: '09-05', cuaja: '11-10', envero: '01-10', cosecha: '02-25' },
           'Pinot Noir': { brotacion: '09-10', cuaja: '11-15', envero: '01-12', cosecha: '03-01' },
@@ -233,7 +234,7 @@
     if (N.puntosRefVer != null && !esObj(N.puntosRefVer)) N.puntosRefVer = {};
     if (N.muestreo != null) {
       const m = esObj(N.muestreo) ? N.muestreo : {}; N.muestreo = {};
-      Object.keys(m).slice(0, 500).forEach(sid => { if (!Array.isArray(m[sid]) || ['__proto__', 'constructor', 'prototype'].includes(sid)) return; N.muestreo[txt(sid, 20)] = m[sid].filter(x => esObj(x) && Array.isArray(x.puntos)).slice(0, 12).map(x => ({ id: txt(x.id, 20), sid: txt(x.sid, 20), fecha: txt(x.fecha, 12), creado: txt(x.creado, 12), fuente: txt(x.fuente, 12), etiqueta: txt(x.etiqueta, 120), indice: txt(x.indice, 40), epsg: num(x.epsg), modo: x.modo === 'zona' ? 'zona' : x.modo === 'mayor' ? 'mayor' : 'total', n: num(x.n, 1), sepM: num(x.sepM, 20), k: num(x.k, 2), ver: !!x.ver, faltan: num(x.faltan, 0),
+      Object.keys(m).slice(0, 500).forEach(sid => { if (!Array.isArray(m[sid]) || ['__proto__', 'constructor', 'prototype'].includes(sid)) return; N.muestreo[txt(sid, 20)] = m[sid].filter(x => esObj(x) && Array.isArray(x.puntos)).slice(0, 12).map(x => ({ id: txt(x.id, 20), sid: txt(x.sid, 20), fecha: txt(x.fecha, 12), creado: txt(x.creado, 12), fuente: txt(x.fuente, 12), etiqueta: txt(x.etiqueta, 120), indice: txt(x.indice, 40), epsg: num(x.epsg), modo: x.modo === 'zona' ? 'zona' : x.modo === 'mayor' ? 'mayor' : 'total', gen: num(x.gen, 0), usr: x.usr === true, n: num(x.n, 1), sepM: num(x.sepM, 20), k: num(x.k, 2), ver: !!x.ver, faltan: num(x.faltan, 0),
         info: esObj(x.info) ? { zona: num(x.info.zona, 0), areaHa: num(x.info.areaHa, 0), pctSector: num(x.info.pctSector, 0), manchaHa: num(x.info.manchaHa, 0), sepPedidaM: num(x.info.sepPedidaM, 20), sepUsadaM: num(x.info.sepUsadaM, 20), avisos: (Array.isArray(x.info.avisos) ? x.info.avisos : []).slice(0, 5).map(a => txt(a, 240)) } : undefined,
         colores: esObj(x.colores) ? Object.fromEntries(Object.entries(x.colores).slice(0, 12).filter(([k, v]) => /^#[0-9a-f]{6}$/i.test(v)).map(([k, v]) => [txt(k, 3), v])) : undefined,
         zonas: (Array.isArray(x.zonas) ? x.zonas : []).filter(esObj).slice(0, 12).map(z => ({ zona: num(z.zona, 0), areaHa: num(z.areaHa, 0), cuota: num(z.cuota, 0), colocados: num(z.colocados, 0), nManchas: num(z.nManchas, 0), manchaHa: num(z.manchaHa, 0) })),

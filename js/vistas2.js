@@ -130,11 +130,13 @@
       const o = $('[data-out="resumen"]', el); if (!o) return;
       const P = A.P, R = A.R, dias = P.clima.dias || [];
       const cl = R.clima, real = cl.filter(d => d.origen.startsWith('real')).length;
-      let gdd = 0; const gddAc = cl.map(d => { if (d.fecha >= S.fechaEnTemporada((P.demanda.fenologia._todas || {}).brotacion || '09-15', P.finca.inicio)) gdd += d.gdd || 0; return gdd; });
+      // v2.16: la misma fecha de brotación que usan todas las vistas (observada, frío + forzamiento o 80 GDD); ya no una fecha fija
+      const fU = A.fenoPrincipal ? A.fenoPrincipal() : null, gU = A.gddDesdeBrotUnificada ? A.gddDesdeBrotUnificada(cl) : null;
+      const gddAc = gU ? gU.acum : cl.map(() => 0), gdd = gddAc.length ? gddAc[gddAc.length - 1] : 0;
       const meses = mesesTemp();
       o.innerHTML = `<div class="kpis">
         <div class="kpi eto">${ico('clima')}<div><small>ETo de la temporada</small><b>${n0(E.sum(cl.map(d => d.eto)))} mm</b><span>${real} días con datos reales · ${cl.length - real} proyectados</span></div></div>
-        <div class="kpi sol">${ico('demanda')}<div><small>Grados-día acumulados (base 10)</small><b>${n0(gdd)} °C·d</b><span>desde brotación</span></div></div>
+        <div class="kpi sol">${ico('demanda')}<div><small>Grados-día acumulados (base 10)</small><b>${n0(gdd)} °C·d</b><span>desde brotación${fU && fU.fecha ? ': ' + fU.fecha.slice(8, 10) + '-' + fU.fecha.slice(5, 7) + '-' + fU.fecha.slice(0, 4) + ' (' + esc(fU.nombre) + ', ' + ({ manual: 'observada', frio: 'frío + forzamiento', gdd80: '80 GDD' }[fU.metodo] || '') + ')' : ''}</span></div></div>
         <div class="kpi agua">${ico('agua')}<div><small>Precipitación temporada</small><b>${n0(E.sum(cl.map(d => d.pp || 0)))} mm</b><span>incluye eventos atípicos</span></div></div>
         <div class="kpi">${ico('historico')}<div><small>Datos cargados</small><b>${n0(dias.length)} días</b><span>${dias.length ? dias[0].fecha + ' → ' + dias[dias.length - 1].fecha : 'sin datos'}${P.clima.fuente ? ' · ' + esc(P.clima.fuente) : ''}</span></div></div></div>
         ${dias.length ? '' : '<div class="aviso sol">Aún no hay datos de clima: la demanda se está calculando con una curva típica del Limarí. Descarga la estación virtual o importa tu estación.</div>'}
