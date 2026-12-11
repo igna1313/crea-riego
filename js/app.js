@@ -355,8 +355,8 @@
   A.salir = async () => { await Auth.salir(); A.user = null; location.hash = ''; pantallaLogin(); };
 
   function logo(sz) {
-    const u = 'g' + Math.random().toString(36).slice(2, 7);
-    return `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" class="logo"><defs><linearGradient id="${u}a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3CC6E0"/><stop offset="1" stop-color="#1F8FB8"/></linearGradient><linearGradient id="${u}b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7DDB9A"/><stop offset="1" stop-color="#2E9E6B"/></linearGradient></defs><rect width="64" height="64" rx="18" fill="#EAF8F0"/><path d="M32 9c8 9.5 12.5 16 12.5 22a12.5 12.5 0 0 1-25 0C19.5 25 24 18.5 32 9z" fill="url(#${u}a)"/><path d="M22 53c0-10 6.5-16 17-16 0 10-6 16-17 16z" fill="url(#${u}b)"/><path d="M22 53l9-9" stroke="#fff" stroke-width="2" stroke-linecap="round"/><circle cx="28" cy="27" r="3" fill="#fff" opacity=".7"/></svg>`;
+    // marca plana: gota de agua en azul petróleo con un pámpano (sarmiento) en arcilla
+    return `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" class="logo" role="img" aria-label="CREA RIEGO"><path d="M32 6c9 10.5 15 18.5 15 27a15 15 0 0 1-30 0C17 24.500 23 16.500 32 6z" fill="#0F5C6E"/><path d="M32 48V30" stroke="#fff" stroke-width="2.600" stroke-linecap="round" fill="none"/><path d="M32 38c-6 0-9.500-3.500-9.500-9 6 0 9.500 3.500 9.500 9z" fill="#fff"/><path d="M32 33c5 0 8-2.800 8-7.500-5 0-8 2.800-8 7.500z" fill="#E4EFF1"/><path d="M12 56h40" stroke="#9C4A3C" stroke-width="3.500" stroke-linecap="round"/></svg>`;
   }
   A.logo = logo;
 

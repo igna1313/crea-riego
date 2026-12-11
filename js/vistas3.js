@@ -112,7 +112,7 @@
       const x = R.semanas.map(w => w.corta), xf = R.semanas.map(w => `${w.label} · ${w.inicio}`);
       const c1 = $('[data-out="ch1"]', el);
       if (c1) C.chart(c1, { x, xFull: xf, height: 320, yLabel: 'm³/semana', y2Label: 'm³ en tranque', unit: 'm³', stacked: true, series: [
-        { name: 'Oferta (canal + pozo)', type: 'bar', color: '#BDE7F3', values: op.rows.map(r => r.canal + r.pozo) },
+        { name: 'Oferta (canal + pozo)', type: 'bar', color: '#A9CCD8', values: op.rows.map(r => r.canal + r.pozo) },
         { name: 'Referencia ETc', type: 'line', color: COL.demanda, width: 2.6, values: ref },
         { name: 'Optimizado propuesto', type: 'line', color: COL.riego, width: 3.2, values: op.rows.map(r => r.riego) },
         { name: 'Ajustado por productor', type: 'line', color: COL.pozo, dash: '6 4', values: simAj.rows.map(r => r.riego) },
@@ -187,7 +187,7 @@
         card('Déficit acumulado semanal', `<div id="ch-h2"></div>${cmp.ttest ? `<p class="muted small">Prueba t de Student pareada (déficit semanal histórico vs propuesto, n = ${cmp.ttest.gl + 1} semanas): t = ${n0(cmp.ttest.t, 2)}, gl = ${cmp.ttest.gl}, p = ${n0(cmp.ttest.p, 4)}. ${cmp.ttest.p < 0.05 ? 'Diferencia significativa (p < 0,05).' : 'Sin diferencia significativa.'}</p>` : ''}`);
       $('#ref-h').onchange = e => { A.temp.refHist = e.target.value; this.salidas(el); };
       const x = R.semanas.map(w => w.corta);
-      C.chart($('#ch-h1'), { x, height: 280, yLabel: 'm³/semana', unit: 'm³', series: [{ name: 'Histórico', type: 'bar', color: '#C9D6D1', values: hist }, { name: 'Demanda referencia', type: 'line', color: COL.demanda, values: ref }, { name: 'Propuesto plataforma', type: 'line', color: COL.riego, width: 3, values: prop }] });
+      C.chart($('#ch-h1'), { x, height: 280, yLabel: 'm³/semana', unit: 'm³', series: [{ name: 'Histórico', type: 'bar', color: '#CFCBC2', values: hist }, { name: 'Demanda referencia', type: 'line', color: COL.demanda, values: ref }, { name: 'Propuesto plataforma', type: 'line', color: COL.riego, width: 3, values: prop }] });
       C.chart($('#ch-h2'), { x, height: 240, yLabel: 'mm acumulados', unit: 'mm', fmtDec: 1, series: [{ name: 'Histórico', type: 'area', color: COL.deficit, values: cmp.filas.map(f => mm(f.acH)) }, { name: 'Plataforma', type: 'area', color: COL.riego, values: cmp.filas.map(f => mm(f.acP)) }] });
     }
   };
