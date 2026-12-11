@@ -42,7 +42,7 @@ function FASES(x) { const f = x.fases; assert(f['Brotación'] === x.fecha && f['
 
 // 4) sin datos de frío (clima propio / sintético): método anterior, 80 GDD desde el inicio, y lo dice; resultado idéntico al motor anterior
 { const dias = []; for (let k = 0; k < 400; k++) { const f = E.addDays('2026-01-01', k); dias.push({ fecha: f, tmin: 4 + 10 * Math.sin((k - 100) / 58), tmax: 16 + 12 * Math.sin((k - 100) / 58), eto: 3 }); }
-  const P = proyecto(dias, '2026-08-01', ['Malbec']), cl = clima(P), F = E.fenologiaPorVariedad(P, cl);
+  const P = proyecto(dias, '2026-08-01', ['Malbec'], q => { q.demanda.frio = Object.assign({}, q.demanda.frio, { ventana: { ini: '01-01', fin: '12-31' } }); }), cl = clima(P), F = E.fenologiaPorVariedad(P, cl); // sin la ventana regional de v2.17.1, para comparar con el motor anterior
   assert.strictEqual(F.Malbec.metodo, 'gdd80'); assert(/80 GDD/.test(F.Malbec.nota) && /datos de/.test(F.Malbec.nota), F.Malbec.nota);
   let acc = 0; const legacy = cl.find(d => (acc += d.gdd) >= 80).fecha; assert.strictEqual(F.Malbec.fecha, legacy);
   const D = E.demanda(P, cl, 'completo'), dias2 = D.sectores[0].dias; let a2 = 0;
