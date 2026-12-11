@@ -110,24 +110,60 @@
   /* ============================================================
      C) Si el agua no alcanza: prioridad de sectores, RDC/RDS y apagado
      ============================================================ */
-  const PESOS_DEF = { etapa: 3, valor: 2, vigor: 1, edad: 1, eficiencia: 1 };
+  const PESOS_DEF = { rend: 4, valorM3: 4, etapa: 3, valor: 2, vigor: 1, edad: 1, eficiencia: 1 };
+  /**
+   * Ky de la vid (FAO-33, Doorenbos y Kassam 1979, Tabla 1: vid, Ky total = 0,85; valores por etapa de la ficha «Grape» de FAO Land & Water,
+   * derivada de FAO-33/FAO-66: inicial 0,20 · desarrollo 0,70 · mediados 0,85 · final 0,40). Se asignan a las etapas de la plataforma:
+   * S1 Brotación → cuaje = promedio de inicial y desarrollo (0,45); S2 Cuaje → envero = mediados de temporada (0,85);
+   * S3 Envero → cosecha = final de temporada (0,40); S4 Postcosecha = 0 (no afecta el rendimiento de la temporada). Editables.
+   */
+  const KY_DEF = { S1: 0.45, S2: 0.85, S3: 0.4, S4: 0, total: 0.85 };
+  /**
+   * Función de respuesta al agua FAO-33: 1 − Ya/Ym = Ky·(1 − ETa/ETc). Con etapas se pondera por la ETc de cada una:
+   * 1 − Ya/Ym = Σ Kyᵢ·(ETcᵢ − ETaᵢ) / Σ ETcᵢ  (con una sola etapa es exactamente la fórmula de FAO-33). Etapa sin Ky → Ky total.
+   * etapas: { S1:{etc, eta}, … } (en cualquier unidad común, p. ej. m³). Devuelve { perdida (0–1), ya (Ya/Ym) }.
+   */
+  function perdidaFAO33(etapas, ky) {
+    ky = Object.assign({}, KY_DEF, ky || {}); const es = Object.entries(etapas || {}), tot = sum(es.map(([, e]) => +e.etc || 0));
+    if (!(tot > 0)) return { perdida: 0, ya: 1 };
+    const p = sum(es.map(([k, e]) => { const kk = esNum(+ky[k]) && ky[k] !== '' && ky[k] !== null ? +ky[k] : +ky.total; return kk * Math.max(0, (+e.etc || 0) - Math.min(+e.eta || 0, +e.etc || 0)); })) / tot;
+    const per = Math.max(0, Math.min(1, p)); return { perdida: per, ya: 1 - per };
+  }
+  /** Rendimiento esperado del sector (kg/ha): el de la temporada; si falta, el promedio de hasta 3 temporadas históricas. { kgHa, fuente, hist[], histProm } */
+  function rendimientoSector(sec, precioKg) {
+    const r = (sec && sec.rend213) || {}, hist = (r.hist || []).map(Number).filter(x => esNum(x) && x > 0).slice(0, 3), prom = hist.length ? mean(hist) : NaN;
+    const kg = esNum(+r.kgHa) && r.kgHa !== '' && r.kgHa !== null && +r.kgHa > 0 ? +r.kgHa : NaN;
+    const kgHa = esNum(kg) ? kg : prom, precio = esNum(+precioKg) && precioKg !== '' && precioKg !== null && +precioKg > 0 ? +precioKg : NaN;
+    return { kgHa, fuente: esNum(kg) ? 'esperado de la temporada' : esNum(prom) ? 'promedio de ' + hist.length + ' temporada' + (hist.length > 1 ? 's' : '') + ' histórica' + (hist.length > 1 ? 's' : '') : '', hist, histProm: prom, precio };
+  }
   /**
    * D: demanda (E.demanda) con estrategia 'completo'; P: proyecto del motor (reglas RDC/RDS en P.demanda.reglas).
    * i0..i1: semanas incluidas; oferta: m³ brutos disponibles en el período.
-   * opts: {pesos, valorVariedad:{var:n}, piso (fracción, def. 0,35 = RDS post-envero), anioActual}
+   * opts: {pesos, valorVariedad:{var:n}, precio:{var:CLP/kg}, ky:{S1..S4,total}, piso (fracción, def. 0,35 = RDS post-envero), anioActual}
    * Devuelve { prioridad[], pasos[], sectores[] (con m3Completo, m3Rdc, m3Rds, m3Final, frac, estado, color, ahorro, porque), resumen }
    */
   function planAguaEscasa(P, D, i0, i1, oferta, opts) {
     opts = opts || {};
     const pesos = Object.assign({}, PESOS_DEF, opts.pesos || {}), piso = opts.piso ?? 0.35, reglas = P.demanda.reglas;
-    const valor = Object.assign({}, opts.valorVariedad || {});
+    const valor = Object.assign({}, opts.valorVariedad || {}), precios = opts.precio || {}, ky = Object.assign({}, KY_DEF, opts.ky || {});
     const anio = opts.anioActual || +(P.finca.inicio || '2025').slice(0, 4);
     const rg = k => Array.from({ length: i1 - i0 + 1 }, (_, j) => k(i0 + j));
     const ef = D.sectores.map(s => s.efTotal), efMin = Math.min(...ef), efMax = Math.max(...ef);
     const ndv = D.sectores.map(s => { const sec = (P.sectores || []).find(x => x.id === s.id) || {}; const ser = (sec.ndviSerie || []).filter(p => esNum(p.ndvi)); return ser.length ? ser[ser.length - 1].ndvi : NaN; });
     const nMin = Math.min(...ndv.filter(esNum)), nMax = Math.max(...ndv.filter(esNum));
+    // rendimiento, producción e ingreso esperados por sector (la demanda de TODA la temporada da los m³ de agua del año)
+    const rendI = D.sectores.map(s => {
+      const sec = (P.sectores || []).find(x => x.id === s.id) || {}, r = rendimientoSector(sec, precios[s.variedad]), m3Temp = sum(s.semanas.map(w => w.m3));
+      const prodKg = esNum(r.kgHa) ? r.kgHa * s.area : NaN, ingreso = esNum(prodKg) && esNum(r.precio) ? prodKg * r.precio : NaN;
+      return Object.assign(r, { areaHa: s.area, prodKg, prodT: prodKg / 1000, ingreso, m3Temp, kgM3: m3Temp > 0 ? prodKg / m3Temp : NaN, clpM3: m3Temp > 0 ? ingreso / m3Temp : NaN });
+    });
+    const maxKg = Math.max(...rendI.map(r => r.kgHa).filter(esNum), 0), maxClpM3 = Math.max(...rendI.map(r => r.clpM3).filter(esNum), 0);
+    const avisos = [], sinRend = D.sectores.filter((s, k) => !esNum(rendI[k].kgHa)).map(s => s.nombre), sinPrecio = D.sectores.filter((s, k) => esNum(rendI[k].kgHa) && !esNum(rendI[k].precio)).map(s => s.nombre);
+    if (sinRend.length === D.sectores.length) avisos.push('Faltan los datos de rendimiento de todos los sectores: la prioridad usa solo los demás criterios y no se estima la pérdida de rendimiento.');
+    else if (sinRend.length) avisos.push('Sin datos de rendimiento: ' + sinRend.join(', ') + '. Esos sectores se puntúan solo con los demás criterios y el apagado se ordena por prioridad, sin estimar pérdida.');
+    if (sinPrecio.length) avisos.push('Sin precio (CLP/kg) para: ' + sinPrecio.join(', ') + '. No se calcula el valor (CLP) de esos sectores' + (sinPrecio.length === D.sectores.length - sinRend.length ? '; la pérdida se expresa en kg.' : '.'));
     const filas = D.sectores.map((s, k) => {
-      const sec = (P.sectores || []).find(x => x.id === s.id) || {};
+      const sec = (P.sectores || []).find(x => x.id === s.id) || {}, rd = rendI[k];
       const ws = rg(i => s.semanas[i]);
       const m3Completo = sum(ws.map(w => w.m3));
       // % de la ETc de cada semana según RDC / RDS (reglas de la tesis; si la ETc es 0 la semana pesa 0)
@@ -143,12 +179,28 @@
       const edad = esNum(+sec.anioPlantacion) && +sec.anioPlantacion > 1900 ? anio - +sec.anioPlantacion : NaN;
       const sEdad = esNum(edad) ? Math.max(0.3, Math.min(1, 1 - (edad - 3) / 15)) : 0.65;
       const sEf = efMax > efMin ? (s.efTotal - efMin) / (efMax - efMin) : 0.5;
-      const sc = { etapa: sEtapa, valor: sValor, vigor: sVigor, edad: sEdad, eficiencia: sEf };
-      const W = sum(Object.values(pesos)), score = W > 0 ? sum(Object.keys(sc).map(q => sc[q] * (pesos[q] || 0))) / W : 0;
-      return { id: s.id, nombre: s.nombre, variedad: s.variedad, areaHa: s.area, etapas: etapasSem, pctEtapa, scores: sc, edad, ndvi: ndv[k], ef: s.efTotal, prioridad: score, m3Completo, m3Rdc, m3Rds };
+      const sRend = esNum(rd.kgHa) && maxKg > 0 ? rd.kgHa / maxKg : NaN, sValM3 = esNum(rd.clpM3) && maxClpM3 > 0 ? rd.clpM3 / maxClpM3 : NaN;
+      const sc = { rend: sRend, valorM3: sValM3, etapa: sEtapa, valor: sValor, vigor: sVigor, edad: sEdad, eficiencia: sEf };
+      // los criterios sin dato (NaN) no cuentan: el promedio se hace con los pesos de los que sí tienen dato
+      const usados = Object.keys(sc).filter(q => esNum(sc[q])), W = sum(usados.map(q => pesos[q] || 0)), score = W > 0 ? sum(usados.map(q => sc[q] * (pesos[q] || 0))) / W : 0;
+      // etapas (S1–S4): ETc de toda la temporada y de las semanas del período con riego completo / RDC / RDS (para la pérdida FAO-33)
+      const etapaDe = w => w.etapa || 'S1', et = { todo: {}, comp: {}, rdc: {}, rds: {} }, ac = (o, e, v) => { o[e] = (o[e] || 0) + v; };
+      s.semanas.forEach(w => ac(et.todo, etapaDe(w), w.m3));
+      ws.forEach(w => { ac(et.comp, etapaDe(w), w.m3); ac(et.rdc, etapaDe(w), w.m3 * pct('rdc', w) / 100); ac(et.rds, etapaDe(w), w.m3 * pct('rds', w) / 100); });
+      return { id: s.id, nombre: s.nombre, variedad: s.variedad, areaHa: s.area, etapas: etapasSem, pctEtapa, scores: sc, edad, ndvi: ndv[k], ef: s.efTotal, prioridad: score, m3Completo, m3Rdc, m3Rds, rend: rd, et };
     });
     const T = k => sum(filas.map(f => f[k]));
     const pasos = [];
+    // pérdida de rendimiento FAO-33 de un sector si en el período recibe m3 (el resto de la temporada se riega completo).
+    // perfil = cómo se reparte el agua entre etapas: riego completo, RDC o RDS (el que gasta menos); al recortar más se reduce proporcionalmente.
+    const perfilDe = (f, modo) => modo === 'completo' ? f.et.comp : modo === 'rdc' ? f.et.rdc : (f.m3Rds < f.m3Rdc ? f.et.rds : f.et.rdc);
+    const perdidaDe = (f, modo, m3) => {
+      const per = perfilDe(f, modo), tot = sum(Object.values(per)), sc = tot > 0 ? Math.max(0, Math.min(1, m3 / tot)) : 0, es = {};
+      Object.keys(f.et.todo).forEach(e => { es[e] = { etc: f.et.todo[e], eta: f.et.todo[e] - (f.et.comp[e] || 0) + (per[e] || 0) * sc }; });
+      const r = perdidaFAO33(es, ky), kg = r.perdida * f.rend.prodKg; return { pct: r.perdida, kg, clp: kg * f.rend.precio };
+    };
+    const todosRend = filas.every(f => esNum(f.rend.kgHa)), todosPrecio = todosRend && filas.every(f => esNum(f.rend.precio)), unidad = todosPrecio ? 'clp' : todosRend ? 'kg' : null;
+    let ordenPor = 'prioridad';
     let modo, alloc;
     if (oferta >= T('m3Completo') - 1e-6) { modo = 'completo'; alloc = filas.map(f => f.m3Completo); pasos.push({ paso: 0, txt: 'La oferta cubre la demanda bruta completa: todos los sectores con riego completo.', m3: T('m3Completo') }); }
     else {
@@ -162,14 +214,21 @@
         else {
           modo = 'recorte'; alloc = minimo.slice();
           let falta = sum(alloc) - oferta;
-          const orden = filas.map((f, k) => k).sort((a, b) => filas[a].prioridad - filas[b].prioridad || a - b);
+          const porPrior = filas.map((f, k) => k).sort((a, b) => filas[a].prioridad - filas[b].prioridad || a - b);
+          // con datos de rendimiento: se recorta primero donde se pierde menos valor (o kg) por cada m³ que se libera; si no, de menor a mayor prioridad
+          const minKs = filas.map((f, k) => Math.min(alloc[k], f.m3Completo * piso));
+          const tasa = (k, desde, hasta) => { const f = filas[k], ahorra = desde - hasta; if (ahorra <= 1e-6) return Infinity; const a = perdidaDe(f, modo, desde), b = perdidaDe(f, modo, hasta); return (b[unidad] - a[unidad]) / ahorra; };
+          const ordenar = fn => unidad ? porPrior.slice().sort((a, b) => fn(a) - fn(b) || porPrior.indexOf(a) - porPrior.indexOf(b)) : porPrior;
+          const orden = ordenar(k => tasa(k, alloc[k], minKs[k])), orden2 = ordenar(k => tasa(k, minKs[k], 0));
+          filas.forEach((f, k) => { f.tasaRecorte = tasa(k, alloc[k], minKs[k]); f.tasaApagado = tasa(k, minKs[k], 0); });
+          if (unidad) { ordenPor = unidad === 'clp' ? 'pérdida de valor por m³' : 'pérdida de kg por m³'; pasos.push({ paso: 2.5, txt: 'Orden de recorte: primero los sectores que pierden menos ' + (unidad === 'clp' ? 'valor (CLP)' : 'rendimiento (kg)') + ' por cada m³ que liberan (función FAO-33), después de aplicar el RDC/RDS de la tesis.', m3: 0 }); }
           // 3a) reducir hasta el piso (fracción mínima de la demanda completa) empezando por la menor prioridad
           for (const k of orden) { if (falta <= 1e-6) break; const minK = Math.min(alloc[k], filas[k].m3Completo * piso), cut = Math.min(falta, alloc[k] - minK); if (cut > 1e-6) { alloc[k] -= cut; falta -= cut; filas[k].accion = 'reducido'; } }
           if (falta > 1e-6) pasos.push({ paso: 3, txt: 'Reducir sectores de menor prioridad hasta un mínimo de ' + Math.round(piso * 100) + ' % de su demanda: no basta, faltan ' + Math.round(falta).toLocaleString('es-CL') + ' m³.', m3: falta });
           else pasos.push({ paso: 3, txt: 'Reducir sectores de menor prioridad hasta un mínimo de ' + Math.round(piso * 100) + ' % de su demanda: alcanza.', m3: 0 });
           // 3b) apagar de menor a mayor prioridad
-          for (const k of orden) { if (falta <= 1e-6) break; const cut = Math.min(falta, alloc[k]); if (cut > 1e-6) { alloc[k] -= cut; falta -= cut; filas[k].accion = alloc[k] <= 1e-6 ? 'apagado' : 'reducido'; } }
-          if (falta <= 1e-6 && orden.some(k => alloc[k] <= 1e-6)) pasos.push({ paso: 4, txt: 'Apagar temporalmente, de menor a mayor prioridad: ' + orden.filter(k => alloc[k] <= 1e-6).map(k => filas[k].nombre).join(', ') + '.', m3: 0 });
+          for (const k of orden2) { if (falta <= 1e-6) break; const cut = Math.min(falta, alloc[k]); if (cut > 1e-6) { alloc[k] -= cut; falta -= cut; filas[k].accion = alloc[k] <= 1e-6 ? 'apagado' : 'reducido'; } }
+          if (falta <= 1e-6 && orden2.some(k => alloc[k] <= 1e-6)) pasos.push({ paso: 4, txt: 'Apagar temporalmente, ' + (unidad ? 'de menor a mayor pérdida por m³ liberado: ' : 'de menor a mayor prioridad: ') + orden2.filter(k => alloc[k] <= 1e-6).map(k => filas[k].nombre).join(', ') + '.', m3: 0 });
         }
       }
     }
@@ -177,12 +236,15 @@
       f.m3Final = Math.max(0, alloc[k]); f.frac = f.m3Completo > 0 ? f.m3Final / f.m3Completo : 1; f.ahorro = f.m3Completo - f.m3Final;
       f.estado = f.m3Completo <= 0 ? 'completo' : f.m3Final <= 1e-6 ? 'apagado' : f.frac >= 0.995 ? 'completo' : 'deficitario';
       f.color = { completo: '#2e9d5b', deficitario: '#e6b422', apagado: '#d1453b' }[f.estado];
+      const pd = perdidaDe(f, modo, f.m3Final), rd = f.rend, fmt = v => Math.round(v).toLocaleString('es-CL');
+      f.perdida = { pct: pd.pct, kg: esNum(rd.prodKg) ? pd.kg : NaN, clp: esNum(rd.ingreso) ? pd.clp : NaN, kgM3: f.ahorro > 1e-6 && esNum(rd.prodKg) ? pd.kg / f.ahorro : NaN, clpM3: f.ahorro > 1e-6 && esNum(rd.ingreso) ? pd.clp / f.ahorro : NaN };
+      const txtRend = esNum(rd.kgHa) ? ` Rendimiento ${fmt(rd.kgHa)} kg/ha (${fmt(rd.prodT * 1000 / 1000)} t esperadas${esNum(rd.clpM3) ? ', ' + fmt(rd.clpM3) + ' CLP por m³ de agua' : ''}); pérdida estimada FAO-33 ${(pd.pct * 100).toFixed(1).replace('.', ',')} %${esNum(rd.prodKg) ? ' = ' + fmt(pd.kg) + ' kg' : ''}${esNum(rd.ingreso) ? ' = $' + fmt(pd.clp) : ''}${esNum(f.perdida.clpM3) ? ' ($' + fmt(f.perdida.clpM3) + ' por m³ liberado)' : esNum(f.perdida.kgM3) ? ' (' + f.perdida.kgM3.toFixed(2).replace('.', ',') + ' kg por m³ liberado)' : ''}.` : ' Sin datos de rendimiento: no se estima la pérdida.';
       const base = modo === 'completo' ? 'riego completo' : modo === 'rdc' ? 'RDC de ' + f.variedad : modo === 'rds' ? 'RDC/RDS (el menor)' : 'RDC/RDS y recorte por prioridad';
-      f.porque = f.estado === 'apagado' ? `Se apaga: es de las menores prioridades (${r2(f.prioridad, 2)}) y el agua no alcanza ni con RDC/RDS y piso de ${Math.round(piso * 100)} %.`
-        : f.estado === 'deficitario' ? `Recibe ${Math.round(f.frac * 100)} % de su demanda (${base}); prioridad ${r2(f.prioridad, 2)}.` : `Riego completo; prioridad ${r2(f.prioridad, 2)}${modo !== 'completo' ? ' (etapa crítica o alta prioridad)' : ''}.`;
+      f.porque = (f.estado === 'apagado' ? `Se apaga: ${unidad && modo === 'recorte' ? 'pierde de los menores ' + (unidad === 'clp' ? 'valor' : 'kg') + ' por cada m³ que libera' : 'es de las menores prioridades'} (prioridad ${r2(f.prioridad, 2)}) y el agua no alcanza ni con RDC/RDS y piso de ${Math.round(piso * 100)} %.`
+        : f.estado === 'deficitario' ? `Recibe ${Math.round(f.frac * 100)} % de su demanda (${base}); prioridad ${r2(f.prioridad, 2)}.` : `Riego completo; prioridad ${r2(f.prioridad, 2)}${modo !== 'completo' ? ' (etapa crítica o alta prioridad)' : ''}.`) + txtRend;
     });
-    const resumen = { modo, oferta, completo: T('m3Completo'), rdc: T('m3Rdc'), rds: T('m3Rds'), final: T('m3Final'), ahorro: T('m3Completo') - T('m3Final'), faltante: Math.max(0, T('m3Final') - oferta), nApagados: filas.filter(f => f.estado === 'apagado').length, nDef: filas.filter(f => f.estado === 'deficitario').length };
-    return { filas: filas.slice().sort((a, b) => b.prioridad - a.prioridad), pasos, resumen, pesos, piso };
+    const resumen = { modo, oferta, completo: T('m3Completo'), rdc: T('m3Rdc'), rds: T('m3Rds'), final: T('m3Final'), ahorro: T('m3Completo') - T('m3Final'), faltante: Math.max(0, T('m3Final') - oferta), ordenPor, ingresoEsp: sum(filas.map(f => f.rend.ingreso).filter(esNum)), prodT: sum(filas.map(f => f.rend.prodT).filter(esNum)), perdidaKg: sum(filas.map(f => f.perdida.kg).filter(esNum)), perdidaClp: sum(filas.map(f => f.perdida.clp).filter(esNum)), conRend: filas.filter(f => esNum(f.rend.kgHa)).length, nApagados: filas.filter(f => f.estado === 'apagado').length, nDef: filas.filter(f => f.estado === 'deficitario').length };
+    return { filas: filas.slice().sort((a, b) => b.prioridad - a.prioridad), pasos, resumen, pesos, piso, ky, avisos };
   }
 
   /* ============================================================
@@ -374,7 +436,7 @@
     return o;
   }
 
-  const API = { lbpDeMedicion, marcoSector, iafMedicion, iafHistorial, iafEnFecha, ndviImagenes, ndviIntervalos, ndviSemanal, planAguaEscasa, PESOS_DEF, serieSumado, capasApiladas, eventosSonda, lineasGestion, kcsSemanal, frecuenciaRiego, leerCsvDropControl, prorrataComunicado, canalDia, pozoDia, costoPozo, evapMensual, balanceOferta, histPromedio, realesTemporada, temporadaDe };
+  const API = { lbpDeMedicion, marcoSector, iafMedicion, iafHistorial, iafEnFecha, ndviImagenes, ndviIntervalos, ndviSemanal, planAguaEscasa, PESOS_DEF, KY_DEF, perdidaFAO33, rendimientoSector, serieSumado, capasApiladas, eventosSonda, lineasGestion, kcsSemanal, frecuenciaRiego, leerCsvDropControl, prorrataComunicado, canalDia, pozoDia, costoPozo, evapMensual, balanceOferta, histPromedio, realesTemporada, temporadaDe };
   Object.assign(E, API);
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof window !== 'undefined' ? window : globalThis);
