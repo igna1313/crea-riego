@@ -159,6 +159,7 @@
     P.ndvi.ultimaFecha = fechas[fechas.length - 1];
     // sonda sintética (Sector 9), temporada anterior, horaria
     const son = { id: uid(), nombre: 'Sonda S9 (ejemplo)', sectorId: P.sectores[8].id, archivo: 'ejemplo', unidad: 'mm' };
+    const PESOS_SONDA = [0.22, 0.2, 0.18, 0.16, 0.14, 0.1]; // reparto del perfil entre 6 profundidades (ejemplo sintético)
     const lect = []; let mm = 120; let t0 = Date.UTC(y0 - 1, 9, 1);
     for (let h = 0; h < 24 * 150; h++) {
       const t = t0 + h * 3600000, f = E.iso(t), j = E.doy(f), x = Math.cos(2 * Math.PI * (j - 15) / 365);
@@ -167,9 +168,9 @@
       mm -= etHora;
       if (hr === 22 && Math.floor(h / 24) % 3 === 0) mm += 9;
       if (mm > 128) mm -= (mm - 128) * 0.25;
-      lect.push({ t, mm: +(mm + (R() - 0.5) * 0.15).toFixed(2) });
+      { const tot = +(mm + (R() - 0.5) * 0.15).toFixed(2); lect.push({ t, mm: tot, p: PESOS_SONDA.map(w => +(tot * w).toFixed(2)) }); }
     }
-    son.lecturas = lect;
+    son.lecturas = lect; son.columnas = ['Sensor 10 cm', 'Sensor 20 cm', 'Sensor 30 cm', 'Sensor 40 cm', 'Sensor 50 cm', 'Sensor 60 cm']; son.esp = 100;
     P.sondas.push(son);
     return P;
   }

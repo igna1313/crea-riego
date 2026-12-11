@@ -354,9 +354,9 @@
       if (!m) return;
       const esp = (E.num(m.extra.esp) || 10) * 10;
       const lect = [];
-      t.rows.forEach(r => { const ts = E.parseFecha(m.hora >= 0 ? `${r[m.fecha]} ${r[m.hora]}` : r[m.fecha]); if (!ts) return; const vs = m.cols.map(c => E.num(r[c])); if (vs.some(v => !isFinite(v))) return; const mm = m.extra.unidad === 'mm' ? E.sum(vs) : E.sum(vs.map(v => v / 100 * esp)); lect.push({ t: ts, mm: +mm.toFixed(2) }); });
+      t.rows.forEach(r => { const ts = E.parseFecha(m.hora >= 0 ? `${r[m.fecha]} ${r[m.hora]}` : r[m.fecha]); if (!ts) return; const vs = m.cols.map(c => E.num(r[c])); if (vs.some(v => !isFinite(v))) return; const mm = m.extra.unidad === 'mm' ? E.sum(vs) : E.sum(vs.map(v => v / 100 * esp)); lect.push({ t: ts, mm: +mm.toFixed(2), p: vs.map(v => +(m.extra.unidad === 'mm' ? v : v / 100 * esp).toFixed(2)) }); });
       if (lect.length < 48) return toast('Muy pocas lecturas válidas (' + lect.length + '). Revisa las columnas.', 'error');
-      P.sondas.push({ id: S.uid(), nombre: m.extra.nombre || 'Sonda', sectorId: m.extra.sector, archivo: f.name, unidad: 'mm', lecturas: lect.sort((a, b) => a.t - b.t), columnas: m.cols.map(c => t.headers[c]) });
+      P.sondas.push({ id: S.uid(), nombre: m.extra.nombre || 'Sonda', sectorId: m.extra.sector, archivo: f.name, unidad: 'mm', lecturas: lect.sort((a, b) => a.t - b.t), columnas: m.cols.map(c => t.headers[c]), esp, unidadOrigen: m.extra.unidad });
       A.procesarSondas(); A.cambio(); this.render($('#view')); A.enlazar($('#view'));
       toast(`${lect.length.toLocaleString('es-CL')} lecturas importadas`);
     },

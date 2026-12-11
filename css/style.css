@@ -505,3 +505,25 @@ body.solo-lectura .leaflet-pm-toolbar { pointer-events: none; opacity: .55; }
 .tabs-mapa a.on { background: #fff; color: var(--verde); box-shadow: var(--sh); }
 .tabs-mapa + .view { padding-top: 14px; }
 @media (max-width: 700px) { .tabs-mapa { padding: 12px 14px 0; } .tabs-mapa a { padding: 8px 11px; font-size: .82rem; } }
+
+/* ---- v2.13: métodos de demanda, agua escasa, sondas tipo DropControl, balance de oferta ---- */
+.que-muestra { background: var(--agua-s); border-left: 3px solid var(--agua); border-radius: 8px; padding: 7px 11px; margin: 4px 0 10px; font-size: .86rem; color: var(--ink2); }
+.alto-s { max-height: 300px; overflow: auto; }
+.tbl tr.apagada td { color: var(--muted); }
+.tbl tr.sel td { background: var(--verde-s); }
+.iaf-pls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 8px 0; }
+.iaf-pl { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 8px; background: var(--bg2); border-radius: 10px; }
+.iaf-pl b { width: 100%; font-size: .8rem; }
+.iaf-pl input { width: 62px; padding: 5px 6px; }
+.mapa-sec { width: 100%; max-height: 420px; background: var(--bg2); border-radius: 12px; }
+.mapa-sec-t { font: 800 12px sans-serif; fill: #fff; text-anchor: middle; paint-order: stroke; stroke: rgba(0,0,0,.45); stroke-width: 2.5px; }
+.mapa-sec-t.s { font-weight: 600; font-size: 11px; }
+.leyenda-sec { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; font-size: .82rem; }
+.leyenda-sec i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.dc-wrap { position: relative; }
+.dc-wrap .ch-tip { position: absolute; display: none; pointer-events: none; }
+.dc-lineas { margin-top: 6px; }
+.ch-grid.v { stroke-opacity: .5; }
+.card details.mt, #m213 details.mt { margin-top: 10px; }
+@media (max-width: 800px) { .iaf-pls { grid-template-columns: 1fr; } }
+.t213 input { width: 100%; min-width: 90px; padding: 5px 7px; } .t213 input[type=checkbox] { width: auto; min-width: 0; }
