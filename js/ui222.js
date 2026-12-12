@@ -190,4 +190,12 @@
       if (G.map && h.contains(G.map.getContainer()) && !h.querySelector('.map-load') && g && g.getLayers && g.getLayers().length) { clearInterval(t); setTimeout(() => { try { G.map.invalidateSize(); G.encuadrar(); } catch (e) { /* mapa liberado */ } }, 250); }
     }, 250);
   };
+  /* ===== P14c · coma o punto decimal en los campos numéricos, según el idioma del navegador ===== */
+  const SEP = (1.5).toLocaleString(root.navigator && navigator.language || 'es-CL').includes(',') ? ',' : '.';
+  document.addEventListener('keydown', e => {
+    if ((e.key !== ',' && e.key !== '.') || e.key === SEP || e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target; if (!t || t.tagName !== 'INPUT' || t.type !== 'number') return;
+    e.preventDefault(); try { document.execCommand('insertText', false, SEP); } catch (x) { /* sin soporte: queda el separador del navegador */ }
+  }, true);
+  A.sepDecimal = SEP;
 })(window);

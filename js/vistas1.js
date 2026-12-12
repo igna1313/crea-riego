@@ -107,7 +107,7 @@
         const nombre = 'Sector ' + (A.P.sectores.length + 1);
         A.temp.nuevo = { nombre, variedad: (A.P.sectores[A.P.sectores.length - 1] || {}).variedad || 'Chardonnay', prioridad: 2 };
         const v = await modal({
-          titulo: 'Nuevo sector de riego', html: `<p class="muted">Superficie dibujada: <b>${area.toFixed(2)} ha</b></p><div class="fgrid">${fld('Nombre del sector', 'nombre', { type: 'text', obj: A.temp.nuevo })}${fld('Variedad', 'variedad', { options: S.VARIEDADES, obj: A.temp.nuevo })}${fld('Prioridad de riego', 'prioridad', { options: [[1, 'Alta'], [2, 'Media'], [3, 'Baja']], numSel: true, obj: A.temp.nuevo, help: 'Si falta agua, los sectores de prioridad baja se recortan primero.' })}</div>`,
+          titulo: 'Nuevo sector de riego', html: `<p class="muted">Superficie dibujada: <b>${n0(area, 2)} ha</b></p><div class="fgrid">${fld('Nombre del sector', 'nombre', { type: 'text', obj: A.temp.nuevo })}${fld('Variedad', 'variedad', { options: S.VARIEDADES, obj: A.temp.nuevo })}${fld('Prioridad de riego', 'prioridad', { options: [[1, 'Alta'], [2, 'Media'], [3, 'Baja']], numSel: true, obj: A.temp.nuevo, help: 'Si falta agua, los sectores de prioridad baja se recortan primero.' })}</div>`,
           botones: [{ txt: 'Cancelar', v: 'null', cls: 'ghost' }, { txt: 'Guardar sector', v: 'ok', cls: 'primary' }], onOpen: w => A.enlazar(w, A.temp.nuevo, () => { })
         });
         if (v !== 'ok') return;
@@ -571,7 +571,7 @@
   const COLS = COLS_ALL.filter(c => ESENCIAL.includes(c[0])), COLS_EXTRA = COLS_ALL.filter(c => !ESENCIAL.includes(c[0]));
   const metodoRiegoOpts = () => [['', 'Sin definir (Ea general)']].concat(Object.entries(E.METODOS_RIEGO).map(([k, m]) => [k, m.n]));
   const celdaS = (s, [k, , t, op]) => t === 'sel' ? `<select data-s="${k}" ${k === 'prioridad' ? 'data-num' : ''}>${op.map(o => { const [v, tx] = Array.isArray(o) ? o : [o, o]; return `<option value="${v}" ${String(s[k]) === String(v) ? 'selected' : ''}>${tx}</option>`; }).join('')}</select>` : `<input data-s="${k}" ${t === 'num' ? 'type="number" step="any" min="0"' : 'type="text" maxlength="60"'} value="${esc(k === 'areaHa' ? (+s[k] || 0).toFixed(3) : s[k])}" ${k === 'lamMaxRiego' ? `placeholder="${A.P.programa.lamMaxRiego}"` : ''} ${k === 'areaHa' && s.geom && !s.areaManual ? 'title="Calculada desde el polígono"' : ''}>`;
-  const extraS = s => `<div class="det-extra" data-sid="${s.id}"><h4>Equipo de riego y datos del sector</h4><div class="fgrid">${COLS_EXTRA.map(c => `<label class="fld"><span>${c[1]}</span>${celdaS(s, c)}</label>`).join('')}<label class="fld"><span>Precip. sistema</span><b data-o="pp">${E.ppSistema(s).toFixed(2)} mm/h</b></label><label class="fld"><span>Plantas/ha</span><b data-o="ph">${n0(10000 / ((+s.entreHilera || 2.2) * (+s.sobreHilera || 0.8)))}</b></label><div class="fld"><span>Grupo</span>${s.grupoRiego ? `<span class="chip sm" title="Grupo de riego (Agrupar sectores)">${esc(s.grupoRiego)}</span>` : '<b>–</b>'}</div><div class="fld"><span>Zona</span>${s.zonaManejo ? `<span class="cl dom" style="--c:${C.CLUSTER_COLORS[(s.zonaManejo + 1) % 7]}">Z${s.zonaManejo}</span>` : '<b>–</b>'}</div></div></div>`;
+  const extraS = s => `<div class="det-extra" data-sid="${s.id}"><h4>Equipo de riego y datos del sector</h4><div class="fgrid">${COLS_EXTRA.map(c => `<label class="fld"><span>${c[1]}</span>${celdaS(s, c)}</label>`).join('')}<label class="fld"><span>Precip. sistema</span><b data-o="pp">${n0(E.ppSistema(s), 2)} mm/h</b></label><label class="fld"><span>Plantas/ha</span><b data-o="ph">${n0(10000 / ((+s.entreHilera || 2.2) * (+s.sobreHilera || 0.8)))}</b></label><div class="fld"><span>Grupo</span>${s.grupoRiego ? `<span class="chip sm" title="Grupo de riego (Agrupar sectores)">${esc(s.grupoRiego)}</span>` : '<b>–</b>'}</div><div class="fld"><span>Zona</span>${s.zonaManejo ? `<span class="cl dom" style="--c:${C.CLUSTER_COLORS[(s.zonaManejo + 1) % 7]}">Z${s.zonaManejo}</span>` : '<b>–</b>'}</div></div></div>`;
   A.vistas.sectores = {
     render(el) {
       const P = A.P;
@@ -585,7 +585,7 @@
         let v = i.type === 'number' || i.dataset.num !== undefined ? E.num(i.value) : i.value.slice(0, 60); if (i.type === 'number' && i.value === '') v = '';
         if (typeof v === 'number') { if (!isFinite(v) || v < 0) { v = isFinite(v) ? 0 : ''; i.value = v; } }
         s[k] = v; if (k === 'areaHa') s.areaManual = true;
-        const ex = $(`.det-extra[data-sid="${s.id}"]`, el); if (ex) { $('[data-o="pp"]', ex).textContent = E.ppSistema(s).toFixed(2) + ' mm/h'; $('[data-o="ph"]', ex).textContent = n0(10000 / ((+s.entreHilera || 2.2) * (+s.sobreHilera || 0.8))); }
+        const ex = $(`.det-extra[data-sid="${s.id}"]`, el); if (ex) { $('[data-o="pp"]', ex).textContent = n0(E.ppSistema(s), 2) + ' mm/h'; $('[data-o="ph"]', ex).textContent = n0(10000 / ((+s.entreHilera || 2.2) * (+s.sobreHilera || 0.8))); }
         if (k === 'metodoKc' || k === 'nombre' || k === 'variedad' || k === 'metodoRiego') { const d = $(`#det-${s.id}`); if (d) d.outerHTML = detalleSector(s); enlazarDetalles(el); }
         A.cambio();
       }); });

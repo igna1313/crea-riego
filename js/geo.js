@@ -104,7 +104,7 @@
       if (!s.geom) return;
       const lyr = L.geoJSON({ type: 'Feature', geometry: s.geom }, { style: { color: colorVariedad(s.variedad), weight: 2.5, fillOpacity: opts.relleno ?? 0.12 } });
       lyr.eachLayer(l => {
-        l.bindTooltip(`<b>${esc(s.nombre)}</b><br>${esc(s.variedad || '')} · ${(+s.areaHa || 0).toFixed(2)} ha`, { sticky: true });
+        l.bindTooltip(`<b>${esc(s.nombre)}</b><br>${esc(s.variedad || '')} · ${(+s.areaHa || 0).toLocaleString('es-CL', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ha`, { sticky: true });
         l.on('pm:edit', () => { cb.onEdit && cb.onEdit(s.id, l.toGeoJSON().geometry); });
         l.on('pm:remove', () => { cb.onRemove && cb.onRemove(s.id); });
         l._sid = s.id; l.on('contextmenu', e => { if (pmActivo()) return; if (root.L && e) L.DomEvent.stop(e); cb.onMenu && cb.onMenu(s.id, e); });

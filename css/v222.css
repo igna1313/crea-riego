@@ -30,3 +30,15 @@
 .zg-tab.on { background: var(--verde-s); color: #2F6B4F; border-color: var(--verde); }
 .zg-seg { margin-left: 8px; }
 .sil-frase { margin: 4px 0 6px; }
+
+/* ---- menú lateral: cabe en pantallas de 800 px de alto (compacto) y, si no cabe, con desplazamiento visible ---- */
+.sidebar { scrollbar-width: thin; scrollbar-color: #c9d8d1 transparent; }
+.sidebar::-webkit-scrollbar { width: 8px; } .sidebar::-webkit-scrollbar-thumb { background: #c9d8d1; border-radius: 6px; }
+@media (max-height: 880px) {
+  .brand { padding: 10px 16px 4px; } .brand small { display: none; }
+  .nav { padding: 2px 10px 8px; } .nav-g { margin-top: 3px; }
+  .nav-gt { padding: 5px 12px 2px; font-size: .72rem; }
+  .nav a { padding: 5px 11px; gap: 10px; font-size: .9rem; }
+  .side-foot { padding: 6px 16px 8px; }
+}
+@media (max-height: 700px) { .nav a { padding: 3px 11px; font-size: .86rem; } .nav-gt { padding: 3px 12px 1px; } }
