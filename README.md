@@ -22,7 +22,9 @@ Cruza la **oferta hídrica** (acciones de agua, prorrata o desmarque, eficiencia
 | Clima y ETo | Estación virtual Open‑Meteo (3 temporadas + pronóstico de 16 días) o importación de tu estación (Davis/WeatherLink, CEAZA‑Met, Agromet, DMC; diario u horario). ETo Penman‑Monteith si falta, grados‑día, lluvias atípicas. |
 | Sondas | Importa históricos CSV/Excel (DropControl, etc.), calcula el consumo diario fuera de riegos, sugiere NLL, CCS y PR, y obtiene FI mensual = ETc sonda / ETo. |
 | Agua disponible | Acciones, l/s por acción y prorrata mensual, o desmarque en m³/acción con distribución mensual; días de turno, arriendos/compras, pozo (horas, límite, costo energético) y tranque con evaporación (Valiantzas, 2006). |
-| Demanda y Kc | Estrategia (100%, RDC por variedad, RDS, personalizada), fenología, tabla Kc‑GDD editable, coeficientes de las ecuaciones, eficiencias Ea, CU, Es, lluvia efectiva. |
+| Demanda | Resultados: Kc vigente por sector, demanda por método, gráfico de Kc con fenología, demanda vs oferta (semanal o acumulado), estrategia recomendada y Kc que usa el programa. |
+| Métodos y parámetros | Fichas de cada método de Kc, tabla Kc‑GDD editable, IAF, FI, frío y brotación, coeficientes de las ecuaciones, eficiencias Ea, CU, Es, lluvia efectiva, rendimiento y precios. |
+| Mapa del campo → Zonas y grupos | Dentro del sector, todo el campo y entre sectores (Agrupar sectores es un alias de «Entre sectores»); puntos de muestreo. |
 | Programa de riego | Lámina, volumen, horas, riegos por semana, duración de cada riego y frecuencia por sector; ajuste manual del productor; capacidad del cabezal; exportación a Excel. |
 | Balance | Gráfico tipo Anexo 3 (referencia, optimizado y ajustado), déficit acumulado, comparación de estrategias, resumen mensual, reparto por sector y recomendaciones. |
 | Histórico | Compara los riegos reales con la propuesta: déficit acumulado, reducción en mm y % y prueba t pareada. |
