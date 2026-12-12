@@ -33,4 +33,7 @@
     U.tarjetas(t, tr => { const c = tr.children, g = i => (c[i] ? c[i].textContent.trim() : ''); const r = g(7); return `${esc(g(6))} h · ${r === '–' || !r ? 'sin riego' : r + (r === '1' ? ' riego' : ' riegos')} · ${esc(g(5))}`; });
     $$('tbody tr:not(.tot)', t).forEach(tr => [5, 6, 7].forEach(i => tr.children[i] && tr.children[i].classList.add('tc-dup'))); // ya van en el resumen de la tarjeta
   });
+
+  /* ===== P14b · Sectores: una tarjeta por sector en celular ===== */
+  U.envolver('sectores', 'render', function (el) { U.tarjetas($('table.tbl.edit', el)); });
 })(window);

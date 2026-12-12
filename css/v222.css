@@ -18,3 +18,10 @@
   .t-cards tr.tot { background: var(--bg2); }
   .t-cards tr.tot td { display: inline-flex; width: auto; margin-right: 10px; }
 }
+
+.det-extra { margin: 6px 0 12px; padding-bottom: 10px; border-bottom: 1px dashed var(--line); }
+.det-extra .fgrid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.det-extra .fld > span:first-child { font-size: .78rem; color: var(--muted); }
+@media (max-width: 600px) { .t-cards.edit td input, .t-cards.edit td select { width: 100%; min-width: 0; max-width: 60%; } .t-cards.edit td:first-child input { max-width: 100%; } .t-cards.edit td:last-child { justify-content: flex-start; flex-wrap: wrap; } }
+.tbl.edit td:last-child { white-space: nowrap; }
+.tbl.edit td:last-child .icon-btn { display: inline-flex; vertical-align: middle; }
