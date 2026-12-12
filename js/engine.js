@@ -480,17 +480,22 @@
       rdc: {
         'Malbec': { S1: 100, S2: 100, S3: 70, S4: 70 },
         'Pinot Noir': { S1: 100, S2: 100, S3: 75, S4: 75 },
-        'Chardonnay': { S1: 100, S2: 50, S3: 100, S4: 100 },
+        'Chardonnay': { S1: 100, S2: 50, S3: 100, S4: 100, enveroHasta: 60 }, // tesis (Basile et al., 2012): 50 % desde cuaje completo hasta el 60 % del envero; el resto 100 %
         '_otra': { S1: 100, S2: 100, S3: 75, S4: 75 }
       },
       rds: { '_todas': { S1: 70, S2: 70, S3: 35, S4: 35 } },
       completo: { '_todas': { S1: 100, S2: 100, S3: 100, S4: 100 } }
     };
   }
-  function pctEstrategia(estrategia, variedad, et, reglas) {
+  function pctEstrategia(estrategia, variedad, et, reglas, progEnvero) {
     if (et === 'S0') et = 'S1';
     reglas = reglas || reglasDefecto();
-    if (estrategia === 'rdc') { const r = reglas.rdc[variedad] || reglas.rdc['_otra']; return r[et] ?? 100; }
+    if (estrategia === 'rdc') {
+      const r = reglas.rdc[variedad] || reglas.rdc['_otra'];
+      // v2.22: la regla puede extender la etapa «cuaje → envero» (S2) hasta cierto % del envero (Chardonnay: 60 %). progEnvero = avance 0–1 dentro del envero.
+      if (et === 'S3' && progEnvero != null && esNum(+r.enveroHasta) && r.enveroHasta !== '' && progEnvero * 100 < +r.enveroHasta) et = 'S2';
+      return r[et] ?? 100;
+    }
     if (estrategia === 'rds') return reglas.rds['_todas'][et] ?? 100;
     if (estrategia === 'personalizada' && reglas.personalizada) { const r = reglas.personalizada[variedad] || reglas.personalizada['_todas']; return r ? (r[et] ?? 100) : 100; }
     return 100;
@@ -618,6 +623,16 @@
         const dn = Math.max(0, etcAj - pe);
         return { fecha: d.fecha, eto: d.eto, kc: k.kc, kcTab: k.kcTab, kcFuente: k.fuente, etc, pct, etcAj, pef: pe, dn, gdd: acc, gddBrot, etapaFeno: feno, etapa: et === 'S0' ? 'S1' : et };
       });
+      // v2.22: avance dentro del envero (por GDD desde brotación, o por días en modo fechas) para reglas RDC tipo «hasta el 60 % del envero»
+      { const est0 = estrategia || cfg.estrategia || 'completo', rg = (cfg.reglas && cfg.reglas.rdc && (cfg.reglas.rdc[s.variedad] || cfg.reglas.rdc['_otra'])) || null;
+        if (est0 === 'rdc' && rg && esNum(+rg.enveroHasta) && rg.enveroHasta !== '') {
+          const iEnv = dias.map((d, i) => d.etapaFeno === 'Envero' ? i : -1).filter(i => i >= 0);
+          iEnv.forEach((i, j) => {
+            const d = dias[i], g0 = U['Envero'] - U['Brotación'], g1 = U['Madurez'] - U['Brotación'];
+            const prog = modoGdd && g1 > g0 ? Math.min(1, Math.max(0, (d.gddBrot - g0) / (g1 - g0))) : j / Math.max(1, iEnv.length);
+            d.pct = pctEstrategia(est0, s.variedad, 'S3', cfg.reglas, prog); d.etcAj = d.etc * d.pct / 100; d.dn = Math.max(0, d.etcAj - d.pef);
+          });
+        } }
       const suelo = sueloSector(s, cfg);
       const bal = balanceSuelo(dias, suelo);
       bal.forEach((b, i) => { dias[i].hw = b.hw; dias[i].riego = b.riego; dias[i].laminaRiego = b.lamina; });
