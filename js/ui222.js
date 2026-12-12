@@ -111,4 +111,75 @@
     const g = cfg.silInfo, fr = det.previousElementSibling, c = A.califSil ? A.califSil(g.s) : { txt: '', cls: '' };
     if (fr && fr.classList.contains('sil-frase')) fr.innerHTML = g.k > 1 ? `<b>${g.k} zonas</b> · silueta <b>${A.n0(g.s, 2)}</b> · <span class="chip ${c.cls} sm">${esc(c.txt)}</span>` : '<b>1 zona</b> · sector homogéneo (ninguna partición cumple la superficie mínima)';
   }
+  /* ===== P11 · «Zonas y grupos»: una sola sección (la pestaña Vigor + CEM) con tres sub-pestañas ===== */
+  const ZG = A.zonasGrupos = { tab: 'dentro', seg: 'agrupar' };
+  const ZTABS = [['dentro', 'Dentro del sector', 'Grupos por silueta dentro de cada sector: por índice, por CEM o por vigor + CEM, píxel a píxel'], ['campo', 'Todo el campo', 'Zonas comunes a todo el campo (segmentos)'], ['entre', 'Entre sectores', 'Agrupar sectores parecidos en grupos de riego']];
+  const VZ = A.vistas.vigorcem;
+  function barraZG(el) {
+    let b = el.querySelector('#zg-tabs'); const vh = el.querySelector(':scope > .vh'); if (!vh) return;
+    if (!b) { b = document.createElement('div'); b.id = 'zg-tabs'; vh.after(b); }
+    b.className = 'zg-tabs'; b.setAttribute('role', 'tablist');
+    b.innerHTML = ZTABS.map(([k, t, d]) => `<button type="button" role="tab" class="zg-tab ${ZG.tab === k ? 'on' : ''}" data-zgtab="${k}" aria-selected="${ZG.tab === k}" title="${esc(d)}">${t}</button>`).join('') +
+      (ZG.tab === 'entre' ? `<span class="zg-seg seg sm" role="radiogroup" aria-label="Cómo agrupar sectores">${[['agrupar', 'Agrupar sectores'], ['sim', 'Sectores parecidos (vigor + CEM)']].map(([k, t]) => `<label class="${ZG.seg === k ? 'on' : ''}"><input type="radio" name="zg-seg" value="${k}" ${ZG.seg === k ? 'checked' : ''}>${t}</label>`).join('')}</span>` : '');
+    b.querySelectorAll('[data-zgtab]').forEach(x => x.onclick = () => { ZG.tab = x.dataset.zgtab; aplicarZG(el); if (A.renderNav) A.renderNav(); });
+    b.querySelectorAll('[name=zg-seg]').forEach(x => x.onchange = () => { ZG.seg = x.value; aplicarZG(el); });
+  }
+  function aplicarZG(el) {
+    if (A.vista !== 'vigorcem') return;
+    barraZG(el);
+    const q = s => el.querySelector(`[data-out="${s}"]`), dentro = ZG.tab !== 'entre';
+    ['vc-estado', 'vc-ctrl', 'vc-zonas', 'vc-pm'].forEach(k => { const n = q(k); if (n) n.hidden = !dentro; });
+    // ámbito: «Dentro del sector» = por sector, «Todo el campo» = zonas comunes
+    const amb = el.querySelector('[data-vc="ambito"]');
+    if (dentro && amb) { const quiere = ZG.tab === 'campo' ? 'campo' : 'sector'; if (amb.value !== quiere) { amb.value = quiere; amb.dispatchEvent(new Event('change', { bubbles: true })); } }
+    // sectores parecidos / agrupar
+    const sim = q('vc-sim'), cont = el.querySelector('#zg-agr');
+    if (sim) sim.hidden = !(ZG.tab === 'entre' && ZG.seg === 'sim');
+    if (cont) {
+      cont.hidden = !(ZG.tab === 'entre' && ZG.seg === 'agrupar');
+      if (ZG.tab === 'entre' && ZG.seg === 'agrupar') { if (sim) sim.innerHTML = ''; if (!cont.dataset.listo) { cont.dataset.listo = '1'; A.vistas.agrupar.render(cont); } }
+      else if (cont.dataset.listo) { cont.innerHTML = ''; delete cont.dataset.listo; }
+      if (ZG.tab === 'entre' && ZG.seg === 'sim' && sim && !sim.innerHTML.trim()) VZ.similares(el);
+    }
+    if (dentro && root.Geo && root.Geo.map) setTimeout(() => { try { root.Geo.map.invalidateSize(); } catch (e) { /* mapa aún sin montar */ } }, 80);
+  }
+  A.zonasGrupos.aplicar = aplicarZG;
+  const vcRender = VZ.render, vcSimilares = VZ.similares, vcControles = VZ.controles;
+  VZ.render = function (el) {
+    const r = vcRender.apply(this, arguments);
+    try {
+      const vh = el.querySelector(':scope > .vh'); if (vh) { const h = vh.querySelector('h2'), p = vh.querySelector('p'); if (h) h.textContent = 'Zonas y grupos'; if (p) p.innerHTML = 'Un solo lugar para agrupar: <b>dentro de cada sector</b> (por índice, por CEM o con vigor + CEM píxel a píxel), en <b>todo el campo</b> (zonas comunes) y <b>entre sectores</b> (grupos de riego). Satélite y Suelo calculan las capas y muestran sus grupos; aquí se combinan y se usan.'; }
+      if (!el.querySelector('#zg-agr')) { const pm = el.querySelector('[data-out="vc-pm"]'); if (pm) pm.insertAdjacentHTML('afterend', '<div id="zg-agr"></div>'); }
+      if (!el._zg222) { el._zg222 = true; el.addEventListener('change', e => { const t = e.target; if (t && t.matches && t.matches('[data-vc="ambito"]') && A.vista === 'vigorcem') { const n = t.value === 'campo' ? 'campo' : 'dentro'; if (ZG.tab !== n) { ZG.tab = n; barraZG(el); if (A.renderNav) A.renderNav(); } } }); }
+      aplicarZG(el);
+    } catch (e) { console.error(e); }
+    return r;
+  };
+  // mientras se ve «Entre sectores → Agrupar sectores» el bloque de sectores parecidos no se dibuja (comparten el identificador del mapa)
+  VZ.similares = function (el) { if (ZG.tab === 'entre' && ZG.seg === 'agrupar' && el.querySelector('#zg-agr') && !el.querySelector('#zg-agr').hidden) return; const r = vcSimilares.apply(this, arguments); const s = el.querySelector('[data-out="vc-sim"]'); if (s) s.hidden = !(ZG.tab === 'entre' && ZG.seg === 'sim'); return r; };
+  VZ.controles = function (el) {
+    const r = vcControles.apply(this, arguments);
+    try {
+      const b5 = el.querySelector('#b-vc-5050'); if (b5 && !el.querySelector('[data-vcpeso]')) {
+        const mk = (t, v, tt) => `<button class="btn sm" type="button" data-vcpeso="${v}" title="${tt}">${t}</button>`;
+        b5.insertAdjacentHTML('beforebegin', `<span class="muted small">Agrupar por:</span> ${mk('Solo vigor', 0, 'Zonas solo con el índice de vigor (CEM 0 %)')}${mk('Solo CEM', 100, 'Zonas solo con el CEM (suelo), CEM 100 %')} `);
+        el.querySelectorAll('[data-vcpeso]').forEach(x => x.onclick = () => { const r_ = el.querySelector('[data-vc="peso"]'); if (r_) { r_.value = x.dataset.vcpeso; r_.dispatchEvent(new Event('change', { bubbles: true })); } });
+      }
+    } catch (e) { console.error(e); }
+    return r;
+  };
+
+  /* Satélite y Suelo siguen calculando y mostrando sus grupos; cada bloque lleva un enlace claro a «Zonas y grupos» */
+  const ENL = [[/Grupos por silueta|Zonas de manejo por píxel/i, 'dentro'], [/Puntos de muestreo/i, 'dentro'], [/Agrupar sectores de riego/i, 'entre']];
+  function enlazarZG() {
+    if (!['satelite', 'suelo', 'campo', 'sectores'].includes(A.vista)) return;
+    document.querySelectorAll('#view .card-h h3').forEach(h => {
+      const ch = h.closest('.card-h'); if (!ch || ch.querySelector('a[data-zg]')) return; const m = ENL.find(([re]) => re.test(h.textContent)); if (!m) return;
+      if (A.vista === 'sectores') return; // la tarjeta de Sectores ya lleva su botón «Agrupar sectores» (alias de «Entre sectores»)
+      let acc = ch.querySelector('.card-acc'); if (!acc) { acc = document.createElement('div'); acc.className = 'card-acc'; ch.appendChild(acc); }
+      acc.insertAdjacentHTML('beforeend', `<a class="btn sm" href="#vigorcem" data-zg="${m[1]}">Ver en Zonas y grupos →</a>`);
+    });
+  }
+  document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('a[data-zg]'); if (a) ZG.tab = a.dataset.zg; }, true);
+  let tz = 0; new MutationObserver(() => { clearTimeout(tz); tz = setTimeout(enlazarZG, 120); }).observe(document.getElementById('view') || document.body, { childList: true, subtree: true });
 })(window);

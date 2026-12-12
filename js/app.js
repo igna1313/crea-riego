@@ -188,13 +188,14 @@
 
   /* ---------- Navegación ---------- */
   /** «Mapa del campo» reúne tres vistas (pestañas): campo = Polígonos, satelite, suelo. La entrada de menú queda activa en cualquiera de ellas. */
-  const navActivo = (k, v) => k === v || (k === 'mapa' && ['campo', 'satelite', 'suelo', 'vigorcem'].includes(v));
+  const navActivo = (k, v) => { const entre = v === 'vigorcem' && A.zonasGrupos && A.zonasGrupos.tab === 'entre'; if (k === 'agrupar') return k === v || entre; if (k === 'mapa') return !entre && ['campo', 'satelite', 'suelo', 'vigorcem'].includes(v); return k === v; };
   function renderNav() {
     const grupos = NAV.concat(Auth.esAdmin && Auth.esAdmin() ? [{ g: 'Plataforma', items: [['admin', 'Administración']] }] : []);
     $('#nav').innerHTML = grupos.map(g => `<div class="nav-g"><div class="nav-gt">${g.g}</div>${g.items.map(([k, t, ic]) => `<a href="#${k}" data-k="${k}" class="${navActivo(k, A.vista) ? 'on' : ''}">${ico(ic || k)}<span>${t}</span></a>`).join('')}</div>`).join('');
   }
   function ir(v) {
     const pedido = v;
+    if (v === 'agrupar' && A.zonasGrupos) { A.zonasGrupos.tab = 'entre'; A.zonasGrupos.seg = 'agrupar'; v = 'vigorcem'; } // «Agrupar sectores» es la sub-pestaña «Entre sectores» de Zonas y grupos
     if (v === 'mapa' || v === 'poligonos') v = v === 'mapa' && A.mapaCampo ? A.mapaCampo.ultima() : 'campo'; // alias de la sección unificada
     if (!A.vistas[v]) v = 'inicio';
     if (pedido !== v && location.hash.slice(1) === pedido) history.replaceState(null, '', '#' + v);

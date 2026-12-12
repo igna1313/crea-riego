@@ -5,7 +5,7 @@
 (function (root) {
   'use strict';
   const A = root.APP;
-  const TABS = [['campo', 'Polígonos', 'Dibujar y editar los sectores sobre el mapa'], ['satelite', 'Satélite e índices', 'Imágenes Sentinel-2 e índices espectrales'], ['suelo', 'Suelo · CEM y zonas', 'Conductividad eléctrica aparente y zonas de manejo'], ['vigorcem', 'Vigor + CEM', 'Zonas por píxel y sectores parecidos con el vigor y el CEM juntos']];
+  const TABS = [['campo', 'Polígonos', 'Dibujar y editar los sectores sobre el mapa'], ['satelite', 'Satélite e índices', 'Imágenes Sentinel-2 e índices espectrales'], ['suelo', 'Suelo · CEM y zonas', 'Conductividad eléctrica aparente y zonas de manejo'], ['vigorcem', 'Zonas y grupos', 'Dentro del sector, todo el campo y entre sectores: vigor y CEM juntos']];
   const KEY = 'crea.mapaTab', claves = TABS.map(t => t[0]);
   let guardada = null, ultima = 'campo';
   try { const g = root.localStorage && root.localStorage.getItem(KEY); if (claves.includes(g)) ultima = g; } catch (e) { /* sin almacenamiento */ }

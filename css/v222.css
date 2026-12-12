@@ -25,3 +25,8 @@
 @media (max-width: 600px) { .t-cards.edit td input, .t-cards.edit td select { width: 100%; min-width: 0; max-width: 60%; } .t-cards.edit td:first-child input { max-width: 100%; } .t-cards.edit td:last-child { justify-content: flex-start; flex-wrap: wrap; } }
 .tbl.edit td:last-child { white-space: nowrap; }
 .tbl.edit td:last-child .icon-btn { display: inline-flex; vertical-align: middle; }
+.zg-tabs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 12px; }
+.zg-tab { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 7px 14px; font: inherit; font-weight: 700; font-size: .88rem; color: var(--ink2); cursor: pointer; }
+.zg-tab.on { background: var(--verde-s); color: #2F6B4F; border-color: var(--verde); }
+.zg-seg { margin-left: 8px; }
+.sil-frase { margin: 4px 0 6px; }
