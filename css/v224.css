@@ -1,6 +1,6 @@
 /* CREA RIEGO v2.24 · asistente de inicio, aviso semanal, plan vs aplicado, xilema, reporte de temporada y visita a terreno.
    Solo usa las variables de color del tema activo (no define colores propios). */
-.asi-bg { position: fixed; inset: 0; z-index: 3100; background: rgba(15, 20, 35, .45); display: grid; place-items: center; padding: 12px; }
+.asi-bg { position: fixed; inset: 0; z-index: 3100; background: rgba(15, 20, 35, .45); display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 12px; }
 .asi { background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; width: 100%; max-width: 760px; max-height: 94vh; display: flex; flex-direction: column; box-shadow: 0 12px 40px rgba(0, 0, 0, .22); }
 .asi-h { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
 .asi-h .grow { flex: 1; min-width: 0; }
@@ -10,7 +10,9 @@
 .asi-pasos button.on { background: var(--verde); border-color: var(--verde); color: #fff; }
 .asi-pasos button.ok:not(.on) { background: var(--ok-s); border-color: var(--ok-b); color: var(--ok-t); }
 .asi-pasos .n { font-weight: 700; }
-.asi-b { padding: 14px 16px; overflow-y: auto; flex: 1; }
+.asi-b { padding: 14px 16px; overflow-y: auto; overflow-x: hidden; flex: 1; min-width: 0; }
+.asi { min-width: 0; }
+.asi-b .tabla-wrap { max-width: 100%; overflow-x: auto; }
 .asi-f { display: flex; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--line); align-items: center; flex-wrap: wrap; }
 .asi-f .grow { flex: 1; }
 .asi-b .card { box-shadow: none; }

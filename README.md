@@ -27,6 +27,12 @@ Cruza la **oferta hídrica** (acciones de agua, prorrata o desmarque, eficiencia
 | Mapa del campo → Zonas y grupos | Dentro del sector, todo el campo y entre sectores (Agrupar sectores es un alias de «Entre sectores»); puntos de muestreo. |
 | Programa de riego | Lámina, volumen, horas, riegos por semana, duración de cada riego y frecuencia por sector; ajuste manual del productor; capacidad del cabezal; exportación a Excel. |
 | Balance | Gráfico tipo Anexo 3 (referencia, optimizado y ajustado), déficit acumulado, comparación de estrategias, resumen mensual, reparto por sector y recomendaciones. |
+| Asistente de inicio | 5 pasos (ubicación, sectores, agua, clima y método de Kc) que reutilizan las vistas existentes; se ofrece al crear una finca, se reabre desde Inicio, se puede saltar y recuerda el avance. |
+| Aviso semanal | Tarjeta en Inicio con el plan de la semana por sector, alerta del tranque bajo un nivel configurable, notificación del navegador (con permiso) y copiar/compartir por WhatsApp. El correo automático no está activado (ver «Aviso semanal por correo»). |
+| Plan vs aplicado | «Anotar riego aplicado» en Programa (un clic o editable) crea el registro del cuaderno; tabla semanal con diferencia y acumulado, también en Demanda y en Comparar con histórico. |
+| Ψ xilema | Mediciones de cámara de presión en el cuaderno, banda buscada editable por variedad y etapa (con fuentes), semáforo, gráfico y aviso junto a la estrategia vigente. No cambia cálculos. |
+| Reporte de temporada | Página imprimible/PDF en Balance → Reportes con finca, sectores, oferta, demanda, plan vs aplicado, déficit, histórico y zonas. |
+| Visita a terreno | Modo celular con mapa del sector, puntos de muestreo, «Ir al punto» y formulario rápido (brote, Ψ xilema, observación, foto < 500 KB) al cuaderno. |
 | Histórico | Compara los riegos reales con la propuesta: déficit acumulado, reducción en mm y % y prueba t pareada. |
 
 ---
