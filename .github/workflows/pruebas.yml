@@ -40,6 +40,8 @@ jobs:
         run: node test/avisos.test.js
       - name: Finca en piezas (separar y unir sin pérdida, documentos < 900 KB) (v2.31)
         run: node test/almacen.test.js
+      - name: Indicador de uso (v2.31)
+        run: node test/uso.test.js
       - name: Versión y archivos sin conexión
         run: node test/version.test.js
       - name: Planilla .xlsx y respaldo cifrado (la planilla se omite si no hay archivo)

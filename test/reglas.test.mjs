@@ -140,6 +140,16 @@ await caso('Ana (editora) consolida y borra una anotación', async () => { const
 await caso('Beto quita los sectores de Carla: ya no puede anotar', async () => { await assertSucceeds(updateDoc(doc(beto, 'fincas/finca-beto'), new FieldPath('miembrosSectores', 'carla'), deleteField())); await assertFails(addDoc(collection(carla, colA), anot())); });
 await caso('una regadora sale de la finca', () => assertSucceeds(updateDoc(doc(carla, 'fincas/finca-beto'), new FieldPath('miembros', 'carla'), deleteField(), new FieldPath('miembrosInfo', 'carla'), deleteField())));
 
+console.log('Indicador de uso');
+const hoyStr = new Date().toISOString().slice(0, 10);
+await caso('Beto suma su uso del día (crea el documento)', () => assertSucceeds(setDoc(doc(beto, 'plataforma/uso/dias/' + hoyStr), { r: 30, w: 4, u: { beto: true }, actualizado: serverTimestamp() }, { merge: true })));
+await caso('Ana (admin y otro usuario) suma al mismo día', () => assertSucceeds(updateDoc(doc(ana, 'plataforma/uso/dias/' + hoyStr), { r: 50, w: 6, 'u.ana': true, actualizado: serverTimestamp() })));
+await caso('no se puede restar ni inflar el uso', async () => { await assertFails(updateDoc(doc(beto, 'plataforma/uso/dias/' + hoyStr), { r: 1, actualizado: serverTimestamp() })); await assertFails(updateDoc(doc(beto, 'plataforma/uso/dias/' + hoyStr), { r: 60000, actualizado: serverTimestamp() })); });
+await caso('no se puede anotar a otro usuario como activo', () => assertFails(updateDoc(doc(beto, 'plataforma/uso/dias/' + hoyStr), { 'u.zeta': true, actualizado: serverTimestamp() })));
+await caso('no se puede escribir un día futuro ni un id raro', async () => { await assertFails(setDoc(doc(beto, 'plataforma/uso/dias/2099-01-01'), { r: 1, w: 1, u: { beto: true }, actualizado: serverTimestamp() })); await assertFails(setDoc(doc(beto, 'plataforma/uso/dias/x'), { r: 1, w: 1, u: { beto: true }, actualizado: serverTimestamp() })); });
+await caso('solo el administrador lee el uso', async () => { await assertSucceeds(getDocs(collection(ana, 'plataforma/uso/dias'))); await assertFails(getDocs(collection(beto, 'plataforma/uso/dias'))); });
+await caso('nadie borra el uso', () => assertFails(deleteDoc(doc(ana, 'plataforma/uso/dias/' + hoyStr))));
+
 console.log('Bloqueo y salida');
 await caso('Ana sale de la finca de Beto', () => assertSucceeds(updateDoc(doc(ana, 'fincas/finca-beto'), new FieldPath('miembros', 'ana'), deleteField(), new FieldPath('miembrosInfo', 'ana'), deleteField())));
 await caso('Carla (activa) crea su finca', () => assertSucceeds(setDoc(doc(carla, 'fincas/finca-carla'), fincaNueva('carla'))));

@@ -63,6 +63,24 @@ service cloud.firestore {
         && !exists(docUsuario()) && getAfter(docUsuario()).data.numero == request.resource.data.n;
       allow delete: if false;
     }
+    // Indicador de uso (v2.31): cada aplicación suma sus lecturas y escrituras estimadas del día; solo un administrador lo lee.
+    function dosDig(n) { return n < 10 ? '0' + string(n) : string(n); }
+    function hoyUTC() { return string(request.time.year()) + '-' + dosDig(request.time.month()) + '-' + dosDig(request.time.day()); }
+    match /plataforma/uso/dias/{dia} {
+      allow get, list: if esAdmin();
+      allow create: if activo() && dia.matches('^20[0-9]{2}-[01][0-9]-[0-3][0-9]$') && dia <= hoyUTC()
+        && request.resource.data.keys().hasOnly(['r', 'w', 'u', 'actualizado'])
+        && request.resource.data.r is int && request.resource.data.r >= 0 && request.resource.data.r <= 20000
+        && request.resource.data.w is int && request.resource.data.w >= 0 && request.resource.data.w <= 20000
+        && request.resource.data.u.keys().hasOnly([request.auth.uid]) && request.resource.data.u[request.auth.uid] == true
+        && request.resource.data.actualizado == request.time;
+      allow update: if activo() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['r', 'w', 'u', 'actualizado'])
+        && request.resource.data.r is int && request.resource.data.r - resource.data.r >= 0 && request.resource.data.r - resource.data.r <= 20000
+        && request.resource.data.w is int && request.resource.data.w - resource.data.w >= 0 && request.resource.data.w - resource.data.w <= 20000
+        && request.resource.data.u.diff(resource.data.u).affectedKeys().hasOnly([request.auth.uid]) && request.resource.data.u[request.auth.uid] == true
+        && request.resource.data.actualizado == request.time;
+      allow delete: if false;
+    }
     match /plataforma/config {
       allow get: if firmado();
       // la primera vez: solo el usuario N° 1 puede crearla, y solo con su propio correo como administrador

@@ -157,7 +157,7 @@
     if (!nube()) return null;
     if (!user.verificado) { const e = new Error('Verifica tu correo para continuar.'); e.code = 'sin-verificar'; throw e; }
     const uref = db.doc('usuarios/' + user.uid);
-    let s = await uref.get();
+    let s = await uref.get(); cuenta(2, 0);
     await leerConfig();
     if (!s.exists) {
       if (config && config.registroAbierto === false) { const e = new Error('El registro de nuevos usuarios está cerrado. Pide acceso al administrador.'); e.code = 'cerrado'; throw e; }
@@ -215,7 +215,7 @@
   async function listar() {
     if (nube()) {
       try {
-        const q = await db.collection('fincas').where(FP('miembros', user.uid), 'in', ROLES).get();
+        const q = await db.collection('fincas').where(FP('miembros', user.uid), 'in', ROLES).get(); cuenta(Math.max(1, q.size), 0);
         return q.docs.map(d => { const x = d.data(); return { id: d.id, nombre: x.nombre, actualizado: x.actualizado && x.actualizado.toDate ? x.actualizado.toDate().toISOString() : '', rol: x.miembros[user.uid], dueno: x.dueno, duenoNombre: ((x.miembrosInfo || {})[x.dueno] || {}).nombre || '' }; }).sort((a, b) => (b.actualizado || '').localeCompare(a.actualizado || ''));
       } catch (e) { console.warn('Sin conexión: se listan las copias locales', e); }
     }
@@ -587,7 +587,7 @@
     estado.pendBit = estado.pendBit.filter(x => x.fid !== fid);
     const b = db.batch(), col = refF(fid).collection('bitacora');
     lst.slice(0, 400).forEach(({ ent }) => b.set(col.doc(), { t: ent.t, u: ent.u, uid: user.uid, e: ent.e || '', s: ent.s, a: ent.a, ts: ts() }));
-    try { await b.commit(); } catch (e) { console.warn('bitácora nube', e); estado.pendBit = lst.concat(estado.pendBit); }
+    try { await b.commit(); cuenta(0, Math.min(lst.length, 400)); } catch (e) { console.warn('bitácora nube', e); estado.pendBit = lst.concat(estado.pendBit); }
   }
   async function leerBitacoraNube(fid, n) {
     if (!nube()) return [];
@@ -605,6 +605,12 @@
   }
   async function erroresLocales() { return (await lget('meta', 'errores')) || []; }
 
+  /** Indicador de uso (v2.31): suma lecturas/escrituras del día con incrementos atómicos (plataforma/uso/dias/{AAAA-MM-DD}) */
+  async function enviarUso(dia, r, w) {
+    if (!nube() || !perfil || !(r || w)) return;
+    const inc = fb.firestore.FieldValue.increment;
+    await db.doc('plataforma/uso/dias/' + dia).set({ r: inc(r | 0), w: inc((w | 0) + 1), u: { [user.uid]: true }, actualizado: ts() }, { merge: true });
+  }
   /* ---------- Administración ---------- */
   const admin = {
     async usuarios() { const q = await db.collection('usuarios').get(); return q.docs.map(d => Object.assign({ uid: d.id }, d.data(), { creado: fecha(d.data().creado), ultimoIngreso: fecha(d.data().ultimoIngreso) })).sort((a, b) => a.numero - b.numero); },
@@ -621,6 +627,8 @@
     bloquear: (uid, b, nota) => db.doc('usuarios/' + uid).update({ bloqueado: !!b, notaAdmin: String(nota || '').slice(0, 300) }),
     async errores(n) { const q = await db.collection('errores').orderBy('ts', 'desc').limit(n || 200).get(); return q.docs.map(d => Object.assign({ id: d.id }, d.data(), { ts: fecha(d.data().ts) })); },
     borrarError: id => db.collection('errores').doc(id).delete(),
+    /** Uso por día (últimos 14): lecturas y escrituras estimadas por los clientes y usuarios distintos */
+    async uso() { const q = await db.collection('plataforma/uso/dias').orderBy(fb.firestore.FieldPath.documentId(), 'desc').limit(14).get(); return q.docs.map(d => { const x = d.data(); return { dia: d.id, r: x.r || 0, w: x.w || 0, u: Object.keys(x.u || {}).length }; }); },
     async fincas() { const q = await db.collection('fincas').get(); return q.docs.map(d => { const x = d.data(); return { id: d.id, nombre: x.nombre, dueno: ((x.miembrosInfo || {})[x.dueno] || {}).email || x.dueno, miembros: Object.keys(x.miembros || {}).length, tam: x.tam || 0, actualizado: fecha(x.actualizado) }; }); }
   };
   const fecha = v => v && v.toDate ? v.toDate().toISOString() : (v || '');
@@ -643,7 +651,7 @@
     configurado, initFirebase, onUser, google, correo, recuperar, salir, validarClave, validarCorreo, enviarVerificacion, recargarUsuario, agregarClave, cambiarClave,
     asegurarPerfil, esAdmin, reclamarAdmin, leerConfig, listar, invitaciones, aceptar, rechazar, miembros, invitar, cancelarInvitacion, cambiarRol, quitarMiembro, salirDeFinca,
     TERMINOS_VERSION, marcarAceptacion, necesitaAceptar, reintentarAceptacion, aceptarTerminos, misDatos, resumenBorrado, reautenticar, borrarCuenta,
-    guardar, cargar, asegurar, cargadosTodos, adoptar, nueva, ultimo, borrar, bitacoraNube, vaciarBitacora, leerBitacoraNube, logError, erroresLocales, admin, perfilLocal, setUser, borrarLocal, guardarSesion, sesionOffline, asignarSectores, anotar, vaciarAnotaciones, leerPush, guardarPush, quitarPush, cargarMensajeria,
+    enviarUso, guardar, cargar, asegurar, cargadosTodos, adoptar, nueva, ultimo, borrar, bitacoraNube, vaciarBitacora, leerBitacoraNube, logError, erroresLocales, admin, perfilLocal, setUser, borrarLocal, guardarSesion, sesionOffline, asignarSectores, anotar, vaciarAnotaciones, leerPush, guardarPush, quitarPush, cargarMensajeria,
     get user() { return user; }, get perfil() { return perfil; }, get config() { return config; }, get rol() { return estado.rol; }, get sectores() { return estado.sectores || []; }, get estado() { return estado; }
   };
 })(window);
