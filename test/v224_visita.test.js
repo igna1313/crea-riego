@@ -18,7 +18,7 @@ assert.strictEqual(V.registrosDe({ sectorId: id, fecha: '2026-12-01', brote: '',
 // foto: menos de 500 KB y cupo total
 assert(V.puedeGuardarFoto({}, 100 * 1024).ok); assert(!V.puedeGuardarFoto({}, 500 * 1024).ok); assert(/500 KB/.test(V.puedeGuardarFoto({}, 600 * 1024).motivo)); assert(!V.puedeGuardarFoto({}, 0).ok);
 const llenas = {}; for (let i = 0; i < V.MAX_FOTOS; i++) llenas['r' + i] = 'x'.repeat(10); assert(!V.puedeGuardarFoto(llenas, 1000).ok);
-const gordas = { a: 'x'.repeat(2e6), b: 'x'.repeat(1.9e6) }; assert(!V.puedeGuardarFoto(gordas, 400 * 1024).ok);
+const gordas = { a: 'x'.repeat(21e6), b: 'x'.repeat(20.9e6) }; assert(V.MAX_FOTOS === 100); assert(!V.puedeGuardarFoto(gordas, 400 * 1024).ok);
 assert(V.esDataJpeg('data:image/jpeg;base64,/9j/4AAQ')); assert(!V.esDataJpeg('data:text/html;base64,PHNjcmlwdD4=')); assert(!V.esDataJpeg('data:image/jpeg;base64,<script>'));
 // conjunto de puntos a mostrar
 assert.strictEqual(V.conjuntoPara([], () => false), null); const a = { id: 'a', modo: 'zonas', puntos: [{ n: 1 }] }, b = { id: 'b', modo: 'mayor', puntos: [{ n: 1 }] };

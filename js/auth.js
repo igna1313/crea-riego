@@ -7,7 +7,9 @@
   /** Versión vigente de la Política de privacidad y los Términos de uso (privacidad.html y terminos.html). Si cambia, todos deben aceptar de nuevo. */
   const TERMINOS_VERSION = '2026-12', ACEPTA_KEY = 'crea_acepta';
   let fb = null, user = null, db = null, perfil = null, config = null;
-  const estado = { rol: 'dueno', rev: null, fid: null, pendBit: [] };
+  const Alm = root.Almacen;
+  const estado = { rol: 'dueno', rev: null, fid: null, pendBit: [], cargados: new Set(Alm.TIPOS), cargando: {}, P: null, migrar: false, limpiar: null };
+  const cuenta = (r, w) => { if (root.Uso && root.Uso.sumar) root.Uso.sumar(r, w); };
 
   /* ---------- IndexedDB local (modo sin cuenta y copia de respaldo sin conexión) ---------- */
   const IDB = {
@@ -16,8 +18,8 @@
       if (this.db) return Promise.resolve(this.db);
       return new Promise((res, rej) => {
         try {
-          const r = indexedDB.open('crea-riego', 1);
-          r.onupgradeneeded = () => { r.result.createObjectStore('proyectos'); r.result.createObjectStore('meta'); };
+          const r = indexedDB.open('crea-riego', 2);
+          r.onupgradeneeded = () => { const d = r.result; ['proyectos', 'meta', 'ext'].forEach(n => { if (!d.objectStoreNames.contains(n)) d.createObjectStore(n); }); }; // 'ext': piezas pesadas de las fincas (v2.26)
           r.onsuccess = () => { this.db = r.result; res(this.db); }; r.onerror = () => rej(r.error);
         } catch (e) { rej(e); }
       });
@@ -28,7 +30,7 @@
     del(store, k) { return this.op(store, 'readwrite', s => s.delete(k)); },
     keys(store) { return this.op(store, 'readonly', s => s.getAllKeys()); }
   };
-  const mem = { proyectos: new Map(), meta: new Map() };
+  const mem = { proyectos: new Map(), meta: new Map(), ext: new Map() };
   async function lget(st, k) { try { return await IDB.get(st, k); } catch (e) { return mem[st].get(k); } }
   async function lput(st, k, v) { try { await IDB.put(st, k, v); } catch (e) { mem[st].set(k, v); } }
   async function ldel(st, k) { try { await IDB.del(st, k); } catch (e) { mem[st].delete(k); } }
@@ -232,7 +234,7 @@
   /** Rol «regador»: el dueño elige en qué sectores puede anotar (fincas/{fid}.miembrosSectores[uid]) */
   async function asignarSectores(fid, uid, sids) { sids = [...new Set((sids || []).map(String))].slice(0, 100); if (sids.length) await refF(fid).update(FP('miembrosSectores', uid), sids); else await refF(fid).update(FP('miembrosSectores', uid), fb.firestore.FieldValue.delete()); }
   async function quitarMiembro(fid, uid) { await refF(fid).update(FP('miembros', uid), fb.firestore.FieldValue.delete(), FP('miembrosInfo', uid), fb.firestore.FieldValue.delete(), FP('miembrosSectores', uid), fb.firestore.FieldValue.delete()); }
-  async function salirDeFinca(fid) { await quitarMiembro(fid, user.uid); await ldel('proyectos', fid); }
+  async function salirDeFinca(fid) { await quitarMiembro(fid, user.uid); await borrarCopiaLocal(fid); }
 
   /* ---------- Sin conexión (F7): lo anotado sin señal no se pierde ---------- */
   const SS = () => root.SinSenal;
@@ -297,42 +299,144 @@
   }
 
   /** Guarda: siempre en este equipo; en la nube con control de versión (si otra persona guardó antes, avisa) */
-  async function guardar(P, op) {
+  /* ---------- Piezas pesadas (v2.26): documentos propios bajo fincas/{fid}/(mapas|series|sondas|fotos|cem) ---------- */
+  const claveLocal = (fid, t, id) => fid + '|' + t + '|' + id;
+  async function borrarCopiaLocal(fid) {
+    await ldel('proyectos', fid);
+    try { const ks = await lkeys('ext'); for (const k of ks) if (String(k).startsWith(fid + '|')) await ldel('ext', k); } catch (e) { }
+  }
+  async function leerPieza(fid, t, id, e) {
+    const key = claveLocal(fid, t, id), c = await lget('ext', key);
+    if (c && c.h === e.h && typeof c.j === 'string') return c.j;
+    if (nube()) {
+      const n = e.n || 1, docs = await Promise.all(Array.from({ length: n }, (_, i) => refF(fid).collection(t).doc(Alm.idDoc(id, e.h, i)).get()));
+      cuenta(n, 0);
+      if (docs.some(d => !d.exists)) throw new Error('Faltan datos de la finca en la nube (' + t + '). Vuelve a abrirla o pide a quien la guardó que la guarde de nuevo.');
+      const dd = docs.map(d => d.data()), json = await Alm.decodificar(dd[0].z ? 1 : 0, dd.map(x => x.d));
+      if (Alm.hash(json) !== e.h) throw new Error('Los datos de la finca (' + t + ') llegaron incompletos. Inténtalo de nuevo.');
+      await lput('ext', key, { h: e.h, j: json });
+      return json;
+    }
+    throw new Error('Esta información (' + t + ') no está guardada en este equipo y no hay conexión.');
+  }
+  async function cargarTipo(P, t, op) {
+    const idx = (P._ext || {})[t] || {};
+    const json = await Promise.all(Object.entries(idx).map(([id, e]) => leerPieza(P.id, t, id, e)));
+    if (!(op && op.libre) && estado.P !== P) return; // se cambió de finca mientras cargaba
+    json.forEach(j => {
+      const env = JSON.parse(j), k = env && env.k;
+      if (typeof k !== 'string' || k.length > 120 || /[<>"]|^(__proto__|constructor|prototype)$/.test(k)) return;
+      const lim = (op && op.limpiar) || estado.limpiar; Alm.instalar(P, t, k, lim ? lim(env.v) : env.v);
+    });
+  }
+  /** Finca abierta solo para consultar (comparar): se completan series y sondas (lo que usan los cálculos) sin tocar la finca activa */
+  async function hidratarLibre(P) {
+    if (P._ext === undefined) return;
+    for (const t of ['series', 'sondas']) { try { await cargarTipo(P, t, { libre: true }); } catch (e) { console.warn('comparar: no se pudo leer', t, e && e.message); } }
+    delete P._ext;
+  }
+  /** Carga (si falta) lo pesado que necesita una vista: tipos = ['mapas','series','sondas','fotos','cem']; sin argumentos, todo. Devuelve true si cargó algo. */
+  async function asegurar(P, tipos, op) {
+    const falta = (tipos && tipos.length ? tipos : Alm.TIPOS).filter(t => !estado.cargados.has(t));
+    if (!falta.length) return false;
+    await Promise.all(falta.map(t => estado.cargando[t] || (estado.cargando[t] = cargarTipo(P, t, op).then(() => { if (estado.P === P) estado.cargados.add(t); }).finally(() => { delete estado.cargando[t]; }))));
+    return true;
+  }
+  const cargadosTodos = tipos => (tipos || Alm.TIPOS).every(t => estado.cargados.has(t));
+  /** Una finca que no vino de cargar() (nueva, ejemplo, importada, copia) está completa en memoria */
+  function adoptar(P) { if (estado.P === P) return; delete P._ext; estado.P = P; estado.cargados = new Set(Alm.TIPOS); estado.cargando = {}; estado.migrar = false; }
+
+  let colaGuardar = Promise.resolve();
+  /** Los guardados se hacen de a uno (dos a la vez se pisarían la versión) */
+  function guardar(P, op) { const r = colaGuardar.then(() => guardarUno(P, op)); colaGuardar = r.catch(() => { }); return r; }
+  async function guardarUno(P, op) {
     op = op || {};
     if ((estado.rol === 'lector' || estado.rol === 'regador') && !op.forzarLocal) { const e = new Error('Tienes acceso de solo lectura a esta finca.'); e.code = 'solo-lectura'; throw e; }
     P.actualizado = new Date().toISOString(); P._dueno = dueno(); P._rol = estado.rol;
-    await lput('proyectos', P.id, JSON.parse(JSON.stringify(P)));
+    if (estado.P !== P) adoptar(P);
+    // si algo pesado se agregó en memoria sin haber cargado ese tipo, se mezcla antes con lo guardado (nunca se pierde nada)
+    for (const t of Alm.TIPOS) if (!estado.cargados.has(t) && Alm.hayEnMemoria(P, t)) await asegurar(P, [t], op.cargaOp);
+    const idxPrev = P._ext || {}, { principal, piezas } = Alm.extraer(P, estado.cargados), enNube = nube();
+    const sinCambio = p => { const e = (idxPrev[p.tipo] || {})[p.id]; return !!(e && e.h === p.h && (!enNube || e.n)); };
+    const cambiadas = piezas.filter(p => !sinCambio(p));
+    // 1) copia en este equipo: piezas y luego el documento principal
+    for (const p of cambiadas) await lput('ext', claveLocal(P.id, p.tipo, p.id), { h: p.h, j: p.json });
+    const idxLocal = Alm.indiceNuevo(idxPrev, piezas, estado.cargados);
+    piezas.forEach(p => { const e = (idxPrev[p.tipo] || {})[p.id]; if (e && e.h === p.h && e.n) idxLocal[p.tipo][p.id] = e; });
+    const idxViejoLoc = idxPrev; let idxFinal = idxLocal;
+    const guardarLocal = async () => { principal._ext = idxFinal; await lput('proyectos', P.id, JSON.parse(JSON.stringify(principal))); };
+    await guardarLocal();
     await lput('meta', 'ultimo:' + dueno(), P.id);
-    if (!nube()) { if (user && user.sesionOffline) await marcarPendiente(P.id); return { donde: 'local' }; }
-    const s = JSON.stringify(P), n = Math.ceil(s.length / CHUNK);
-    if (n > MAX_PARTES) { const e = new Error(`La finca es demasiado grande para la nube (${(s.length / 1e6).toFixed(1)} MB). Elimina imágenes antiguas o capas que no uses.`); e.code = 'grande'; throw e; }
+    const limpiarLocal = async () => { for (const t of Alm.TIPOS) { if (!estado.cargados.has(t)) continue; const vivos = new Set(Object.keys(idxFinal[t] || {})); for (const id of Object.keys(idxViejoLoc[t] || {})) if (!vivos.has(id)) await ldel('ext', claveLocal(P.id, t, id)); } };
+    if (!enNube) { P._ext = idxFinal; await limpiarLocal(); if (user && user.sesionOffline) await marcarPendiente(P.id); return { donde: 'local' }; }
+    // 2) nube
     const ref = refF(P.id), nombre = String((P.finca && P.finca.nombre) || 'Finca').slice(0, 120), quien = (user.nombre || user.email || '').slice(0, 80);
     await marcarPendiente(P.id);
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) { const e = new Error('Sin conexión con la nube. Tus cambios quedaron en este equipo.'); e.code = 'unavailable'; throw e; }
-    try {
-      const rev = await db.runTransaction(async tx => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) { P._ext = idxFinal; const e = new Error('Sin conexión con la nube. Tus cambios quedaron en este equipo.'); e.code = 'unavailable'; throw e; }
+    const codif = new Map();
+    for (const p of cambiadas) codif.set(p.tipo + '/' + p.id, await Alm.codificar(p.json));
+    idxFinal = Alm.indiceNuevo(idxPrev, piezas, estado.cargados, codif);
+    piezas.forEach(p => { if (sinCambio(p)) idxFinal[p.tipo][p.id] = idxPrev[p.tipo][p.id]; });
+    principal._ext = idxFinal;
+    const tamPieza = Alm.tamIndice(idxFinal);
+    const txPrincipal = async (obj, tamExt) => {
+      const s = JSON.stringify(obj), n = Math.ceil(s.length / CHUNK);
+      if (n > MAX_PARTES) { const e = new Error(`La finca es demasiado grande para la nube (${(s.length / 1e6).toFixed(1)} MB sin contar mapas, fotos ni CEM). Elimina capas que no uses.`); e.code = 'grande'; throw e; }
+      return db.runTransaction(async tx => {
         const d = await tx.get(ref);
-        let nuevaRev, antes = 0;
+        let nuevaRev, antes = 0; const tam = s.length + tamExt;
         if (d.exists) {
           const x = d.data(); antes = x.partes || 0;
           if (!op.sobrescribir && estado.rev != null && estado.fid === P.id && x.rev !== estado.rev) { const e = new Error('conflicto'); e.code = 'conflicto'; e.por = x.actualizadoPor; e.cuando = x.actualizado && x.actualizado.toDate ? x.actualizado.toDate() : null; throw e; }
           nuevaRev = x.rev + 1;
-          tx.update(ref, { nombre, actualizado: ts(), actualizadoPor: quien, partes: n, rev: nuevaRev, tam: s.length });
+          tx.update(ref, { nombre, actualizado: ts(), actualizadoPor: quien, partes: n, rev: nuevaRev, tam });
         } else {
           nuevaRev = 1;
-          tx.set(ref, { nombre, dueno: user.uid, miembros: { [user.uid]: 'dueno' }, miembrosInfo: { [user.uid]: { nombre: quien, email: user.email } }, invitaciones: {}, creado: ts(), actualizado: ts(), actualizadoPor: quien, partes: n, rev: 1, tam: s.length });
+          tx.set(ref, { nombre, dueno: user.uid, miembros: { [user.uid]: 'dueno' }, miembrosInfo: { [user.uid]: { nombre: quien, email: user.email } }, invitaciones: {}, creado: ts(), actualizado: ts(), actualizadoPor: quien, partes: n, rev: 1, tam });
         }
         for (let i = 0; i < n; i++) tx.set(ref.collection('partes').doc(String(i)), { d: s.slice(i * CHUNK, (i + 1) * CHUNK) });
         for (let i = n; i < antes; i++) tx.delete(ref.collection('partes').doc(String(i)));
+        cuenta(1, n + 1 + Math.max(0, antes - n));
         return nuevaRev;
       });
-      estado.rev = rev; estado.fid = P.id; estado.pendienteLocal = false;
+    };
+    const escritas = [];
+    try {
+      // finca que aún no existe en la nube: primero se crea (sin piezas) para que las reglas reconozcan al dueño
+      let existe = estado.rev != null && estado.fid === P.id;
+      if (!existe && cambiadas.length) { const d = await ref.get(); cuenta(1, 0); existe = d.exists; if (!existe) { estado.rev = await txPrincipal(Object.assign({}, principal, { _ext: {} }), 0); estado.fid = P.id; } }
+      // piezas nuevas o cambiadas (el id lleva el hash: nunca pisan la versión que otros están leyendo)
+      let lote = db.batch(), nOps = 0, bytes = 0;
+      const cerrar = async () => { if (nOps) { await lote.commit(); cuenta(0, nOps); } lote = db.batch(); nOps = 0; bytes = 0; };
+      for (const p of cambiadas) {
+        const c = codif.get(p.tipo + '/' + p.id);
+        for (let i = 0; i < c.trozos.length; i++) {
+          if (nOps >= 300 || bytes + c.trozos[i].length > 4e6) await cerrar();
+          const dref = ref.collection(p.tipo).doc(Alm.idDoc(p.id, p.h, i)); lote.set(dref, { i, n: c.trozos.length, z: c.z, h: p.h, d: c.trozos[i] }); escritas.push(dref); nOps++; bytes += c.trozos[i].length;
+        }
+      }
+      await cerrar();
+      const rev = await txPrincipal(principal, tamPieza);
+      estado.rev = rev; estado.fid = P.id; P._ext = idxFinal; estado.pendienteLocal = false;
+      await guardarLocal().catch(() => { });
       await ldel('meta', 'pendiente:' + P.id); await lput('meta', 'rev:' + P.id, rev);
       limpiarAnotaciones(P.id, P);
+      // piezas que ya no se usan (versiones anteriores o borradas), solo de los tipos cargados
+      const huerfanas = [];
+      for (const t of Alm.TIPOS) { if (!estado.cargados.has(t)) continue; const vivos = idxFinal[t] || {}; Object.entries(idxPrev[t] || {}).forEach(([id, e]) => { const v = vivos[id]; if (e.n && (!v || v.h !== e.h)) for (let i = 0; i < e.n; i++) huerfanas.push(ref.collection(t).doc(Alm.idDoc(id, e.h, i))); }); }
+      for (let i = 0; i < huerfanas.length; i += 300) { const b = db.batch(); huerfanas.slice(i, i + 300).forEach(r => b.delete(r)); await b.commit().then(() => cuenta(0, Math.min(300, huerfanas.length - i))).catch(e => console.warn('limpieza', e)); }
+      await limpiarLocal();
       db.doc('usuarios/' + user.uid).update({ ultimaFinca: P.id, ultimoIngreso: ts() }).catch(() => { });
       await vaciarBitacora(P.id);
       return { donde: 'nube', rev };
-    } catch (e) { if (e.code === 'conflicto') { await ldel('meta', 'pendiente:' + P.id); throw e; } if (e.code === 'permission-denied') await ldel('meta', 'pendiente:' + P.id); throw traducir(e); }
+    } catch (e) {
+      // la versión no se publicó: se retiran las piezas recién escritas (best effort)
+      for (let i = 0; i < escritas.length; i += 300) { const b = db.batch(); escritas.slice(i, i + 300).forEach(r => b.delete(r)); await b.commit().catch(() => { }); }
+      if (e.code === 'conflicto') { await ldel('meta', 'pendiente:' + P.id); throw e; }
+      if (e.code === 'permission-denied') await ldel('meta', 'pendiente:' + P.id);
+      if (e.code === 'grande') throw e;
+      throw traducir(e);
+    }
   }
   /** op.soloLeer: abre la finca para consultarla (comparar) sin cambiar la finca activa, el rol, la versión ni la última finca del perfil */
   async function cargar(id, op) {
@@ -345,17 +449,18 @@
           // F7: si en este equipo hay cambios hechos sin conexión que no llegaron a la nube, no se pisan
           const pend = solo ? null : await lget('meta', 'pendiente:' + id), loc = pend ? await lget('proyectos', id) : null;
           const modo = SS() && ['dueno', 'editor'].includes(x.miembros[user.uid]) ? SS().decidirCarga(pend, !!loc, x.rev) : 'nube';
-          if (modo === 'local') { loc.id = id; estado.sectores = []; estado.anotIds = []; estado.rol = x.miembros[user.uid]; estado.rev = x.rev; estado.fid = id; estado.pendBit = []; estado.pendienteLocal = true; estado.fusionados = 0; await lput('meta', 'ultimo:' + dueno(), id); return loc; }
+          if (modo === 'local') { loc.id = id; estado.sectores = []; estado.anotIds = []; estado.rol = x.miembros[user.uid]; estado.rev = x.rev; estado.fid = id; estado.pendBit = []; estado.pendienteLocal = true; estado.fusionados = 0; await lput('meta', 'ultimo:' + dueno(), id); prepararCarga(loc); return loc; }
           for (let i = 0; i < (x.partes || 1); i++) { const p = await ref.collection('partes').doc(String(i)).get(); if (!p.exists) throw new Error('Datos incompletos en la nube'); s += p.data().d; }
           const P = JSON.parse(s); P.id = id;
+          cuenta(1 + (x.partes || 1), 0);
           estado.sectores = (x.miembrosSectores || {})[user.uid] || [];
           if (!solo) await mezclarAnotaciones(ref, P, x.miembros[user.uid]);
-          if (solo) return P;
+          if (solo) { P._ext = P._ext === undefined ? undefined : Alm.sanearIndice(P._ext); await hidratarLibre(P); return P; }
           estado.pendienteLocal = false; estado.fusionados = 0;
           if (modo === 'fusionar') { estado.fusionados = SS().fusionarRegistros(P, loc); estado.pendienteLocal = true; }
           await lput('meta', 'rev:' + id, x.rev);
           estado.rol = x.miembros[user.uid] || 'lector'; estado.rev = x.rev; estado.fid = id; estado.pendBit = [];
-          P._rol = estado.rol; await lput('proyectos', id, JSON.parse(JSON.stringify(P)));
+          P._rol = estado.rol; prepararCarga(P); await lput('proyectos', id, JSON.parse(JSON.stringify(P)));
           await lput('meta', 'ultimo:' + dueno(), id);
           db.doc('usuarios/' + user.uid).update({ ultimaFinca: id }).catch(() => { });
           return P;
@@ -363,18 +468,27 @@
       } catch (e) { console.warn('Nube no disponible, usando copia local', e); }
     }
     const P = await lget('proyectos', id);
-    if (P && solo) return P;
-    if (P) { estado.rol = P._rol || 'dueno'; estado.fid = id; if (!nube()) estado.rev = null; }
+    if (P && solo) { P._ext = P._ext === undefined ? undefined : Alm.sanearIndice(P._ext); await hidratarLibre(P); return P; }
+    if (P) { estado.rol = P._rol || 'dueno'; estado.fid = id; if (!nube()) estado.rev = null; prepararCarga(P); }
     return P;
   }
+  /** Formato nuevo (con índice _ext): lo pesado se carga después. Formato antiguo: todo viene en el documento y se migra al guardar. */
+  function prepararCarga(P) {
+    const nuevo = P._ext !== undefined; estado.P = P; estado.cargando = {};
+    P._ext = nuevo ? Alm.sanearIndice(P._ext) : undefined;
+    estado.cargados = new Set(nuevo ? [] : Alm.TIPOS);
+    estado.migrar = !nuevo && estado.rol !== 'lector' && Alm.TIPOS.some(t => Alm.hayEnMemoria(P, t));
+    if (!nuevo) delete P._ext;
+  }
+
   /** Prepara una finca nueva (aún sin guardar): el usuario es dueño */
-  function nueva(P) { estado.rol = 'dueno'; estado.rev = null; estado.fid = P.id; estado.pendBit = []; }
+  function nueva(P) { estado.rol = 'dueno'; estado.rev = null; estado.fid = P.id; estado.pendBit = []; estado.P = null; adoptar(P); }
   async function ultimo() {
     if (nube()) { try { const d = await db.doc('usuarios/' + user.uid).get(); if (d.exists && d.data().ultimaFinca) return d.data().ultimaFinca; } catch (e) { } }
     return await lget('meta', 'ultimo:' + dueno());
   }
   async function borrar(id) {
-    await ldel('proyectos', id);
+    await borrarCopiaLocal(id);
     if (nube()) { const ref = refF(id); const d = await ref.get(); if (!d.exists) return; await borrarFincaNube(ref); }
   }
   /** Borra una finca de la nube con todo su contenido (partes y bitácora). v2.25: antes la bitácora quedaba huérfana. */
@@ -382,6 +496,7 @@
     let marcada = true;
     try { await ref.update({ borrando: true }); } catch (e) { marcada = false; console.warn('Reglas antiguas: se borra sin la bitácora', e.code); }   // sin las reglas nuevas no se puede borrar la bitácora
     const vaciar = async col => { for (;;) { const q = await ref.collection(col).limit(400).get(); if (q.empty) break; const b = db.batch(); q.docs.forEach(x => b.delete(x.ref)); await b.commit(); } };
+    for (const t of Alm.TIPOS) await vaciar(t);
     await vaciar('partes'); await vaciar('anotaciones').catch(() => { }); if (marcada) await vaciar('bitacora');
     await ref.delete();
   }
@@ -440,7 +555,7 @@
     }
     avisar('Borrando tu perfil…'); await db.doc('usuarios/' + uid).delete().catch(e => { throw traducir(e); });
     avisar('Borrando tu cuenta de ingreso…'); await fb.auth().currentUser.delete().catch(e => { throw traducir(e); });
-    try { for (const k of await lkeys('proyectos')) { const p = await lget('proyectos', k); if (p && p._dueno === uid) await ldel('proyectos', k); } await ldel('meta', 'ultimo:' + uid); await lput('meta', 'perfilLocal', null); await lput('meta', 'errores', []); } catch (e) { }
+    try { for (const k of await lkeys('proyectos')) { const p = await lget('proyectos', k); if (p && p._dueno === uid) await borrarCopiaLocal(k); } await ldel('meta', 'ultimo:' + uid); await lput('meta', 'perfilLocal', null); await lput('meta', 'errores', []); } catch (e) { }
     user = null; perfil = null; marcarAceptacion(false);
   }
 
@@ -505,13 +620,13 @@
 
   async function perfilLocal(p) { if (p === undefined) return await lget('meta', 'perfilLocal'); await lput('meta', 'perfilLocal', p); }
   function setUser(u) { user = u; if (!u || !u.nube) { estado.rol = 'dueno'; estado.rev = null; } }
-  async function borrarLocal(id) { await ldel('proyectos', id); }
+  async function borrarLocal(id) { await borrarCopiaLocal(id); }
 
   root.Auth = {
     configurado, initFirebase, onUser, google, correo, recuperar, salir, validarClave, validarCorreo, enviarVerificacion, recargarUsuario, agregarClave, cambiarClave,
     asegurarPerfil, esAdmin, reclamarAdmin, leerConfig, listar, invitaciones, aceptar, rechazar, miembros, invitar, cancelarInvitacion, cambiarRol, quitarMiembro, salirDeFinca,
     TERMINOS_VERSION, marcarAceptacion, necesitaAceptar, aceptarTerminos, misDatos, resumenBorrado, reautenticar, borrarCuenta,
-    guardar, cargar, nueva, ultimo, borrar, bitacoraNube, vaciarBitacora, leerBitacoraNube, logError, erroresLocales, admin, perfilLocal, setUser, borrarLocal, guardarSesion, sesionOffline, asignarSectores, anotar, vaciarAnotaciones, leerPush, guardarPush, quitarPush, cargarMensajeria,
+    guardar, cargar, asegurar, cargadosTodos, adoptar, nueva, ultimo, borrar, bitacoraNube, vaciarBitacora, leerBitacoraNube, logError, erroresLocales, admin, perfilLocal, setUser, borrarLocal, guardarSesion, sesionOffline, asignarSectores, anotar, vaciarAnotaciones, leerPush, guardarPush, quitarPush, cargarMensajeria,
     get user() { return user; }, get perfil() { return perfil; }, get config() { return config; }, get rol() { return estado.rol; }, get sectores() { return estado.sectores || []; }, get estado() { return estado; }
   };
 })(window);

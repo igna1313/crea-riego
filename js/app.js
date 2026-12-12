@@ -215,9 +215,16 @@
     $$('#nav a').forEach(a => a.classList.toggle('on', navActivo(a.dataset.k, v)));
     const el = $('#view'); el.innerHTML = ''; el.scrollTop = 0; window.scrollTo(0, 0);
     document.body.classList.remove('nav-open');
-    try { A.vistas[v].render(el); enlazar(el); if (v === 'suelo' || v === 'satelite') A.enlacesMapa(el); }
-    catch (e) { console.error(e); el.innerHTML = `<div class="card alerta"><h3>Ocurrió un error al mostrar esta sección</h3><pre>${esc(e.stack || e.message)}</pre></div>`; }
-    if (A.mapaCampo) A.mapaCampo.despues(previo, v);
+    const pintar = () => {
+      try { A.vistas[v].render(el); enlazar(el); if (v === 'suelo' || v === 'satelite') A.enlacesMapa(el); }
+      catch (e) { console.error(e); el.innerHTML = `<div class="card alerta"><h3>Ocurrió un error al mostrar esta sección</h3><pre>${esc(e.stack || e.message)}</pre></div>`; }
+      if (A.mapaCampo) A.mapaCampo.despues(previo, v);
+    };
+    // carga diferida (v2.26): mapas, series antiguas, lecturas de sondas, fotos y CEM se leen solo cuando la vista los necesita
+    const faltan = window.Almacen && A.P ? Almacen.tiposDeVista(v).filter(t => !Auth.estado.cargados.has(t)) : [];
+    if (!faltan.length) return pintar();
+    el.innerHTML = '<div class="card"><p class="muted" role="status">Cargando los datos de la finca…</p></div>';
+    A.asegurar(faltan).then(() => { if (A.vista === v && $('#view') === el) { el.innerHTML = ''; pintar(); } }, e => { console.error(e); if (A.vista === v) el.innerHTML = `<div class="card alerta"><h3>No se pudieron cargar los datos de esta sección</h3><p>${esc(e.message)}</p><button class="btn" id="reint-carga">Reintentar</button></div>`; const b = $('#reint-carga'); if (b) b.onclick = () => ir(v); });
   }
   A.ir = ir;
   function actualizarCabecera() {
@@ -262,6 +269,7 @@
   }
   async function abrirProyecto(P, guardar) {
     if (!Auth.estado || Auth.estado.fid !== P.id) Auth.nueva(P);
+    Auth.adoptar(P);
     A.P = normalizar(P);
     document.body.classList.toggle('solo-lectura', !puedeEditar());
     document.body.classList.toggle('rol-regador', A.esRegador());
@@ -269,12 +277,21 @@
     recalc();
     A.temp.snapBit = null; A.temp.snapBitId = null; if (A.registrarCambios) A.registrarCambios();
     if (guardar) await guardarYa();
+    else if (Auth.estado.migrar) { Auth.estado.migrar = false; guardarLuego(); } // finca en formato antiguo: se separa en piezas sin que el usuario haga nada
     renderNav(); ir(location.hash.slice(1) || 'inicio');
     if (A.actualizarEstacionAuto) A.actualizarEstacionAuto();
     if (A.autoIniciar) A.autoIniciar();
     if (A.migrarMuestreoAuto) A.migrarMuestreoAuto().catch(e => console.warn('Migración de puntos de muestreo:', e && e.message));
   }
-  A.abrirProyecto = abrirProyecto; A.normalizar = normalizar;
+  A.abrirProyecto = abrirProyecto; A.normalizar = normalizar; A.sanear = sanear;
+  Auth.estado.limpiar = v => { if (v && typeof v === 'object') sanear(v, 0); return v; };
+  /** Carga (si falta) lo pesado de la finca que necesita una vista o una función: tipos = mapas, series, sondas, fotos, cem; sin argumentos, todo. */
+  A.asegurar = async function (tipos) {
+    const P = A.P; if (!P || Auth.cargadosTodos(tipos)) return false;
+    const n = await Auth.asegurar(P, tipos);
+    if (n && A.P === P) { A.temp.snapBit = null; if (A.migrarCEM) A.migrarCEM(P); }
+    return n;
+  };
 
   /** Procesa lecturas de sondas → consumo diario, líneas de gestión y FI mensual */
   function procesarSondas() {

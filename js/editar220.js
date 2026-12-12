@@ -13,9 +13,9 @@
   A.instantanea = () => clonar(A.P);
   /** Vuelve el proyecto al estado de la foto (claves nuevas se quitan; las demás se reponen) */
   A.restaurarP = function (snap) {
-    const P = A.P, s = clonar(snap);
+    const P = A.P, s = clonar(snap), ext = P._ext; // el índice de piezas guardadas (_ext) no se deshace: describe lo que ya está en la nube
     Object.keys(P).forEach(k => { if (!(k in s)) delete P[k]; });
-    Object.assign(P, s);
+    Object.assign(P, s); if (ext !== undefined) P._ext = ext; else delete P._ext;
     A.temp.zt = {}; A.temp.firmaZonas = null; A.temp.vc = null; A.temp.agrRes = null;
   };
   /** Aviso con un botón de acción (por defecto «Deshacer»); se cierra solo a los 9 s */
@@ -38,6 +38,7 @@
    */
   A.eliminar220 = async function (o) {
     if (!await A.confirmar(o.texto, o.txt || 'Eliminar')) return false;
+    if (A.asegurar) { try { await A.asegurar(); } catch (e) { A.toast('No se pudieron cargar todos los datos de la finca: ' + e.message, 'error'); return false; } } // «Deshacer» necesita la finca completa
     const snap = A.instantanea(), draw = o.render || rerender;
     await o.hacer();
     if (o.bit && A.bitacora) A.bitacora(o.zona || 'datos', o.bit);

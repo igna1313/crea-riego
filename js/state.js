@@ -256,7 +256,7 @@
     // Puntos de referencia (calicatas) y puntos de muestreo guardados (v2.6)
     const num = (x, d) => isFinite(+x) ? +x : (d == null ? null : d);
     // v2.24 (visita a terreno): fotos de los registros del cuaderno, solo JPEG en data URL de menos de 700 000 caracteres y con identificador simple
-    if (N.fotos != null) { const f = esObj(N.fotos) ? N.fotos : {}; N.fotos = {}; Object.keys(f).slice(0, 50).forEach(k => { if (/^[A-Za-z0-9_-]{1,40}$/.test(k) && typeof f[k] === 'string' && f[k].length < 700000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(f[k])) N.fotos[k] = f[k]; }); }
+    if (N.fotos != null) { const f = esObj(N.fotos) ? N.fotos : {}; N.fotos = {}; Object.keys(f).slice(0, 100).forEach(k => { if (/^[A-Za-z0-9_-]{1,40}$/.test(k) && typeof f[k] === 'string' && f[k].length < 700000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(f[k])) N.fotos[k] = f[k]; }); }
     if (N.puntosRef != null) N.puntosRef = Array.isArray(N.puntosRef) ? N.puntosRef.filter(r => esObj(r) && isFinite(+r.lat) && isFinite(+r.lon) && Math.abs(+r.lat) <= 90 && Math.abs(+r.lon) <= 180).slice(0, 3000).map(r => ({ id: txt(r.id, 20), grupo: txt(r.grupo, 60), n: num(r.n), nombre: txt(r.nombre, 60), lat: +r.lat, lon: +r.lon, props: esObj(r.props) ? Object.fromEntries(Object.entries(r.props).slice(0, 12).map(([k, v]) => [txt(k, 40), txt(v, 80)])) : {} })) : [];
     if (N.puntosRefVer != null && !esObj(N.puntosRefVer)) N.puntosRefVer = {};
     if (N.muestreo != null) {
@@ -267,7 +267,7 @@
         zonas: (Array.isArray(x.zonas) ? x.zonas : []).filter(esObj).slice(0, 12).map(z => ({ zona: num(z.zona, 0), areaHa: num(z.areaHa, 0), cuota: num(z.cuota, 0), colocados: num(z.colocados, 0), nManchas: num(z.nManchas, 0), manchaHa: num(z.manchaHa, 0) })),
         puntos: x.puntos.filter(p => esObj(p) && isFinite(+p.lat) && isFinite(+p.lon)).slice(0, 100).map(p => ({ n: num(p.n, 0), zona: num(p.zona, 0), lat: +p.lat, lon: +p.lon, valor: num(p.valor, 0), mediana: num(p.mediana, 0), zonaHa: num(p.zonaHa, 0), manchaHa: num(p.manchaHa, 0), dBordeM: num(p.dBordeM, 0), huso: txt(p.huso, 4), este: num(p.este, 0), norte: num(p.norte, 0), x: num(p.x, 0), y: num(p.y, 0) })) })); });
     }
-    ['__proto__', 'constructor', 'prototype'].forEach(k => { delete N[k]; });
+    ['__proto__', 'constructor', 'prototype', '_ext'].forEach(k => { delete N[k]; });
     return N;
   }
 

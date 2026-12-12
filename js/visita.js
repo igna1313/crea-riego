@@ -5,11 +5,11 @@
 (function (root) {
   'use strict';
   const isNode = typeof module !== 'undefined' && module.exports;
-  const MAX_FOTO = 500 * 1024, MAX_TOTAL_FOTOS = 4 * 1024 * 1024, MAX_FOTOS = 16; // bytes de texto (data URL) por foto y en total, y cantidad máxima
+  const MAX_FOTO = 500 * 1024, MAX_TOTAL_FOTOS = 40 * 1024 * 1024, MAX_FOTOS = 100; // bytes de texto (data URL) por foto y en total, y cantidad máxima
   const VAR_BROTE = 'Largo de brote', VAR_XIL = 'Potencial hídrico xilemático';
   const num = v => { if (v == null || v === '') return NaN; const s = String(v).trim().replace(/[−–]/g, '-').replace(',', '.'); const x = parseFloat(s); return isFinite(x) ? x : NaN; };
 
-  /** ¿Se puede guardar la foto? Menos de 500 KB, y sin pasar el cupo total de fotos de la finca (la finca viaja completa a la nube) */
+  /** ¿Se puede guardar la foto? Menos de 500 KB, y sin pasar el cupo total de fotos de la finca (cada foto es un documento propio en la nube) */
   function puedeGuardarFoto(fotos, len) {
     const vals = Object.values(fotos || {}), total = vals.reduce((a, s) => a + String(s).length, 0);
     if (!(len > 0)) return { ok: false, motivo: 'La foto está vacía.' };

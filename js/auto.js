@@ -166,6 +166,8 @@
     if (!puedeCalcular()) return ui();
     const au = memoria(P), cfg = config(au, iso()), secs = (P.sectores || []).filter(s => s.geom);
     if (!cfg.activo || !secs.length || !Geo || navigator.onLine === false) return ui();
+    try { await A.asegurar(['mapas', 'series']); } catch (e) { console.warn('auto: no se pudieron cargar los mapas', e && e.message); return ui(); } // el cálculo necesita los mapas y series guardados
+    if (A.P !== P) return;
     if (au.confirmado === 'despues') return ui();
     if (esNueva(P, au)) {
       if (T.preguntando) return; if (document.querySelector('.modal-bg')) return programar(2500); // no se pregunta encima de otro diálogo (p. ej. la importación de un KMZ)
