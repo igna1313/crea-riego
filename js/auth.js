@@ -2,7 +2,7 @@
 (function (root) {
   'use strict';
   const FB = 'https://www.gstatic.com/firebasejs/10.12.2/';
-  const ROLES = ['dueno', 'editor', 'lector'];
+  const ROLES = ['dueno', 'editor', 'lector', 'regador'];
   const CHUNK = 700000, MAX_PARTES = 12;
   /** Versión vigente de la Política de privacidad y los Términos de uso (privacidad.html y terminos.html). Si cambia, todos deben aceptar de nuevo. */
   const TERMINOS_VERSION = '2026-12', ACEPTA_KEY = 'crea_acepta';
@@ -207,7 +207,7 @@
   async function invitaciones() {
     if (!nube() || !user.email) return [];
     try {
-      const q = await db.collection('fincas').where(FP('invitaciones', user.email), 'in', ['editor', 'lector']).get();
+      const q = await db.collection('fincas').where(FP('invitaciones', user.email), 'in', ['editor', 'lector', 'regador']).get();
       return q.docs.map(d => { const x = d.data(); return { id: d.id, nombre: x.nombre, rol: x.invitaciones[user.email], de: ((x.miembrosInfo || {})[x.dueno] || {}).nombre || '' }; });
     } catch (e) { console.warn(e); return []; }
   }
@@ -215,18 +215,23 @@
   async function rechazar(fid) { await refF(fid).update(FP('invitaciones', user.email), fb.firestore.FieldValue.delete()); }
   async function miembros(fid) {
     const d = (await refF(fid).get()).data();
-    return { miembros: Object.entries(d.miembros).map(([uid, rol]) => Object.assign({ uid, rol }, (d.miembrosInfo || {})[uid] || {})), invitaciones: Object.entries(d.invitaciones || {}).map(([email, rol]) => ({ email, rol })), dueno: d.dueno };
+    return { miembros: Object.entries(d.miembros).map(([uid, rol]) => Object.assign({ uid, rol, sectores: (d.miembrosSectores || {})[uid] || [] }, (d.miembrosInfo || {})[uid] || {})), invitaciones: Object.entries(d.invitaciones || {}).map(([email, rol]) => ({ email, rol })), dueno: d.dueno };
   }
   async function invitar(fid, email, rol) {
     email = String(email || '').trim().toLowerCase();
     if (!validarCorreo(email)) throw new Error('Correo no válido');
-    if (!['editor', 'lector'].includes(rol)) throw new Error('Rol no válido');
+    if (!['editor', 'lector', 'regador'].includes(rol)) throw new Error('Rol no válido');
     if (email === user.email) throw new Error('No puedes invitarte a ti mismo');
     await refF(fid).update(FP('invitaciones', email), rol);
   }
   async function cancelarInvitacion(fid, email) { await refF(fid).update(FP('invitaciones', email), fb.firestore.FieldValue.delete()); }
-  async function cambiarRol(fid, uid, rol) { if (!['editor', 'lector'].includes(rol)) throw new Error('Rol no válido'); await refF(fid).update(FP('miembros', uid), rol); }
-  async function quitarMiembro(fid, uid) { await refF(fid).update(FP('miembros', uid), fb.firestore.FieldValue.delete(), FP('miembrosInfo', uid), fb.firestore.FieldValue.delete()); }
+  async function cambiarRol(fid, uid, rol) {
+    if (!['editor', 'lector', 'regador'].includes(rol)) throw new Error('Rol no válido');
+    if (rol === 'regador') await refF(fid).update(FP('miembros', uid), rol); else await refF(fid).update(FP('miembros', uid), rol, FP('miembrosSectores', uid), fb.firestore.FieldValue.delete());
+  }
+  /** Rol «regador»: el dueño elige en qué sectores puede anotar (fincas/{fid}.miembrosSectores[uid]) */
+  async function asignarSectores(fid, uid, sids) { sids = [...new Set((sids || []).map(String))].slice(0, 100); if (sids.length) await refF(fid).update(FP('miembrosSectores', uid), sids); else await refF(fid).update(FP('miembrosSectores', uid), fb.firestore.FieldValue.delete()); }
+  async function quitarMiembro(fid, uid) { await refF(fid).update(FP('miembros', uid), fb.firestore.FieldValue.delete(), FP('miembrosInfo', uid), fb.firestore.FieldValue.delete(), FP('miembrosSectores', uid), fb.firestore.FieldValue.delete()); }
   async function salirDeFinca(fid) { await quitarMiembro(fid, user.uid); await ldel('proyectos', fid); }
 
   /* ---------- Sin conexión (F7): lo anotado sin señal no se pierde ---------- */
@@ -241,10 +246,60 @@
   async function guardarSesion(u) { if (u && u.nube) await lput('meta', 'sesionNube', { uid: u.uid, nombre: u.nombre, email: u.email, numero: u.numero, proveedor: u.proveedor }); }
   async function sesionOffline() { const s = await lget('meta', 'sesionNube'); return s && s.uid ? Object.assign({}, s, { nube: false, sesionOffline: true }) : null; }
 
+  /* ---------- Regador (F4): anotaciones por sector en fincas/{fid}/anotaciones ---------- */
+  const CAMPOS_ANOT = ['nota', 'horas', 'mm', 'm3', 'variable', 'valor', 'unidad', 'severidad'];
+  /** Registro del cuaderno → documentos de anotación (uno por sector asignado; los campos van sueltos para que las reglas los validen) */
+  function aAnotaciones(r, sectores, quien) {
+    return (r.sectores || []).filter(sid => sectores.includes(sid)).map((sid, i, a) => {
+      const d = { sid, tipo: r.tipo, fecha: r.fecha, uid: quien.uid, u: String(quien.u || '').slice(0, 80) };
+      CAMPOS_ANOT.forEach(k => { const v = r[k]; if (v != null && v !== '' && (typeof v === 'number' || typeof v === 'string')) d[k] = typeof v === 'string' ? v.slice(0, k === 'nota' ? 500 : 60) : v; });
+      return { id: a.length > 1 ? r.id + '_' + sid : r.id, d };
+    });
+  }
+  /** Documento de anotación → registro del cuaderno */
+  function deAnotacion(id, d) {
+    const r = { id, tipo: d.tipo, fecha: d.fecha, sectores: [d.sid], u: d.u, uid: d.uid, creado: d.ts && d.ts.toDate ? d.ts.toDate().toISOString() : (d.creado || new Date().toISOString()), porRegador: true };
+    CAMPOS_ANOT.forEach(k => { if (d[k] !== undefined) r[k] = d[k]; });
+    return r;
+  }
+  /** Agrega al proyecto abierto las anotaciones de regadores (y las pendientes de este equipo) que aún no están en el cuaderno */
+  async function mezclarAnotaciones(ref, P, rol) {
+    estado.anotIds = []; P.registros = P.registros || [];
+    const ids = new Set(P.registros.map(r => r && r.id));
+    try {
+      const q = await ref.collection('anotaciones').orderBy('ts', 'desc').limit(400).get();
+      q.docs.forEach(d => { if (ids.has(d.id)) { if (['dueno', 'editor'].includes(rol)) estado.anotIds.push(d.id); return; } P.registros.push(deAnotacion(d.id, d.data())); ids.add(d.id); estado.anotIds.push(d.id); });
+    } catch (e) { console.warn('anotaciones', e); }
+    ((await lget('meta', 'anot:' + P.id)) || []).forEach(x => { if (!ids.has(x.id)) { P.registros.push(deAnotacion(x.id, Object.assign({ creado: x.creado }, x.d))); ids.add(x.id); } });
+    P.registros.sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)));
+  }
+  /** El regador anota: queda en una cola de este equipo y se sube (con la hora del servidor) en cuanto hay conexión */
+  async function anotar(fid, r, sectores) {
+    const docs = aAnotaciones(r, sectores, { uid: user.uid, u: user.nombre || user.email });
+    if (!docs.length) throw new Error('Solo puedes anotar en los sectores que te asignó el dueño.');
+    const cola = (await lget('meta', 'anot:' + fid)) || []; docs.forEach(x => cola.push({ id: x.id, d: x.d, creado: new Date().toISOString() }));
+    await lput('meta', 'anot:' + fid, cola);
+    return vaciarAnotaciones(fid);
+  }
+  /** Sube la cola de anotaciones; devuelve cuántas quedan sin subir */
+  async function vaciarAnotaciones(fid) {
+    const cola = (await lget('meta', 'anot:' + fid)) || []; if (!cola.length) return 0;
+    if (!nube() || (typeof navigator !== 'undefined' && navigator.onLine === false)) return cola.length;
+    const quedan = [];
+    for (const x of cola) { try { await refF(fid).collection('anotaciones').doc(x.id).set(Object.assign({}, x.d, { ts: ts() })); } catch (e) { if (e.code === 'permission-denied') continue; quedan.push(x); } }
+    await lput('meta', 'anot:' + fid, quedan); return quedan.length;
+  }
+  /** Un dueño o editor ya guardó las anotaciones dentro del cuaderno: se borran de la subcolección para que no crezca */
+  async function limpiarAnotaciones(fid, P) {
+    if (!['dueno', 'editor'].includes(estado.rol) || !estado.anotIds || !estado.anotIds.length) return;
+    const en = new Set((P.registros || []).map(r => r && r.id)), lst = estado.anotIds.filter(id => en.has(id)).slice(0, 400); if (!lst.length) return;
+    try { const b = db.batch(); lst.forEach(id => b.delete(refF(fid).collection('anotaciones').doc(id))); await b.commit(); estado.anotIds = estado.anotIds.filter(id => !lst.includes(id)); } catch (e) { console.warn('limpiar anotaciones', e); }
+  }
+
   /** Guarda: siempre en este equipo; en la nube con control de versión (si otra persona guardó antes, avisa) */
   async function guardar(P, op) {
     op = op || {};
-    if (estado.rol === 'lector' && !op.forzarLocal) { const e = new Error('Tienes acceso de solo lectura a esta finca.'); e.code = 'solo-lectura'; throw e; }
+    if ((estado.rol === 'lector' || estado.rol === 'regador') && !op.forzarLocal) { const e = new Error('Tienes acceso de solo lectura a esta finca.'); e.code = 'solo-lectura'; throw e; }
     P.actualizado = new Date().toISOString(); P._dueno = dueno(); P._rol = estado.rol;
     await lput('proyectos', P.id, JSON.parse(JSON.stringify(P)));
     await lput('meta', 'ultimo:' + dueno(), P.id);
@@ -273,6 +328,7 @@
       });
       estado.rev = rev; estado.fid = P.id; estado.pendienteLocal = false;
       await ldel('meta', 'pendiente:' + P.id); await lput('meta', 'rev:' + P.id, rev);
+      limpiarAnotaciones(P.id, P);
       db.doc('usuarios/' + user.uid).update({ ultimaFinca: P.id, ultimoIngreso: ts() }).catch(() => { });
       await vaciarBitacora(P.id);
       return { donde: 'nube', rev };
@@ -288,10 +344,12 @@
           const x = d.data(); let s = '';
           // F7: si en este equipo hay cambios hechos sin conexión que no llegaron a la nube, no se pisan
           const pend = solo ? null : await lget('meta', 'pendiente:' + id), loc = pend ? await lget('proyectos', id) : null;
-          const modo = SS() && (x.miembros[user.uid] || 'lector') !== 'lector' ? SS().decidirCarga(pend, !!loc, x.rev) : 'nube';
-          if (modo === 'local') { loc.id = id; estado.rol = x.miembros[user.uid]; estado.rev = x.rev; estado.fid = id; estado.pendBit = []; estado.pendienteLocal = true; estado.fusionados = 0; await lput('meta', 'ultimo:' + dueno(), id); return loc; }
+          const modo = SS() && ['dueno', 'editor'].includes(x.miembros[user.uid]) ? SS().decidirCarga(pend, !!loc, x.rev) : 'nube';
+          if (modo === 'local') { loc.id = id; estado.sectores = []; estado.anotIds = []; estado.rol = x.miembros[user.uid]; estado.rev = x.rev; estado.fid = id; estado.pendBit = []; estado.pendienteLocal = true; estado.fusionados = 0; await lput('meta', 'ultimo:' + dueno(), id); return loc; }
           for (let i = 0; i < (x.partes || 1); i++) { const p = await ref.collection('partes').doc(String(i)).get(); if (!p.exists) throw new Error('Datos incompletos en la nube'); s += p.data().d; }
           const P = JSON.parse(s); P.id = id;
+          estado.sectores = (x.miembrosSectores || {})[user.uid] || [];
+          if (!solo) await mezclarAnotaciones(ref, P, x.miembros[user.uid]);
           if (solo) return P;
           estado.pendienteLocal = false; estado.fusionados = 0;
           if (modo === 'fusionar') { estado.fusionados = SS().fusionarRegistros(P, loc); estado.pendienteLocal = true; }
@@ -324,7 +382,7 @@
     let marcada = true;
     try { await ref.update({ borrando: true }); } catch (e) { marcada = false; console.warn('Reglas antiguas: se borra sin la bitácora', e.code); }   // sin las reglas nuevas no se puede borrar la bitácora
     const vaciar = async col => { for (;;) { const q = await ref.collection(col).limit(400).get(); if (q.empty) break; const b = db.batch(); q.docs.forEach(x => b.delete(x.ref)); await b.commit(); } };
-    await vaciar('partes'); if (marcada) await vaciar('bitacora');
+    await vaciar('partes'); await vaciar('anotaciones').catch(() => { }); if (marcada) await vaciar('bitacora');
     await ref.delete();
   }
 
@@ -453,7 +511,7 @@
     configurado, initFirebase, onUser, google, correo, recuperar, salir, validarClave, validarCorreo, enviarVerificacion, recargarUsuario, agregarClave, cambiarClave,
     asegurarPerfil, esAdmin, reclamarAdmin, leerConfig, listar, invitaciones, aceptar, rechazar, miembros, invitar, cancelarInvitacion, cambiarRol, quitarMiembro, salirDeFinca,
     TERMINOS_VERSION, marcarAceptacion, necesitaAceptar, aceptarTerminos, misDatos, resumenBorrado, reautenticar, borrarCuenta,
-    guardar, cargar, nueva, ultimo, borrar, bitacoraNube, vaciarBitacora, leerBitacoraNube, logError, erroresLocales, admin, perfilLocal, setUser, borrarLocal, guardarSesion, sesionOffline, leerPush, guardarPush, quitarPush, cargarMensajeria,
-    get user() { return user; }, get perfil() { return perfil; }, get config() { return config; }, get rol() { return estado.rol; }, get estado() { return estado; }
+    guardar, cargar, nueva, ultimo, borrar, bitacoraNube, vaciarBitacora, leerBitacoraNube, logError, erroresLocales, admin, perfilLocal, setUser, borrarLocal, guardarSesion, sesionOffline, asignarSectores, anotar, vaciarAnotaciones, leerPush, guardarPush, quitarPush, cargarMensajeria,
+    get user() { return user; }, get perfil() { return perfil; }, get config() { return config; }, get rol() { return estado.rol; }, get sectores() { return estado.sectores || []; }, get estado() { return estado; }
   };
 })(window);
