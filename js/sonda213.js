@@ -121,7 +121,7 @@
         <p class="que-muestra"><b>Qué muestra:</b> con el consumo de la última semana calculada, cuántos días tarda el perfil en bajar de la CCS al PR (frecuencia) y cuántos faltan hoy para llegar al PR.</p>
         ${fr ? `<table class="tbl compacta"><tbody><tr><td>Consumo reciente (ETc)</td><td><b>${n0(fr.etcDia, 2)} mm/día</b></td></tr><tr><td>Lámina a reponer (NLL − PR)</td><td>${n0(fr.lamina, 1)} mm</td></tr><tr><td>Agua útil (CCS − PR)</td><td>${n0(fr.util, 1)} mm</td></tr><tr><td><b>Frecuencia sugerida</b></td><td><b>cada ${n0(fr.diasEntreRiegos, 1)} días</b></td></tr><tr><td>Nivel al final de los datos (${fdh(L[L.length - 1].t)})</td><td>${n0(an.nivel, 1)} mm</td></tr><tr><td>Días hasta el PR desde ese nivel</td><td><b>${n0(fr.diasHastaPR, 1)} días</b></td></tr></tbody></table>` : '<p class="muted small">Faltan semanas completas con ETo para calcular el consumo.</p>'}
         ${Object.keys(an.kcsMes).length ? `<p class="small">Kcs mensual (mediana de las semanas): ${Object.entries(an.kcsMes).map(([m, v]) => E.MESES[m] + ' ' + n0(v, 2)).join(' · ')}.</p>` : ''}
-        ${sec ? `<p class="muted small">Para usar este Kcs en la demanda: Demanda y Kc → Métodos de demanda hídrica → Factor de irrigación.</p>` : ''}</div></div>`);
+        ${sec ? `<p class="muted small">Para usar este Kcs en la demanda: Métodos y parámetros → Métodos de demanda hídrica → Factor de irrigación.</p>` : ''}</div></div>`);
   }
   function dibujar(s, i, box) {
     const e = est(s), an = analisis(s), L = s.lecturas || []; if (!L.length) return;

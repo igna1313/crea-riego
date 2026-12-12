@@ -57,7 +57,7 @@
         <div id="v216-ch-frio"></div>
         <div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Mes</th><th>Horas frío</th><th>Utah (suma)</th><th>GDD plataforma</th><th>GDD CEAZA (sgd10)</th><th>Días con dato</th></tr></thead><tbody>${Object.keys(mes).map(Number).sort((a, b) => a - b).map(m => { const q = mes[m]; return `<tr><td>${MESES[m]} ${anio}</td><td>${n0(q.hf)}</td><td>${n0(q.utah)}</td><td>${q.gc ? n0(q.gp, 1) : '–'}</td><td>${q.gc ? n0(q.gc, 1) : '–'}</td><td>${q.nd} / ${q.n}</td></tr>`; }).join('')}</tbody></table></div>`
         : `<div class="aviso sol small">Este clima no trae horas frío ni Utah en ese período (${con} de ${n} días). Llegan con las estaciones CEAZA-Met / INIA descargadas por la plataforma; con clima propio (CSV/Excel) no se calculan. Mientras tanto la brotación se estima con el método anterior: 80 GDD desde el inicio de la temporada.</div>`}
-      <p class="muted small">Plataforma: GDD con el método elegido en Demanda y Kc (${esc((E.GDD_METODOS || {})[g.metodo || 'promedio'] || g.metodo || 'promedio')}) sobre Tmín y Tmáx diarias. CEAZA publica sgd10 como promedio simple (Tmáx + Tmín)/2 − 10.</p>`);
+      <p class="muted small">Plataforma: GDD con el método elegido en Métodos y parámetros (${esc((E.GDD_METODOS || {})[g.metodo || 'promedio'] || g.metodo || 'promedio')}) sobre Tmín y Tmáx diarias. CEAZA publica sgd10 como promedio simple (Tmáx + Tmín)/2 − 10.</p>`);
     $$('[data-fr]', box).forEach(i => i.onchange = () => { if (!i.value) return; const f = asegurar(); f[i.dataset.fr] = i.value.slice(5); A.cambio(); climaFrio(box); });
     const ch = $('#v216-ch-frio', box);
     if (ch && hay) {

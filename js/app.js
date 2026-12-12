@@ -41,7 +41,7 @@
     { g: 'Resumen', items: [['inicio', 'Inicio']] },
     { g: 'Mi campo', items: [['mapa', 'Mapa del campo', 'campo'], ['sectores', 'Sectores de riego'], ['agrupar', 'Agrupar sectores']] },
     { g: 'Datos', items: [['clima', 'Clima y ETo'], ['sondas', 'Sondas de humedad']] },
-    { g: 'Agua', items: [['agua', 'Agua disponible'], ['demanda', 'Demanda y Kc'], ['programa', 'Programa de riego'], ['balance', 'Balance y recomendaciones'], ['historico', 'Comparar con histórico']] },
+    { g: 'Agua', items: [['agua', 'Agua disponible'], ['demanda', 'Demanda'], ['metodos', 'Métodos y parámetros', 'ayuda'], ['programa', 'Programa de riego'], ['balance', 'Balance y recomendaciones'], ['historico', 'Comparar con histórico']] },
     { g: 'Registro', items: [['cuaderno', 'Cuaderno de campo'], ['bitacora', 'Bitácora de cambios']] },
     { g: 'Ayuda', items: [['ayuda', 'Fórmulas y glosario'], ['perfil', 'Mi cuenta y fincas']] }
   ];

@@ -36,4 +36,63 @@
 
   /* ===== P14b · Sectores: una tarjeta por sector en celular ===== */
   U.envolver('sectores', 'render', function (el) { U.tarjetas($('table.tbl.edit', el)); });
+  /* ===== P12 · «Demanda y Kc» se separa en «Demanda» (resultados) y «Métodos y parámetros» ===== */
+  const demBase = A.vistas.demanda;
+  const hijos = (el, sel) => [...el.children].filter(n => n.matches(sel));
+  function reorganizarDemanda(el) {
+    const modo = A.vista === 'metodos' ? 'metodos' : 'demanda';
+    if (!A.P.sectores.length || !el.querySelector('.card')) return;
+    const vh = el.querySelector(':scope > .vh'), m213 = el.querySelector(':scope > #m213'), apagar = el.querySelector(':scope > #v213-apagar'), par = el.querySelector(':scope > .dm-par'), frio = el.querySelector(':scope > #v216-demanda'), grids = hijos(el, '.grid2');
+    const params = [m213, par, frio].concat(grids).filter(Boolean), todos = [...el.children];
+    const resultados = todos.filter(n => n !== vh && n !== apagar && !params.includes(n));
+    const rend = apagar && [...apagar.querySelectorAll(':scope > details.mt')].find(d => /Rendimiento y precio/.test(d.textContent.slice(0, 80)));
+    if (modo === 'demanda') {
+      params.forEach(n => n.remove()); if (apagar) apagar.remove();
+      kcVigente(el, vh); unirGraficosDemanda(el);
+      if (vh) { const h = vh.querySelector('h2'); if (h) h.textContent = 'Demanda de agua'; }
+      if (vh) { const a = document.createElement('p'); a.className = 'muted small'; a.innerHTML = 'Las fichas de cada método, las tablas editables (Kc‑GDD, IAF, FI, frío y brotación, eficiencias, rendimiento y precios) y las fórmulas están en <a href="#metodos">Métodos y parámetros</a>. «Si el agua no alcanza» está en <a href="#balance">Balance</a>.'; vh.after(a); }
+    } else {
+      resultados.forEach(n => n.remove());
+      if (rend) { rend.open = true; const c = document.createElement('section'); c.className = 'card'; c.id = 'rend222'; c.innerHTML = '<div class="card-h"><h3>Rendimiento, precio y Ky de la vid</h3></div><p class="muted small">Estos datos alimentan «Si el agua no alcanza» (en Balance) y la pérdida estimada de rendimiento.</p>'; c.appendChild(rend); (par || el.lastChild).before(c); }
+      if (apagar) apagar.remove();
+      if (vh) { const h = vh.querySelector('h2'), p = vh.querySelector('p'); if (h) h.textContent = 'Métodos y parámetros'; if (p) p.innerHTML = 'De dónde sale cada Kc y todos los valores editables del cálculo: fichas de cada método, tablas Kc‑GDD, IAF, FI, frío y brotación, eficiencias, rendimiento y precios. Los resultados están en <a href="#demanda">Demanda</a>.'; }
+      // el orden de «parámetros» se mantiene: fichas de métodos, rendimiento/precios, parámetros del cálculo
+    }
+  }
+  /** «Kc vigente por sector»: el Kc de esta semana de cada sector, con su método */
+  function kcVigente(el, vh) {
+    const R = A.R; if (!R || !R.dem || !R.dem.sectores.length || el.querySelector('#kcv222')) return;
+    const i = Math.min(A.semanaHoy ? A.semanaHoy() : 0, R.semanas.length - 1), w = R.semanas[i], MK = { tabla: 'Kc tabla', iaf: 'IAF', ndvi: 'NDVI', fi: 'FI', manual: 'manual' };
+    const filas = R.dem.sectores.map(s => { const x = s.semanas[i], sc = A.P.sectores.find(q => q.id === s.id) || {}; return `<tr><td><b>${esc(s.nombre)}</b> <small class="muted">${esc(s.variedad)}</small></td><td>${esc(MK[sc.metodoKc] || sc.metodoKc || '')}</td><td class="num"><b>${A.n0(x.kc, 2)}</b></td><td class="num">${A.n0(x.eto, 1)} mm</td></tr>`; }).join('');
+    const c = document.createElement('section'); c.className = 'card'; c.id = 'kcv222';
+    c.innerHTML = `<div class="card-h"><h3>Kc vigente por sector</h3><div class="card-acc"><small class="muted">${esc(w.label)} · ${esc(root.Engine.fmtCorta(w.inicio))} al ${esc(root.Engine.fmtCorta(w.fin))}</small></div></div><div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Sector</th><th>Método</th><th>Kc de la semana</th><th>ETo semana</th></tr></thead><tbody>${filas}</tbody></table></div>`;
+    const prim = [...el.children].find(n => n.matches('section.card')); (prim || el.lastChild).before(c);
+  }
+  /** P13: un solo gráfico «demanda vs oferta» con selector Semanal / Acumulado (el otro queda a un clic, nada se borra) */
+  function unirGraficosDemanda(el) {
+    const a = el.querySelector('[data-out="dm-ch-sem"]'), b = el.querySelector('[data-out="dm-ch-acum"]'); if (!a || !b || el.querySelector('#dmsa222')) return;
+    const ca = a.closest('section.card'), cb = b.closest('section.card'); if (!ca || !cb || ca === cb) return;
+    const modo = A.temp.dmSA || 'semanal', ha = ca.querySelector('.card-h h3'), hb = cb.querySelector('.card-h h3');
+    const wa = document.createElement('div'), wb = document.createElement('div'); wa.id = 'dmsa222-s'; wb.id = 'dmsa222-a';
+    [...ca.children].filter(n => !n.classList.contains('card-h')).forEach(n => wa.appendChild(n)); [...cb.children].filter(n => !n.classList.contains('card-h')).forEach(n => wb.appendChild(n));
+    const seg = `<div class="seg sm" id="dmsa222" role="radiogroup" aria-label="Tipo de gráfico">${[['semanal', 'Semanal'], ['acumulado', 'Acumulado']].map(([k, t]) => `<label class="${modo === k ? 'on' : ''}"><input type="radio" name="dm-sa" value="${k}" ${modo === k ? 'checked' : ''}>${t}</label>`).join('')}</div>`;
+    ca.querySelector('.card-h h3').textContent = 'Demanda y oferta de la temporada';
+    ca.querySelector('.card-h').insertAdjacentHTML('afterend', `<div class="row wrap">${seg}<span class="muted small">Semanal: ${esc(ha ? ha.textContent : '')} · Acumulado: ${esc(hb ? hb.textContent : '')}</span></div>`);
+    ca.appendChild(wa); ca.appendChild(wb); cb.remove();
+    const mostrar = k => { A.temp.dmSA = k; wa.hidden = k !== 'semanal'; wb.hidden = k !== 'acumulado'; ca.querySelectorAll('#dmsa222 label').forEach(l => l.classList.toggle('on', l.firstChild.checked)); };
+    ca.querySelectorAll('#dmsa222 input').forEach(r => r.onchange = () => mostrar(r.value)); mostrar(modo);
+  }
+  const demRender = demBase.render, demSal = demBase.salidas;
+  demBase.render = function (el) { const r = demRender.apply(this, arguments); try { reorganizarDemanda(el); } catch (e) { console.error(e); } return r; };
+  A.vistas.metodos = { render(el) { return demBase.render.call(demBase, el); }, salidas(el) { return demBase.salidas.call(demBase, el); } };
+
+  /* «Si el agua no alcanza» (prioridad y programación lineal) vive ahora en Balance */
+  U.envolver('balance', 'render', function (el) {
+    const ap = A.ui213 && A.ui213.apagar; if (!ap || !A.R || !A.P.sectores.length) return;
+    el.insertAdjacentHTML('beforeend', ap.html()); ap.enlazar(el); ap.pintar(el);
+    const caja = $('#v213-ap-out', el); if (caja && A.lpUI) { caja.insertAdjacentHTML('afterend', '<div id="v219-lp"></div>'); A.lpUI.pintar(el); }
+  });
+  U.envolver('balance', 'salidas', function (el) {
+    const ap = A.ui213 && A.ui213.apagar; if (!ap || !$('#v213-apagar', el)) return; ap.pintar(el); if ($('#v219-lp', el) && A.lpUI) A.lpUI.pintar(el);
+  });
 })(window);

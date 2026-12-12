@@ -350,6 +350,6 @@
       salidas(el) { if ($('#v213-oferta', el)) pintarOferta(el); }
     });
   }
-  A.ui213 = { iniciar, FICHA };
+  A.ui213 = { iniciar, FICHA, apagar: { html: seccionApagar, enlazar: enlazarApagar, pintar: pintarApagar } }; // v2.22: «Si el agua no alcanza» también se dibuja en Balance
   iniciar();
 })(window);

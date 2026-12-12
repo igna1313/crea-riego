@@ -21,7 +21,7 @@
   // Comparación automática entre guardados: qué cambió y dónde
   const PESADOS = new Set(['dias', 'mapas', 'grSuave', 'grilla', 'puntos', 'lecturas', 'bitacora', 'registros', 'serie', 'porSector', 'campoGr', 'zonasPix', 'zonas', 'escenas', 'silScores', 'clusters', 'labels', 'X', 'geom', 'ndviSerie', 'diario', 'lineasSugeridas', 'fiFilas', 'fiCalculado', 'fiMensual', 'etoRespaldo', 'desde', 'hasta', 'nLecturas']);
   const IGNORAR = /(^|\.)(actualizado|_dueno|_rev|_acl|cemMedia|zonaManejo|ultimaFecha|estacionActualizada|indicesSel|zonasCfg|id)$|^ndvi\.auto\./;
-  const SECCION = { finca: 'Finca', oferta: 'Agua disponible', demanda: 'Demanda y Kc', programa: 'Programa', sectores: 'Sectores', clima: 'Clima', usuario: 'Perfil', ndvi: 'Satélite', cem: 'Suelo', sondas: 'Sondas', historico: 'Histórico' };
+  const SECCION = { finca: 'Finca', oferta: 'Agua disponible', demanda: 'Demanda y Kc', metodos: 'Métodos y parámetros', programa: 'Programa', sectores: 'Sectores', clima: 'Clima', usuario: 'Perfil', ndvi: 'Satélite', cem: 'Suelo', sondas: 'Sondas', historico: 'Histórico' };
   function ligero(P) { return JSON.parse(JSON.stringify(P, (k, v) => PESADOS.has(k) ? undefined : v)); }
   function conteos(P) {
     return {

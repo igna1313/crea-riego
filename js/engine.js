@@ -1489,7 +1489,7 @@
     if ((P.demanda.cu ?? 0.9) < 0.8) out.push({ tipo: 'alerta', titulo: 'Uniformidad baja', texto: `Un CU de ${((P.demanda.cu) * 100).toFixed(0)}% obliga a regar más. Limpieza de goteros y revisión de presiones pueden subirlo a 85–90%.` });
     const sobre = (R.capacidad || []).filter(c => !c.ok).length;
     if (sobre) out.push({ tipo: 'alerta', titulo: 'Capacidad del cabezal', texto: `En ${sobre} semana(s) las horas de riego necesarias superan las disponibles. Aumenta sectores simultáneos u horas de operación, o adelanta riegos.` });
-    if (est[actual] && actual !== 'completo') out.push({ tipo: 'info', titulo: 'Estrategia seleccionada', texto: `Estás usando ${nombre[actual] || actual}. Puedes cambiarla en "Demanda y Kc".` });
+    if (est[actual] && actual !== 'completo') out.push({ tipo: 'info', titulo: 'Estrategia seleccionada', texto: `Estás usando ${nombre[actual] || actual}. Puedes cambiarla en "Demanda".` });
     return out;
   }
 

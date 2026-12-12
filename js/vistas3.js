@@ -211,7 +211,7 @@
   A.vistas.ayuda = {
     render(el) {
       const F = (n, t, f, d) => `<div class="formula"><span class="fn">${n}</span><div><b>${t}</b><code>${f}</code><small>${d}</small></div></div>`;
-      el.innerHTML = cab('Fórmulas y glosario', 'Todo lo que calcula la plataforma, con su referencia. Los coeficientes se editan en "Demanda y Kc".') +
+      el.innerHTML = cab('Fórmulas y glosario', 'Todo lo que calcula la plataforma, con su referencia. Los coeficientes se editan en "Métodos y parámetros".') +
         `<div class="grid2">${card('Oferta hídrica', [
           F('Canal', 'Desmarque y turnos (planilla)', 'Q (m³/h) = acciones × l/s por acción × desmarque × Ef. conducción × 3,6; V mes = Q × horas de turno × turnos', 'Delorit et al. (2019); Guzmán (2008). 1 acción ≈ 1 l/s = 0,001 m³/s.'),
           F('Canal', 'Caudal continuo con prorrata', 'Q = acciones × l/s × prorrata × (días con turno / días del mes) × Ef. conducción', '1 l/s = 86,4 m³/día.'),
