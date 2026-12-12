@@ -7,6 +7,9 @@
   if (!A || !E || !S || !D) return;
   const { $, $$, esc, n0, hm, ico } = A;
   const U = A.ui222 || {};
+  let nEnv = 0;
+  /** Envuelve un método de una vista (con marca propia, para no chocar con los envoltorios de ui222): corre el original y después fn(el) */
+  const env = (vista, metodo, fn) => { const V = A.vistas[vista]; if (!V || !V[metodo]) return; const orig = V[metodo]; V[metodo] = function () { const r = orig.apply(this, arguments); try { fn.call(this, arguments[0], r); } catch (e) { console.error(e); } return r; }; nEnv++; };
   const hoyISO = () => new Date().toISOString().slice(0, 10);
   const NOM = D.NOM, NIVEL = { suficiente: 'Agua suficiente', ajustada: 'Agua ajustada', escasa: 'Agua escasa' }, CHIP = { suficiente: 'verde', ajustada: 'sol', escasa: 'coral' };
   const ESTR = { completo: 'Riego completo (100 % ETc)', rdc: 'RDC por variedad', rds: 'RDS + priorizar sectores' };
@@ -25,8 +28,9 @@
   A.evaluarAgua233 = evaluar;
 
   /* ---------- 2) Situación del agua y decisión ---------- */
+  let lastTop = '';
   function decisionHtml() {
-    const ev = evaluar(); if (!ev) return '';
+    lastTop = ''; const ev = evaluar(); if (!ev) return '';
     if (ev.sinOferta) return `<div class="aviso sol small dec233" data-dec233><b>Falta ingresar tu agua disponible.</b> Indica acciones, desmarque, pozo y tranque en <a href="#agua">Agua disponible</a>: hasta entonces no se puede decidir cuánto regar según el agua que hay.</div>`;
     const F = ev.finca, u = ev.umbrales, w = ev.semanaLabel, lam = F.lamina;
     const kpi = (cls, ic, t, b, s) => `<div class="kpi ${cls}">${ico(ic)}<div><small>${t}</small><b>${b}</b><span>${s}</span></div></div>`;
@@ -34,6 +38,7 @@
       <div class="dec-estado ${F.nivel}" data-dec233-nivel="${F.nivel}"><small>Situación del agua · toda la finca</small><b>${NIVEL[F.nivel]}</b><span>Esta semana (${esc(w)}) el agua cubre <b>${pc(F.cSem)}</b> de la demanda · el resto de la temporada <b>${pc(F.cResto)}</b> · toda la temporada <b>${pc(F.cTemp)}</b> (método más exigente con datos propios: ${esc(NOM[F.exigente] || '')})</span></div>
       <div class="dec-estado"><small>Estrategia recomendada</small><b>${esc(ESTR[F.estrategia])}</b><span>${F.estrategia === 'completo' ? 'Reponer toda la ETc para mantener la producción.' : F.estrategia === 'rdc' ? 'Recortes solo en las etapas tolerantes; se protege floración‑cuaje.' : 'Fracción fija y prioridad por sector: el agua no alcanza para todos.'} Lámina de esta semana: <b>${n0(lam.m3)} m³</b>${lam.completoM3 > 0 ? ` (${n0(lam.m3 / lam.completoM3 * 100, 0)} % de los ${n0(lam.completoM3)} m³ del riego completo)` : ''}</span></div>
       <div class="dec-estado"><small>Producción estimada (FAO‑33)</small><b>${F.perdida ? '−' + n0(F.perdida.pct, 1) + ' %' : '–'}</b><span>${F.perdida && isFinite(F.perdida.kg) ? `≈ ${n0(F.perdida.kg)} kg de ${n0(F.perdida.prodKg)} kg esperados con la estrategia recomendada` : 'pérdida de rendimiento con la estrategia recomendada' + (F.perdida ? '' : '')}${F.perdida && !isFinite(F.perdida.kg) ? ' · ingresa el rendimiento de cada sector (Métodos y parámetros → Rendimiento) para verla en kg' : ''}</span></div></div>`;
+    lastTop = top;
     const avisos = [...new Set([].concat(F.notas, ev.sectores.filter(x => x.anticipar).length && !F.anticipar ? ['Algunos sectores anticipan déficit de temporada aunque esta semana alcance: revisa su fila.'] : []))].map(t => `<div class="aviso ${F.nivel === 'escasa' ? 'sol' : 'verde'} small">${esc(t)}</div>`).join('');
     const filas = ev.sectores.map(s => {
       const l = s.lamina;
@@ -68,7 +73,7 @@
   function enlazarDecision(box) {
     A.enlazar(box, null, () => { A.cambio(); });
   }
-  A.decision233 = { html: decisionHtml, enlazar: enlazarDecision, evaluar };
+  A.decision233 = { top: () => { decisionHtml(); return lastTop; }, html: decisionHtml, enlazar: enlazarDecision, evaluar };
 
   /* repinta la tarjeta de decisión cuando cambian los datos (sin molestar si el usuario está escribiendo en ella) */
   function repintarDecision(el) {
@@ -76,7 +81,7 @@
     if (document.activeElement && box.contains(document.activeElement) && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) return;
     A.guiaMetodos.pintar(el);
   }
-  U.envolver && U.envolver('demanda', 'salidas', function (el) { repintarDecision(el); });
+  env('demanda', 'salidas', function (el) { repintarDecision(el); });
 
   /* ---------- 5) Programa: tiempo y frecuencia de riego por método (algoritmo de la planilla) ---------- */
   const prog = () => { const p = A.P.programa = A.P.programa || {}; return p; };
@@ -139,5 +144,143 @@
     if (!enfocado(a)) { try { a.innerHTML = `<div class="card-h"><h3>Tiempo y frecuencia de riego por método</h3></div>` + tfHtml(); tfEnlazar(a); } catch (e) { console.error(e); a.innerHTML = ''; } }
     if (!enfocado(b)) { try { b.innerHTML = `<div class="card-h"><h3>Fuente de los riegos</h3></div>` + fuenteHtml(); fuenteEnlazar(b); } catch (e) { console.error(e); b.innerHTML = ''; } }
   }
-  ['render', 'salidas'].forEach(m => U.envolver && U.envolver('programa', m, function (el) { pintarProg(el); }));
+  ['render', 'salidas'].forEach(m => env('programa', m, function (el) { pintarProg(el); }));
+
+  /* ---------- 3 y 4) Métodos y parámetros: datos de campo (Ea · CU · Es) y datos de entrada de los métodos ---------- */
+  const FEN5 = ['Brotación', 'Floración', 'Cuaje', 'Envero', 'Madurez'];
+  const inp = (path, v, ph, cls, paso) => `<input type="number" min="0" step="${paso || 'any'}" data-b="${esc(path)}" value="${esc(v ?? '')}" placeholder="${esc(ph ?? '')}" class="${cls || ''}">`;
+  const val = x => x != null && x !== '' && isFinite(+x) && +x > 0;
+  function camposHtml() {
+    const P = A.P, d = P.demanda;
+    const filas = P.sectores.map(s => {
+      const ef = E.eficienciaSector(s, d), ok = val(s.ea) && val(s.cu) && val(s.es);
+      return `<tr data-sid="${esc(s.id)}"><td><b>${esc(s.nombre)}</b></td>
+        <td class="${val(s.ea) ? '' : 'vacio'}">${inp('ea', s.ea, E.eaSector(Object.assign({}, s, { ea: '' }), d).ea, 'campo233-in')}</td>
+        <td class="${val(s.cu) ? '' : 'vacio'}">${inp('cu', s.cu, E.eficienciaSector(Object.assign({}, s, { cu: '' }), d).cu, 'campo233-in')}</td>
+        <td class="${val(s.es) ? '' : 'vacio'}">${inp('es', s.es, d.es ?? 1, 'campo233-in')}</td>
+        <td class="small">${ok ? `<span class="din-ok">medidos · Ea·CU·Es = ${n0(ef.ef, 3)}</span>` : `<span class="din-falta">Faltan datos de campo</span><br>supuesto: Ea ${n0(ef.ea, 2)} · CU ${n0(ef.cu, 2)} · Es ${n0(ef.es, 2)}`}</td></tr>`;
+    }).join('');
+    return `<div class="card-h"><h3>Datos de campo del riego: Ea, CU y Es <span class="req" style="color:var(--coral)">*</span></h3></div>
+      <p class="small"><b>Son datos que debes ingresar, medidos en tu campo</b> (por sector): <b>Eficiencia de aplicación (Ea)</b>, <b>Coeficiente de uniformidad (CU)</b> y <b>Eficiencia de almacenamiento (Es)</b>. Si falta alguno, el cálculo usa un valor por defecto como <b>supuesto</b> (marcado en rojo): demanda bruta = demanda neta / (Ea · CU · Es).</p>
+      <div class="tabla-wrap"><table class="tbl compacta camposec233-t"><thead><tr><th>Sector</th><th>Eficiencia de aplicación (Ea)</th><th>Coeficiente de uniformidad (CU)</th><th>Eficiencia de almacenamiento (Es)</th><th>Estado</th></tr></thead><tbody>${filas}</tbody></table></div>`;
+  }
+  function entradaHtml() {
+    const P = A.P, d = P.demanda, R = A.R, ev = evaluar(), hoyI = ev ? ev.semana : 0;
+    const U5 = Object.assign({}, E.UMBRALES_GDD, d.umbralesGDD || {});
+    const fila = (f, gdd, kc) => `<tr><td><b>${f}</b></td><td>${gdd}</td><td>${kc}</td></tr>`;
+    const cuerpoT = [['Dormancia', '<span class="muted" title="La planilla la rotula «>100»">antes de brotación</span>']].concat(FEN5.map(f => [f, A.miniSt('demanda.umbralesGDD.' + f, d.umbralesGDD && d.umbralesGDD[f] != null ? d.umbralesGDD[f] : U5[f], 10, U5[f])])).concat([['Postcosecha', '<span class="muted">tras la cosecha</span>']])
+      .map(([f, g]) => fila(f, g, A.miniSt('demanda.kcEtapa.' + f, (d.kcEtapa || {})[f], 0.05, ''))).join('');
+    const cuerpoF = ['Dormancia'].concat(FEN5, ['Postcosecha']).map(f => fila(f, FEN5.includes(f) ? n0(U5[f]) : '<span class="muted">–</span>', A.miniSt('demanda.fiEtapa.' + f, (d.fiEtapa || {})[f], 0.05, ''))).join('');
+    const dem = R && R.dem ? R.dem.sectores : [], hoy = R ? R.semanas[Math.min(hoyI, R.semanas.length - 1)] : null;
+    const kcHoy = (k) => { const x = dem[k]; if (!x || !hoy) return null; const dia = x.dias.find(q => q.fecha >= hoy.inicio) || x.dias[x.dias.length - 1]; return dia; };
+    const filT = P.sectores.map((s, k) => { const di = kcHoy(k), et = di ? di.etapaFeno : '', falta = d.kcModo === 'etapa' && et && !val((d.kcEtapa || {})[et]); return `<tr><td>${esc(s.nombre)}</td><td>${di ? `Kc <b>${n0(di.kcTab, 2)}</b> · ${esc(et)}` : '–'}</td><td class="small">${falta ? `<span class="din-falta">Falta el Kc de ${esc(et)}</span>` : `<span class="din-ok">usa ${d.kcModo === 'etapa' ? 'el valor por etapa' : 'la curva Kc‑GDD'}</span>`}</td></tr>`; }).join('');
+    const filF = P.sectores.map(s => { const son = (P.sondas || []).find(x => x.sectorId === s.id), prop = s.fiMensual && Object.values(s.fiMensual).some(v => +v > 0); return `<tr><td>${esc(s.nombre)}</td><td>${prop ? (s.fiMensualManual ? 'FI ingresado a mano' : 'FI de la sonda ' + esc(son ? son.nombre : '')) : 'FI por etapa (tabla)'}</td><td class="small">${prop ? '<span class="din-ok">con datos propios</span>' : '<span class="din-falta">Falta sonda o FI propio: se usa el FI por etapa (provisorio)</span>'}</td></tr>`; }).join('');
+    const filI = P.sectores.map(s => {
+      const nM = (s.iafMediciones || []).filter(x => x.lbp && x.lbp.length).length, falta = [];
+      if (!val(s.entreHilera) || !val(s.sobreHilera)) falta.push('marco'); if (!val(s.brotesPlanta)) falta.push('brotes por planta'); if (!nM && FEN5.some(f => !val((s.lbpEtapa || {})[f]))) falta.push('largo de brote por etapa');
+      return `<tr data-sid="${esc(s.id)}"><td><b>${esc(s.nombre)}</b></td><td>${inp('entreHilera', s.entreHilera, '2,2')} × ${inp('sobreHilera', s.sobreHilera, '0,8')}</td><td>${inp('brotesPlanta', s.brotesPlanta, '14', '', 1)}</td>${FEN5.map(f => `<td>${inp('lbpEtapa.' + f, (s.lbpEtapa || {})[f], '', '', 1)}</td>`).join('')}<td class="small">${nM ? `<span class="din-ok">usa ${nM} medición(es) de brotes</span>` : '<span>usa el largo por etapa</span>'}${falta.length ? `<br><span class="din-falta">Falta: ${esc(falta.join(', '))}</span>` : ''}</td></tr>`;
+    }).join('');
+    return `<div class="card-h"><h3>Datos de entrada de los métodos</h3></div>
+      <p class="muted small">Lo que alimenta el Kc de cada método: <b>Tabulado</b> (Kc por etapa y grados‑día), <b>FI</b> (factor de irrigación por etapa) e <b>IAF</b> (largo de brote, brotes por planta y marco). Son los mismos datos de siempre, ahora reunidos aquí; cada sector muestra qué valor usa y avisa si falta.</p>
+      <div class="grid3">
+        <div class="din-card" id="din-tabla"><h4>Tabulado · Kc por etapa y grados‑día</h4>
+          <div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Estado fenológico</th><th>Grados‑día (&gt;)</th><th>Kc</th></tr></thead><tbody>${cuerpoT}</tbody></table></div>
+          <div data-din-kcmodo></div>
+          <div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Sector</th><th>Valor que usa hoy</th><th>Estado</th></tr></thead><tbody>${filT}</tbody></table></div></div>
+        <div class="din-card" id="din-fi"><h4>FI · factor de irrigación por etapa</h4>
+          <div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Estado fenológico</th><th>Grados‑día (&gt;)</th><th>FI</th></tr></thead><tbody>${cuerpoF}</tbody></table></div>
+          <p class="muted small">Los grados‑día son los mismos del Tabulado. El FI por etapa se usa donde no hay sonda; reemplázalo por los FI de tus sondas.</p>
+          <div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Sector</th><th>Valor que usa</th><th>Estado</th></tr></thead><tbody>${filF}</tbody></table></div></div>
+      </div>
+      <div class="din-card" id="din-iaf" style="margin-top:14px"><h4>IAF · largo de brote primario por etapa, brotes por planta y marco de plantación</h4>
+        <div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Sector</th><th>Marco: entre hileras × sobre hilera (m)</th><th>Brotes por planta</th>${FEN5.map(f => `<th>LBP ${f} (cm)</th>`).join('')}<th>Qué usa</th></tr></thead><tbody>${filI}</tbody></table></div>
+        <p class="muted small">Con mediciones de brotes con fecha (en la ficha del sector) se usan esas; si no, el largo de brote de cada etapa. «Brotes por planta» es un conteo propio (supuesto inicial 14).</p></div>`;
+  }
+  function pintarMetodos(el) {
+    if (A.vista !== 'metodos' || !A.P.sectores.length || !el.querySelector('#m213') || el.querySelector('#campo233')) return;
+    const vh = el.querySelector(':scope > .vh'); if (!vh) return;
+    // Kc por etapa, FI por etapa y umbrales de GDD: se mueven aquí (se quitan de sus lugares de antes; los controles son los mismos)
+    const quitar = [];
+    $$('h4', el).forEach(h => { if (/^Umbrales de GDD acumulados/.test(h.textContent)) { quitar.push(h); if (h.nextElementSibling && h.nextElementSibling.classList.contains('mes-grid')) quitar.push(h.nextElementSibling); } });
+    $$('.tabla-wrap', el).forEach(t => { if (t.querySelector('[data-b="demanda.kcEtapa.Brotación"]')) quitar.push(t); });
+    const kcm = el.querySelector('select[data-b="demanda.kcModo"]'), kcmLabel = kcm && kcm.closest('label');
+    quitar.forEach(n => n.remove());
+    const c1 = document.createElement('section'); c1.className = 'card din233'; c1.id = 'campo233'; c1.innerHTML = camposHtml();
+    const c2 = document.createElement('section'); c2.className = 'card din233'; c2.id = 'din233'; c2.innerHTML = entradaHtml();
+    vh.after(c1); c1.after(c2);
+    if (kcmLabel) { const box = c2.querySelector('[data-din-kcmodo]'); if (box) box.appendChild(kcmLabel); }
+    $$('tr[data-sid]', c1).forEach(tr => A.enlazar(tr, A.P.sectores.find(x => x.id === tr.dataset.sid)));
+    $$('tr[data-sid]', c2).forEach(tr => A.enlazar(tr, A.P.sectores.find(x => x.id === tr.dataset.sid)));
+    A.enlazar(c2);
+    $$('#tf233 p', el).length;
+    if (U.plegable) { /* los editores ya están arriba; el resto de la vista queda como estaba */ }
+    const aviso = document.createElement('p'); aviso.className = 'muted small'; aviso.innerHTML = 'Kc por etapa, FI por etapa y grados‑día de cada etapa se editan en «Datos de entrada de los métodos» (arriba).';
+    const g = [...el.querySelectorAll('.card-h h3')].find(h => /^Kc tabulado y factor de irrigación por etapa/.test(h.textContent));
+    if (g) g.closest('.card, section, div.card').insertBefore(aviso, g.closest('.card-h').nextSibling);
+  }
+  env('metodos', 'render', function (el) { pintarMetodos(el); });
+
+  /* ---------- 7) Jerarquía de Demanda y Balance: agua y decisión → programa (tiempo y frecuencia) → estrategia y producción → gráficos → detalles plegados ---------- */
+  function tfResumenHtml(nSem) {
+    const r = tablaTF(); if (!r) return '';
+    const { ev, T } = r, R = A.R, i0 = ev.semana, idx = Array.from({ length: nSem }, (_, k) => i0 + k).filter(i => i < R.semanas.length);
+    const filas = T.sectores.map(sec => {
+      const us = ev.sectores.find(x => x.id === sec.id), m = us ? us.metodo : 'tabla', M = sec.metodos[m];
+      return `<tr><td><b>${esc(sec.nombre)}</b></td><td>${esc(NOM[m])}</td>${idx.map(i => { const x = M && M.semanas.find(q => q.sem === i + 1); return `<td>${x ? `${fFrec(x.frecuencia)}<br><small class="muted">${x.tiempo == null ? '–' : hm(x.tiempo) + ' h por riego'}</small>` : '–'}</td>`; }).join('')}</tr>`;
+    }).join('');
+    return `<div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Sector</th><th>Método recomendado</th>${idx.map(i => `<th>${R.semanas[i].label} · ${esc(E.fmtCorta(R.semanas[i].inicio))}${i === i0 ? ' (esta semana)' : ''}</th>`).join('')}</tr></thead><tbody>${filas}</tbody></table></div>
+      <p class="muted small">Criterio de la planilla (reponer al superar la ETc máxima diaria). Todos los métodos, semana a semana, y el plan con tus ajustes están en <a href="#programa">Programa de riego</a>.</p>`;
+  }
+  const hCard = (el, re) => [...el.children].find(n => n.matches && n.matches('section.card, .grid2, details') && (n.querySelector('.card-h h3, summary') || {}).textContent && re.test(n.querySelector('.card-h h3, summary').textContent));
+  const colocar = (ancla, nodos) => { let a = ancla; nodos.filter(Boolean).forEach(n => { if (n !== a.nextSibling) a.after(n); a = n; }); return a; };
+  function mkTf(el, id, titulo, nSem) {
+    let c = el.querySelector('#' + id); if (!c) { c = document.createElement('section'); c.className = 'card'; c.id = id; }
+    if (!enfocado(c)) c.innerHTML = `<div class="card-h"><h3>${titulo}</h3></div>` + (A.R && A.P.sectores.length ? (() => { try { return tfResumenHtml(nSem); } catch (e) { console.error(e); return ''; } })() : '');
+    return c;
+  }
+  function ordenarDemanda(el) {
+    if (A.vista !== 'demanda' || !A.P.sectores.length) return;
+    const guia = el.querySelector('#guia-metodos'); if (!guia) return;
+    const tf = mkTf(el, 'tfd233', 'Programa: tiempo y frecuencia de riego (método recomendado)', 2);
+    const reco = hCard(el, /^Estrategia recomendada según el agua/), estr = hCard(el, /^Estrategia de riego$/), sel = hCard(el, /^Demanda de agua por método/), feno = hCard(el, /^Fenología y Kc de los 4/);
+    const dyo = hCard(el, /^Demanda y oferta de la temporada/), dist = hCard(el, /^Distribución de la demanda/), kcs = hCard(el, /^Kc de cada sector/);
+    let kcp = hCard(el, /^Kc que usa el programa/);
+    if (kcp && !kcp.closest('details') && U.plegable) { const d = U.plegable('Detalle: Kc que usa el programa de riego', [kcp], false, 'det233'); kcp = d || kcp; }
+    colocar(guia, [tf, estr, reco, sel, feno, dyo, dist, kcs, kcp]);
+  }
+  env('demanda', 'render', function (el) { ordenarDemanda(el); });
+  env('demanda', 'salidas', function (el) { const t = el.querySelector('#tfd233'); if (t) mkTf(el, 'tfd233', 'Programa: tiempo y frecuencia de riego (método recomendado)', 2); });
+
+  /* recomendaciones priorizadas por impacto en agua y producción, con cifras */
+  const PESO_REC = { alerta: 0, atencion: 1, idea: 2, info: 3, bien: 4 };
+  function recsPriorizadas() {
+    const R = A.R, P = A.P, ev = evaluar(), out = [], f0 = v => n0(v);
+    if (ev && !ev.sinOferta) {
+      const F = ev.finca, e = R.estrategias, ahorro = e.completo.dem.total - e.rdc.dem.total, per = F.perdida;
+      const perTxt = per ? ` Pérdida de producción estimada con esta estrategia: ${n0(per.pct, 1)} %${isFinite(per.kg) ? ' (≈ ' + f0(per.kg) + ' kg)' : ''}.` : '';
+      out.push({ tipo: F.nivel === 'escasa' ? 'alerta' : F.nivel === 'ajustada' ? 'atencion' : 'bien', titulo: `${NIVEL[F.nivel]}: ${ESTR[F.estrategia]}`, texto: `El agua cubre ${pc(F.cSem)} de la demanda esta semana y ${pc(F.cResto)} del resto de la temporada.${perTxt}` });
+      if (F.anticipar) out.push({ tipo: 'atencion', titulo: 'Empieza el RDC antes', texto: `La semana alcanza pero la temporada no (déficit proyectado ${f0(Math.max(0, e.completo.sim.deficit))} m³ con riego completo). El RDC por variedad ahorra ${f0(ahorro)} m³ y deja agua en ${(P.oferta.tranque || {}).activo ? 'el tranque' : 'la oferta'} para floración‑cuaje y envero.` });
+      ev.sectores.filter(s => s.faltaVigor && s.nivel !== 'suficiente').slice(0, 1).forEach(() => out.push({ tipo: 'idea', titulo: 'Afina el método con NDVI o sonda', texto: `Con agua ${ev.finca.nivel === 'escasa' ? 'escasa' : 'ajustada'} el Kc tabulado o por IAF puede sobre‑regar. Hay ${ev.sectores.filter(s => s.faltaVigor && s.nivel !== 'suficiente').length} sector(es) sin NDVI ni sonda: consigue imágenes en Satélite o una sonda para ajustar el riego al vigor real.` }));
+    }
+    return out.concat((R.recomendaciones || []).slice().sort((a, b) => (PESO_REC[a.tipo] ?? 9) - (PESO_REC[b.tipo] ?? 9)));
+  }
+  function ordenarBalance(el) {
+    if (A.vista !== 'balance' || !A.P.sectores.length || !A.R) return;
+    const kpis = el.querySelector(':scope > .kpis'); if (!kpis) return;
+    const rc = el.querySelector('[data-out="recs"]'), rcCard = rc && rc.closest('section.card'); if (rc) rc.innerHTML = A.recsHTML(recsPriorizadas());
+    if (rcCard) { const h = rcCard.querySelector('.card-h h3'); if (h) h.textContent = 'Recomendaciones (por impacto en agua y producción)'; }
+    let sit = el.querySelector('#sitb233'); if (!sit) { sit = document.createElement('section'); sit.className = 'card dec233'; sit.id = 'sitb233'; }
+    sit.innerHTML = '<div class="card-h"><h3>Situación del agua y decisión</h3><div class="card-acc"><a class="btn sm" href="#demanda">Ver el detalle por sector →</a></div></div>' + (A.decision233.top() || '<p class="muted small">Ingresa tu agua disponible para decidir.</p>');
+    const tf = mkTf(el, 'tfb233', 'Programa: tiempo y frecuencia de riego (método recomendado)', 2);
+    const estr = hCard(el, /^Comparación de estrategias/), apag = el.querySelector('#v213-apagar'), din = hCard(el, /^Dinámica de la dotación/), def = [...el.children].find(n => n.classList && n.classList.contains('grid2') && /Déficit acumulado/.test(n.textContent));
+    const mes = [...el.children].find(n => n.classList && n.classList.contains('grid2') && /Resumen mensual/.test(n.textContent));
+    let mesD = mes; if (mes && !mes.closest('details') && U.plegable) mesD = U.plegable('Detalles: resumen mensual y reparto por sector', [mes], false, 'det233') || mes;
+    colocar(kpis, [sit, rcCard, tf, estr, apag, din, def, mesD]);
+  }
+  env('balance', 'render', function (el) { ordenarBalance(el); });
+  env('balance', 'salidas', function (el) {
+    const rc = el.querySelector('[data-out="recs"]'); if (rc && A.R) rc.innerHTML = A.recsHTML(recsPriorizadas());
+    const sb = el.querySelector('#sitb233'); if (sb && A.R) sb.innerHTML = '<div class="card-h"><h3>Situación del agua y decisión</h3><div class="card-acc"><a class="btn sm" href="#demanda">Ver el detalle por sector →</a></div></div>' + (A.decision233.top() || '');
+    if (el.querySelector('#tfb233')) mkTf(el, 'tfb233', 'Programa: tiempo y frecuencia de riego (método recomendado)', 2);
+  });
 })(window);
