@@ -1,4 +1,4 @@
-/* CREA RIEGO · v2.22 · Guía «¿Qué método puedo usar?» (Demanda y Kc).
+/* CREA RIEGO · v2.22 · Guía «¿Qué método puedo usar?» (Demanda y Kc). v2.33: arriba va la decisión según el agua (js/riego233ui.js) y esta tabla de datos queda debajo.
  * Según los datos cargados (clima, largo de brote, imágenes NDVI, sonda) muestra qué métodos de Kc están disponibles,
  * cuál se recomienda y qué falta para el siguiente. Sin imágenes → tabulado; con largo de brote → IAF; con NDVI → Al-Bakri; con sonda → FI. */
 (function (root) {
@@ -42,16 +42,18 @@
     const g = guia(P), I = g.I, n = I.n;
     const nom = { tabla: 'Tabulado', iaf: 'IAF', ndvi: 'NDVI', fi: 'Factor de irrigación' };
     const filas = g.filas.map(f => { const [cl, tx] = estado(f[3], n); return `<tr class="${f[0] === g.recom ? 'sel' : ''}"><td><b>${f[1]}</b>${f[0] === g.recom ? ' <span class="chip verde sm">Recomendado</span>' : ''}<br><small class="muted">${f[2]}</small></td><td>${esc(f[4])}</td><td><span class="chip ${cl} sm">${esc(tx)}</span></td><td class="small">${f[3] >= n && n ? '—' : esc(f[5])}</td></tr>`; }).join('');
-    return `<div class="card-h"><h3>¿Qué método de Kc puedo usar?</h3></div>
-      <p class="small">Depende de los datos que ya cargaste. <b>Sin imágenes → tabulado; con largo de brote → IAF; con NDVI → Al-Bakri; con sonda → factor de irrigación.</b> Con más de un método disponible, compáralos más abajo y usa el que mejor siga a tu viñedo.</p>
-      <div class="aviso verde small" data-guia-recom><b>Se recomienda: ${esc(nom[g.recom] || g.recom)}.</b> ${esc(I.ref ? I.ref.motivo : '')}${g.sig ? ` <b>Para el siguiente nivel (${esc(g.sig[1])}):</b> ${esc(g.sig[5])}` : ''}</div>
-      <div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Método</th><th>Lo que tienes ahora</th><th>Estado</th><th>Qué falta</th></tr></thead><tbody>${filas}</tbody></table></div>`;
+    const dec = A.decision233 ? A.decision233.html() : '';
+    return `<div class="card-h"><h3>Situación del agua y decisión de riego</h3></div>${dec}
+      <div class="dec-datos"><h4>¿Qué método de Kc puedo usar? <small class="muted">(datos disponibles)</small></h4>
+      <p class="small">Primero decide <b>cuánta agua hay</b> (arriba); después, los datos que cargaste fijan qué método es posible. <b>Sin imágenes → tabulado; con largo de brote → IAF; con NDVI → Al-Bakri; con sonda → factor de irrigación.</b> Con más de un método disponible, compáralos más abajo y usa el que mejor siga a tu viñedo.</p>
+      <div class="aviso verde small" data-guia-recom><b>Por los datos disponibles, el método más preciso es: ${esc(nom[g.recom] || g.recom)}.</b> ${esc(I.ref ? I.ref.motivo : '')}${g.sig ? ` <b>Para el siguiente nivel (${esc(g.sig[1])}):</b> ${esc(g.sig[5])}` : ''}</div>
+      <div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Método</th><th>Lo que tienes ahora</th><th>Estado</th><th>Qué falta</th></tr></thead><tbody>${filas}</tbody></table></div></div>`;
   }
   function pintar(el) {
-    if (!el || !A.P) return;
+    if (!el || !A.P || A.vista === 'metodos') return; // en «Métodos y parámetros» la guía no se muestra (ver ui222)
     let box = el.querySelector('#guia-metodos');
     if (!box) { box = document.createElement('section'); box.className = 'card'; box.id = 'guia-metodos'; const vh = el.querySelector('.vh'); if (vh && vh.parentNode === el) vh.after(box); else el.prepend(box); }
-    try { box.innerHTML = html(A.P); } catch (e) { console.warn('guía de métodos', e); box.innerHTML = ''; }
+    try { box.innerHTML = html(A.P); if (A.decision233) A.decision233.enlazar(box); } catch (e) { console.warn('guía de métodos', e); box.innerHTML = ''; }
   }
   A.guiaMetodos = { inventario, guia, html, pintar };
   const v = A.vistas.demanda;

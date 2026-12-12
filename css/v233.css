@@ -1,0 +1,51 @@
+/* CREA RIEGO v2.33 · decisión según el agua, tiempo y frecuencia por método, fuente de los riegos, datos de entrada y datos de campo. Solo usa variables del tema. */
+.dec233 .dec-top { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 10px 0; }
+.dec233 .dec-estado { border: 2px solid var(--line2); border-radius: 14px; padding: 12px 14px; background: var(--bg2); }
+.dec233 .dec-estado > small { display: block; font-weight: 700; color: var(--muted); }
+.dec233 .dec-estado > b { display: block; font-size: 1.35rem; }
+.dec233 .dec-estado > span { display: block; color: var(--muted); font-size: .85rem; }
+.dec233 .dec-estado.suficiente { border-color: var(--ok-b); background: var(--ok-s); }
+.dec233 .dec-estado.suficiente > b { color: var(--ok-t); }
+.dec233 .dec-estado.ajustada { border-color: var(--sol-b); background: var(--sol-s); }
+.dec233 .dec-estado.ajustada > b { color: var(--sol-t); }
+.dec233 .dec-estado.escasa { border-color: var(--coral); background: var(--coral-s); }
+.dec233 .dec-estado.escasa > b { color: var(--coral); }
+.dec233 h4 { margin: 16px 0 6px; }
+.dec233 .tbl td, .dec233 .tbl th { vertical-align: top; }
+.dec233 .tbl td:first-child { white-space: nowrap; }
+.dec233 tr.dec-sel td { background: var(--verde-s); }
+.dec233 .porque { display: block; color: var(--muted); font-size: .78rem; margin-top: 2px; }
+.dec233 .umbrales { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin: 8px 0; }
+.dec233 .umbrales .fld { min-width: 150px; max-width: 220px; }
+.dec233 .dec-datos { margin-top: 18px; padding-top: 6px; border-top: 1px solid var(--line2); }
+.dec233 .aviso .ico { width: 1.1em; height: 1.1em; vertical-align: -0.15em; }
+/* tiempo y frecuencia por método (Programa) */
+.tf233 .tf-rec { background: var(--verde-s); font-weight: 700; }
+.tf233 td.tf-rec, .tf233 th.tf-rec { box-shadow: inset 0 0 0 1px var(--verde-b); }
+.tf233 tr.tf-hoy td { outline: 2px solid var(--sol-b); outline-offset: -2px; }
+.tf233 td small { display: block; color: var(--muted); }
+.tf233 .tf-sup { color: var(--sol-t); }
+.tf233 .row .fld { min-width: 220px; }
+/* fuente de los riegos */
+.fte233 .fte-act { font-weight: 700; color: var(--ok-t); }
+.fte233 select { max-width: 100%; }
+/* datos de entrada de los métodos y datos de campo */
+.din233 .grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+.din233 .din-card { border: 1px solid var(--line2); border-radius: 14px; padding: 12px; background: #fff; min-width: 0; }
+.din233 .din-card h4 { margin: 0 0 4px; }
+.din233 .din-falta { color: var(--coral); font-weight: 700; }
+.din233 .din-ok { color: var(--ok-t); }
+.din233 input[type=number] { max-width: 92px; }
+.campo233 { border: 2px solid var(--coral); border-radius: 12px; padding: 8px 10px; background: var(--coral-s); }
+.campo233.listo { border-color: var(--ok-b); background: var(--ok-s); }
+.campo233 > span:first-child { font-weight: 800; }
+.campo233 .req { color: var(--coral); font-weight: 800; }
+.campo233.listo .req { color: var(--ok-t); }
+input.campo233-in:placeholder-shown, .campo233 input:placeholder-shown { border-color: var(--coral); }
+.camposec233 { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin: 10px 0; }
+.camposec233-t td input { max-width: 86px; }
+.camposec233-t td.vacio input { border-color: var(--coral); background: var(--coral-s); }
+@media (max-width: 600px) {
+  .din233 .grid3 { grid-template-columns: 1fr; }
+  .dec233 .dec-top { grid-template-columns: 1fr; }
+}
