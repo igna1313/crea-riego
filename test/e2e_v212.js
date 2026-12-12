@@ -62,7 +62,7 @@ const SS = `/tmp/v212_${TAG}_`, NUEVA = TAG !== 'antes';
     await p.evaluate(() => document.querySelector('#map-holder').scrollIntoView()); await clicPix(); console.log(TAG, 'popup de píxel:', await p.$$eval('.leaflet-popup .pop-pix, .leaflet-popup .pop-ind', e => e.length)); await p.screenshot({ path: SS + 'real_popup.png' });
     await p.click('.leaflet-popup [data-pp="sec"]'); await p.waitForTimeout(1200); await p.screenshot({ path: SS + 'real_panel_sector.png' }); console.log(TAG, 'panel del sector:', await p.evaluate(() => document.body.innerText.includes('Puntos de muestreo') && !!document.querySelector('.modal-bg, .drawer, .panel, [class*=sector]'))); await p.evaluate(() => { const x = document.querySelector('.modal-bg [data-v="__x"], .drawer .icon-btn, [class*=sector-panel] .icon-btn'); if (x) x.click(); }); await p.keyboard.press('Escape'); await p.waitForTimeout(400);
     // calcular zonas
-    await p.click('#b-zpix'); await p.waitForSelector('#ch-zsil', { timeout: 120000 }); await p.waitForTimeout(2500); await p.screenshot({ path: SS + 'real_zonas.png' });
+    await p.click('#b-zpix'); await p.waitForSelector('#ch-zsil', { timeout: 120000, state: 'attached' }); await p.waitForTimeout(2500); await p.screenshot({ path: SS + 'real_zonas.png' });
     // cambiar modo de visualización y capa
     for (const m of ['v:grupos', 'v:campo', 'v:valores']) { const e = await p.$(`[data-pc="${m}"]`); if (e) { await e.click(); await p.waitForTimeout(900); } }
     const caps = await p.$$('[data-pc^="c:"]'); if (caps.length > 1) { await caps[1].click(); await p.waitForTimeout(900); }
