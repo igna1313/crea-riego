@@ -6,7 +6,7 @@ const CACHE = 'crea-riego-' + VERSION;
 const BASE = [
   './', 'index.html', 'config.js', 'manifest.webmanifest', 'css/style.css', 'css/v219.css', 'css/v220.css', 'css/v222.css', 'css/v224.css', 'js/tema.js',
   'js/engine.js', 'js/state.js', 'js/charts.js', 'js/io.js', 'js/geo.js', 'js/kml.js', 'js/muestreo.js', 'js/auth.js', 'js/app.js',
-  'js/vistas1.js', 'js/vistas2.js', 'js/vistas3.js', 'js/cem.js', 'js/agrupar.js', 'js/sector.js', 'js/sector2.js', 'js/auto.js', 'js/puntos.js', 'js/navegar.js', 'js/exportar.js', 'js/registro.js', 'js/cuenta.js', 'js/admin.js', 'js/mapacampo.js', 'js/calc213.js', 'js/ui213.js', 'js/ui222.js', 'js/sonda213.js', 'js/frio.js', 'js/lp.js', 'js/lpriego.js', 'js/lpui.js', 'js/hist4.js', 'js/hist4ui.js', 'js/editar220.js', 'js/vigorcem.js', 'js/ubicar.js', 'js/guia.js', 'js/reportes.js', 'js/validar.js', 'js/asistente.js', 'js/aviso.js', 'js/plan.js', 'js/xilema.js',
+  'js/vistas1.js', 'js/vistas2.js', 'js/vistas3.js', 'js/cem.js', 'js/agrupar.js', 'js/sector.js', 'js/sector2.js', 'js/auto.js', 'js/puntos.js', 'js/navegar.js', 'js/exportar.js', 'js/registro.js', 'js/cuenta.js', 'js/admin.js', 'js/mapacampo.js', 'js/calc213.js', 'js/ui213.js', 'js/ui222.js', 'js/sonda213.js', 'js/frio.js', 'js/lp.js', 'js/lpriego.js', 'js/lpui.js', 'js/hist4.js', 'js/hist4ui.js', 'js/editar220.js', 'js/vigorcem.js', 'js/ubicar.js', 'js/guia.js', 'js/reportes.js', 'js/validar.js', 'js/asistente.js', 'js/aviso.js', 'js/plan.js', 'js/xilema.js', 'js/temporada.js',
   'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css', 'vendor/geoman/leaflet-geoman.min.js', 'vendor/geoman/leaflet-geoman.css',
   'vendor/proj4.js', 'vendor/geotiff.js', 'vendor/xlsx.full.min.js', 'img/icono-192.png', 'img/icono-512.png',
   'data/clima/estaciones.json'
