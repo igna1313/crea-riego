@@ -327,7 +327,7 @@
         <input type="text" id="lg-nombre" placeholder="Tu nombre (solo para cuenta nueva)" autocomplete="name" maxlength="80">
         <input type="email" id="lg-email" placeholder="correo@ejemplo.cl" required autocomplete="email">
         <input type="password" id="lg-pass" placeholder="Contraseña (8+ caracteres, letras y números)" required autocomplete="current-password" maxlength="128">
-        <label class="chk-legal"><input type="checkbox" id="lg-acepto"> <span>Acepto la <a href="privacidad.html" target="_blank" rel="noopener">Política de privacidad</a> y los <a href="terminos.html" target="_blank" rel="noopener">Términos de uso</a> <small class="muted">(obligatorio para crear una cuenta)</small></span></label>
+        <p class="muted small">Al crear tu cuenta aceptas la <a href="privacidad.html" target="_blank" rel="noopener">Política de privacidad</a> y los <a href="terminos.html" target="_blank" rel="noopener">Términos de uso</a>.</p>
         <div class="row2"><button class="btn primary" type="submit" data-m="entrar">Entrar</button><button class="btn" type="submit" data-m="crear">Crear cuenta</button></div>
         <a href="#" id="lg-reset" class="link">¿Olvidaste tu contraseña?</a>
       </form>
@@ -347,7 +347,7 @@
       $('#lg-google').onclick = async () => { try { await Auth.google(); } catch (e) { toast(e.message, 'error'); } };
       let modo = 'entrar';
       $$('#lg-form [data-m]').forEach(b => b.onclick = () => modo = b.dataset.m);
-      $('#lg-form').onsubmit = async ev => { ev.preventDefault(); if (modo === 'crear' && !$('#lg-acepto').checked) return toast('Para crear tu cuenta debes aceptar la Política de privacidad y los Términos de uso.', 'error'); if (modo === 'crear') Auth.marcarAceptacion(true); try { await Auth.correo($('#lg-email').value.trim(), $('#lg-pass').value, modo === 'crear', $('#lg-nombre').value.trim()); } catch (e) { toast(e.message, 'error'); } };
+      $('#lg-form').onsubmit = async ev => { ev.preventDefault(); if (modo === 'crear') Auth.marcarAceptacion(true); try { await Auth.correo($('#lg-email').value.trim(), $('#lg-pass').value, modo === 'crear', $('#lg-nombre').value.trim()); } catch (e) { toast(e.message, 'error'); } };
       $('#lg-reset').onclick = async ev => { ev.preventDefault(); const em = $('#lg-email').value.trim(); if (!em) return toast('Escribe tu correo primero', 'error'); try { await Auth.recuperar(em); toast('Te enviamos un correo para restablecer la contraseña.'); } catch (e) { toast(e.message, 'error'); } };
       $('#lg-local').onclick = () => modal({ titulo: 'Usar sin cuenta', html: `<div class="lg-form"><input id="lg2-n" placeholder="Tu nombre" maxlength="80"><input id="lg2-e" placeholder="Correo (opcional)" maxlength="120"></div><p class="muted small">Los datos quedan solo en este navegador.</p>`, botones: [{ txt: 'Cancelar', v: 'null', cls: 'ghost' }, { txt: 'Entrar', v: 'ok', cls: 'primary' }], validar: (v, w) => { A.temp.lg = { nombre: w.querySelector('#lg2-n').value.trim() || 'Usuario', email: w.querySelector('#lg2-e').value.trim() }; } }).then(v => { if (v === 'ok') entrarLocal(A.temp.lg); });
     } else {
@@ -382,8 +382,8 @@
     try { const pf = await Auth.asegurarPerfil(); u = Object.assign({}, u, { numero: pf.numero, nombre: pf.nombre || u.nombre }); }
     catch (e) { console.warn(e); if (!(await abrirSinConexion(e))) return pantallaAviso(u, e); return; }
     // Ley 21.719: antes de usar la plataforma hay que aceptar la versión vigente de la política y los términos (queda guardada en el perfil)
-    try { await Auth.reintentarAceptacion(); } catch (e) { }
-    if (Auth.necesitaAceptar() && !await pedirAceptacion()) return;
+    // Aceptación implícita (aviso en la pantalla de ingreso): se registra en segundo plano, sin ventanas ni bloqueos
+    if (Auth.necesitaAceptar()) Auth.aceptarTerminos().catch(() => { });
     Auth.guardarSesion(u).catch(() => { });
     await iniciarSesion(u);
   }
@@ -419,7 +419,7 @@
 
   /* ---------- Arranque ---------- */
   A.enlacesMapa = el => { if (!el || el.querySelector('#b-a-vigorcem')) return; const pp = el.querySelector('.vh p'); if (pp && !pp.querySelector('a[href="#agrupar"]')) pp.insertAdjacentHTML('beforeend', ' <a href="#agrupar">Agrupar sectores por suelo y vigor</a>.'); const vh = el.querySelector('.vh'), lk = '<a class="btn primary" id="b-a-vigorcem" href="#vigorcem">Combinar con vigor/CEM →</a>'; if (vh) { const ac = vh.querySelector('.vh-acc'); if (ac) ac.insertAdjacentHTML('beforeend', lk); else vh.insertAdjacentHTML('beforeend', '<div class="vh-acc">' + lk + '</div>'); } };
-  A.VERSION = '2.31.1';
+  A.VERSION = '2.31.2';
   window.addEventListener('error', e => { if (Auth.logError && e.message && !/ResizeObserver|Script error/.test(e.message)) Auth.logError({ msg: e.message, stack: e.error && e.error.stack, v: A.VERSION, vista: A.vista }); });
   window.addEventListener('unhandledrejection', e => { const r = e.reason || {}; if (Auth.logError && !/abort|cancel/i.test(String(r.message || r))) Auth.logError({ msg: 'Promesa: ' + (r.message || String(r)), stack: r.stack, v: A.VERSION, vista: A.vista }); });
   /* ---------- Versión nueva y aplicación sin conexión ---------- */
