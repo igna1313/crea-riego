@@ -2,7 +2,7 @@ rules_version = '2';
 // CREA RIEGO · Reglas de seguridad de Firestore
 // Todo lo que no está permitido aquí está prohibido.
 //
-// usuarios/{uid}               perfil: número correlativo, nombre, correo (lo crea el propio usuario)
+// usuarios/{uid}               perfil: número correlativo, nombre, correo (lo crea el propio usuario); push: token de avisos y fincas suscritas
 // plataforma/contador          último número de usuario asignado (solo sube de 1 en 1)
 // plataforma/config            administradores (correos), cupo máximo y registro abierto
 // fincas/{fid}                 datos generales: dueño, miembros con rol, invitaciones, versión (el admin ve solo esto)
@@ -20,6 +20,7 @@ service cloud.firestore {
     function activo() { return verificado() && exists(docUsuario()) && get(docUsuario()).data.get('bloqueado', false) != true; }
     function esAdmin() { return verificado() && exists(docConfig()) && correo() in get(docConfig()).data.get('admins', []); }
     function texto(v, max) { return v is string && v.size() <= max; }
+    function pushValido(p) { return p == null || (p is map && p.keys().hasOnly(['token', 'fincas', 'actualizado']) && texto(p.token, 400) && p.token.size() >= 20 && p.fincas is list && p.fincas.size() <= 30 && texto(p.actualizado, 40)); }
 
     // ---------- Perfiles de usuario ----------
     match /usuarios/{uid} {
@@ -36,9 +37,11 @@ service cloud.firestore {
         && (!exists(docConfig()) || get(docConfig()).data.get('maxUsuarios', 0) == 0
             || request.resource.data.numero <= get(docConfig()).data.get('maxUsuarios', 0));
       // el usuario solo cambia su nombre, último ingreso y última finca; el administrador solo bloquea/desbloquea
+      // v2.28: también puede guardar o quitar sus avisos push (token de este navegador y fincas suscritas)
       allow update: if (firmado() && request.auth.uid == uid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nombre', 'ultimoIngreso', 'ultimaFinca'])
-          && texto(request.resource.data.nombre, 80) && texto(request.resource.data.get('ultimaFinca', ''), 40))
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nombre', 'ultimoIngreso', 'ultimaFinca', 'push'])
+          && texto(request.resource.data.nombre, 80) && texto(request.resource.data.get('ultimaFinca', ''), 40)
+          && pushValido(request.resource.data.get('push', null)))
         || (esAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['bloqueado', 'notaAdmin'])
           && request.resource.data.get('bloqueado', false) is bool && texto(request.resource.data.get('notaAdmin', ''), 300));
       allow delete: if false;

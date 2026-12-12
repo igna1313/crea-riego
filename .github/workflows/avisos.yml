@@ -1,0 +1,37 @@
+# CREA RIEGO · avisos push semanales (F6). Cada lunes calcula el resumen «Esta semana» de cada finca suscrita y lo envía por Firebase Cloud Messaging.
+# Solo funciona si existe el secreto FIREBASE_SERVICE_ACCOUNT (JSON de una cuenta de servicio del proyecto con permiso de lectura de Firestore y de enviar mensajes FCM:
+# roles «Cloud Datastore Viewer» y «Firebase Cloud Messaging Admin»). Sin el secreto, el trabajo se salta sin error.
+name: Avisos semanales (push)
+
+on:
+  schedule:
+    - cron: '37 11 * * 1'   # lunes 11:37 UTC (≈ 8:37 en Chile continental); minuto no redondo para no chocar con la hora punta de GitHub
+  workflow_dispatch:
+    inputs:
+      seco: { description: 'Solo calcular y mostrar, sin enviar (1 = sí)', required: false, default: '0' }
+
+permissions:
+  contents: read
+
+jobs:
+  avisar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      AVISOS_SECO: ${{ github.event.inputs.seco || '0' }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.FIREBASE_SERVICE_ACCOUNT != ''
+      - uses: actions/setup-node@v4
+        if: env.FIREBASE_SERVICE_ACCOUNT != ''
+        with: { node-version: 20 }
+      - name: Instalar firebase-admin
+        if: env.FIREBASE_SERVICE_ACCOUNT != ''
+        run: npm install --no-save --legacy-peer-deps firebase-admin@12
+      - name: Calcular y enviar los avisos
+        if: env.FIREBASE_SERVICE_ACCOUNT != ''
+        run: node scripts/avisos.js
+      - name: Sin secreto
+        if: env.FIREBASE_SERVICE_ACCOUNT == ''
+        run: echo "Falta el secreto FIREBASE_SERVICE_ACCOUNT: no se envían avisos (ver README, «Avisos push»)."

@@ -4,7 +4,7 @@ import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebas
 import { readFileSync } from 'node:fs';
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, addDoc, getDocs, query, where, runTransaction, serverTimestamp, deleteField, FieldPath } from 'firebase/firestore';
 
-const env = await initializeTestEnvironment({ projectId: 'demo-crea', firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8'), host: '127.0.0.1', port: 8080 } });
+const env = await initializeTestEnvironment({ projectId: 'demo-crea', firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8'), host: (process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080').split(':')[0], port: +(process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080').split(':')[1] } });
 let ok = 0, mal = 0;
 async function caso(nombre, fn) { try { await fn(); ok++; console.log('  ✓', nombre); } catch (e) { mal++; console.log('  ✗', nombre, '→', e.message.split('\n')[0]); } }
 const ctx = (uid, email, verif = true) => env.authenticatedContext(uid, { email, email_verified: verif }).firestore();
@@ -31,6 +31,13 @@ await caso('no se puede crear perfil con correo ajeno', () => assertFails(runTra
 await caso('Beto no puede leer el perfil de Ana', () => assertFails(getDoc(doc(beto, 'usuarios/ana'))));
 await caso('Ana no puede darse otro número', () => assertFails(updateDoc(doc(ana, 'usuarios/ana'), { numero: 99 })));
 await caso('Ana cambia su nombre', () => assertSucceeds(updateDoc(doc(ana, 'usuarios/ana'), { nombre: 'Ana P.' })));
+const tokPush = 'fcm-token-de-prueba-0123456789abcdef';
+await caso('Ana activa sus avisos push (token y fincas)', () => assertSucceeds(updateDoc(doc(ana, 'usuarios/ana'), { push: { token: tokPush, fincas: ['finca-ana'], actualizado: '2026-12-12T10:00:00Z' } })));
+await caso('Beto no puede poner avisos push en el perfil de Ana', () => assertFails(updateDoc(doc(beto, 'usuarios/ana'), { push: { token: tokPush, fincas: [], actualizado: 'x' } })));
+await caso('el aviso push no admite campos extra', () => assertFails(updateDoc(doc(ana, 'usuarios/ana'), { push: { token: tokPush, fincas: [], actualizado: 'x', admin: true } })));
+await caso('el aviso push no admite un token enorme ni vacío', async () => { await assertFails(updateDoc(doc(ana, 'usuarios/ana'), { push: { token: 'x'.repeat(500), fincas: [], actualizado: 'x' } })); await assertFails(updateDoc(doc(ana, 'usuarios/ana'), { push: { token: 'x', fincas: [], actualizado: 'x' } })); });
+await caso('el aviso push no admite más de 30 fincas', () => assertFails(updateDoc(doc(ana, 'usuarios/ana'), { push: { token: tokPush, fincas: Array.from({ length: 31 }, (_, i) => 'f' + i), actualizado: 'x' } })));
+await caso('Ana desactiva sus avisos push', () => assertSucceeds(updateDoc(doc(ana, 'usuarios/ana'), { push: deleteField() })));
 await caso('anónimo no lee nada', () => assertFails(getDoc(doc(anon, 'usuarios/ana'))));
 
 console.log('Administración');

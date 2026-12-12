@@ -334,6 +334,16 @@
   };
   const fecha = v => v && v.toDate ? v.toDate().toISOString() : (v || '');
 
+  /* ---------- Avisos push (F6): el token de este navegador y las fincas suscritas viven en el perfil del propio usuario ---------- */
+  async function leerPush() { if (!nube()) return null; const d = await db.doc('usuarios/' + user.uid).get(); return d.exists ? (d.data().push || null) : null; }
+  async function guardarPush(token, fincas) {
+    if (!nube()) throw new Error('Necesitas iniciar sesión con tu cuenta.');
+    const p = { token: String(token).slice(0, 400), fincas: [...new Set(fincas || [])].slice(0, 30), actualizado: new Date().toISOString() };
+    await db.doc('usuarios/' + user.uid).update({ push: p }); if (perfil) perfil.push = p; return p;
+  }
+  async function quitarPush() { if (!nube()) return; await db.doc('usuarios/' + user.uid).update({ push: fb.firestore.FieldValue.delete() }); if (perfil) delete perfil.push; }
+  async function cargarMensajeria() { await IO.loadScript(FB + 'firebase-messaging-compat.js'); return fb.messaging(); }
+
   async function perfilLocal(p) { if (p === undefined) return await lget('meta', 'perfilLocal'); await lput('meta', 'perfilLocal', p); }
   function setUser(u) { user = u; if (!u || !u.nube) { estado.rol = 'dueno'; estado.rev = null; } }
   async function borrarLocal(id) { await ldel('proyectos', id); }
@@ -341,7 +351,7 @@
   root.Auth = {
     configurado, initFirebase, onUser, google, correo, recuperar, salir, validarClave, validarCorreo, enviarVerificacion, recargarUsuario, agregarClave, cambiarClave,
     asegurarPerfil, esAdmin, reclamarAdmin, leerConfig, listar, invitaciones, aceptar, rechazar, miembros, invitar, cancelarInvitacion, cambiarRol, quitarMiembro, salirDeFinca,
-    guardar, cargar, nueva, ultimo, borrar, bitacoraNube, vaciarBitacora, leerBitacoraNube, logError, erroresLocales, admin, perfilLocal, setUser, borrarLocal, guardarSesion, sesionOffline,
+    guardar, cargar, nueva, ultimo, borrar, bitacoraNube, vaciarBitacora, leerBitacoraNube, logError, erroresLocales, admin, perfilLocal, setUser, borrarLocal, guardarSesion, sesionOffline, leerPush, guardarPush, quitarPush, cargarMensajeria,
     get user() { return user; }, get perfil() { return perfil; }, get config() { return config; }, get rol() { return estado.rol; }, get estado() { return estado; }
   };
 })(window);

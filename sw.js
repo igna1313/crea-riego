@@ -1,12 +1,12 @@
 /* CREA RIEGO · Service worker: la aplicación abre sin conexión (en el campo) y siempre prefiere la versión más nueva.
  * Estrategia: red primero (con 6 s de espera) y, si no hay conexión, la copia guardada.
  * Solo guarda archivos de este sitio; nunca datos de Firebase, mapas ni imágenes satelitales. */
-const VERSION = '2.27.0';
+const VERSION = '2.28.0';
 const CACHE = 'crea-riego-' + VERSION;
 const BASE = [
   './', 'index.html', 'config.js', 'manifest.webmanifest', 'css/style.css', 'css/v219.css', 'css/v220.css', 'css/v222.css', 'css/v224.css', 'css/v225.css', 'js/tema.js',
   'js/engine.js', 'js/state.js', 'js/charts.js', 'js/io.js', 'js/geo.js', 'js/kml.js', 'js/muestreo.js', 'js/auth.js', 'js/app.js',
-  'js/vistas1.js', 'js/vistas2.js', 'js/vistas3.js', 'js/cem.js', 'js/agrupar.js', 'js/sector.js', 'js/sector2.js', 'js/auto.js', 'js/puntos.js', 'js/navegar.js', 'js/exportar.js', 'js/registro.js', 'js/cuenta.js', 'js/admin.js', 'js/mapacampo.js', 'js/calc213.js', 'js/ui213.js', 'js/ui222.js', 'js/sonda213.js', 'js/frio.js', 'js/lp.js', 'js/lpriego.js', 'js/lpui.js', 'js/hist4.js', 'js/hist4ui.js', 'js/editar220.js', 'js/vigorcem.js', 'js/ubicar.js', 'js/guia.js', 'js/reportes.js', 'js/validar.js', 'js/asistente.js', 'js/aviso.js', 'js/plan.js', 'js/xilema.js', 'js/temporada.js', 'js/visita.js', 'js/pronostico.js', 'js/comparar.js', 'js/sinsenal.js',
+  'js/vistas1.js', 'js/vistas2.js', 'js/vistas3.js', 'js/cem.js', 'js/agrupar.js', 'js/sector.js', 'js/sector2.js', 'js/auto.js', 'js/puntos.js', 'js/navegar.js', 'js/exportar.js', 'js/registro.js', 'js/cuenta.js', 'js/admin.js', 'js/mapacampo.js', 'js/calc213.js', 'js/ui213.js', 'js/ui222.js', 'js/sonda213.js', 'js/frio.js', 'js/lp.js', 'js/lpriego.js', 'js/lpui.js', 'js/hist4.js', 'js/hist4ui.js', 'js/editar220.js', 'js/vigorcem.js', 'js/ubicar.js', 'js/guia.js', 'js/reportes.js', 'js/validar.js', 'js/asistente.js', 'js/aviso.js', 'js/plan.js', 'js/xilema.js', 'js/temporada.js', 'js/visita.js', 'js/pronostico.js', 'js/comparar.js', 'js/sinsenal.js', 'js/push.js',
   'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css', 'vendor/geoman/leaflet-geoman.min.js', 'vendor/geoman/leaflet-geoman.css',
   'vendor/proj4.js', 'vendor/geotiff.js', 'vendor/xlsx.full.min.js', 'img/icono-192.png', 'img/icono-512.png',
   'data/clima/estaciones.json'
@@ -36,4 +36,16 @@ self.addEventListener('fetch', e => {
     try { return await Promise.race([red, lenta]); }
     catch (err) { const c = await guardada(); if (c) return c; throw err; }
   })());
+});
+
+/* Avisos push con la app cerrada (F6): el servidor (scripts/avisos.js) manda solo datos {title, body, url, fid}; aquí se arma la notificación. */
+self.addEventListener('push', e => {
+  let d = {}; try { d = e.data ? e.data.json() : {}; } catch (x) { d = { data: { body: e.data ? e.data.text() : '' } }; }
+  const n = d.notification || {}, dt = d.data || {};
+  e.waitUntil(self.registration.showNotification(dt.title || n.title || 'CREA RIEGO', { body: dt.body || n.body || '', icon: 'img/icono-192.png', badge: 'img/icono-192.png', tag: 'crea-semana-' + (dt.fid || ''), data: { url: dt.url || './#inicio' } }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = (e.notification.data && e.notification.data.url) || './';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(l => { const c = l.find(x => 'focus' in x); return c ? c.focus() : self.clients.openWindow(url); }));
 });

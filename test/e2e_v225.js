@@ -28,6 +28,10 @@ async function recorrido(ancho, alto) {
   await p.click('[data-cmp-go]'); await p.waitForFunction(() => /Finca B/.test((document.querySelector('[data-cmp-lectura]') || {}).textContent || ''), null, { timeout: 30000 });
   await p.evaluate(() => document.querySelector('#card-comparar').scrollIntoView()); await cap('f5_comparar_fincas');
   assert.strictEqual(await p.evaluate(() => APP.P.id !== 'otra_finca' && Auth.estado.fid === APP.P.id), true, 'comparar no cambia la finca activa');
+  // F6 · avisos push: sin clave VAPID el botón explica el paso
+  await p.evaluate(() => APP.ir('inicio')); await p.waitForSelector('#card-push'); await p.evaluate(() => document.querySelector('#card-push').scrollIntoView());
+  await p.click('#card-push [data-push=on]'); await p.waitForSelector('.modal-bg'); assert(/clave pública \(VAPID\)/.test(await p.textContent('.modal-bg'))); assert(/vapidKey/.test(await p.textContent('.modal-bg'))); await cap('f6_push_explica');
+  await p.click('.modal-bg [data-v=ok]'); await p.waitForSelector('.modal-bg', { state: 'detached' });
   await t.cerrar(); return t.errs;
 }
 (async () => {
