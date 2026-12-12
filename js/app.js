@@ -341,9 +341,19 @@
   }
   async function entrarNube(u) {
     try { const pf = await Auth.asegurarPerfil(); u = Object.assign({}, u, { numero: pf.numero, nombre: pf.nombre || u.nombre }); }
-    catch (e) { console.warn(e); return pantallaAviso(u, e); }
+    catch (e) { console.warn(e); if (!(await abrirSinConexion(e))) return pantallaAviso(u, e); return; }
+    Auth.guardarSesion(u).catch(() => { });
     await iniciarSesion(u);
   }
+  /** Sin internet (F7): si esta cuenta ya entró antes en este equipo, abre la última finca guardada aquí; lo que se anote se sube al volver la conexión */
+  async function abrirSinConexion(err) {
+    if (err && err.code && ['sin-verificar', 'cupo', 'cerrado', 'bloqueado'].includes(err.code)) return false;
+    if (navigator.onLine !== false && !(err && /unavailable|offline|network|conexi/i.test((err.code || '') + ' ' + (err.message || '')))) return false;
+    const ses = await Auth.sesionOffline().catch(() => null); if (!ses) return false;
+    toast('Sin conexión: abriste CREA RIEGO con la copia de este equipo. Lo que anotes se sube solo al volver internet.');
+    await iniciarSesion(ses); return true;
+  }
+  window.addEventListener('online', async () => { if (A.user && A.user.sesionOffline) { try { await guardarYa(); } catch (e) { /* queda en este equipo */ } toast('Volvió internet: se vuelve a abrir con tu cuenta para subir lo anotado.'); setTimeout(() => location.reload(), 1500); } });
   async function iniciarSesion(u) {
     A.user = u; Auth.setUser(u);
     $('#login').style.display = 'none'; $('#shell').style.display = '';
@@ -353,6 +363,7 @@
     if (!P) { P = S.proyectoVacio('Mi viñedo'); P.usuario = { nombre: u.nombre, rol: u.rol || 'Agricultor', empresa: '' }; Auth.nueva(P); }
     if (!P.usuario || !P.usuario.nombre) P.usuario = Object.assign(P.usuario || {}, { nombre: u.nombre });
     await abrirProyecto(P, Auth.rol !== 'lector');
+    if (Auth.estado && Auth.estado.fusionados) toast(`Se subieron ${Auth.estado.fusionados} anotación(es) hechas sin conexión, junto con los cambios de otra persona.`);
     if (u.nube) Auth.invitaciones().then(inv => { A.temp.invitaciones = inv; if (inv.length) toast(`Tienes ${inv.length} invitación(es) a fincas compartidas: revísalas en «Mi cuenta y fincas».`); renderNav(); }).catch(() => { });
   }
   A.salir = async () => { await Auth.salir(); A.user = null; location.hash = ''; pantallaLogin(); };
@@ -365,7 +376,7 @@
 
   /* ---------- Arranque ---------- */
   A.enlacesMapa = el => { if (!el || el.querySelector('#b-a-vigorcem')) return; const pp = el.querySelector('.vh p'); if (pp && !pp.querySelector('a[href="#agrupar"]')) pp.insertAdjacentHTML('beforeend', ' <a href="#agrupar">Agrupar sectores por suelo y vigor</a>.'); const vh = el.querySelector('.vh'), lk = '<a class="btn primary" id="b-a-vigorcem" href="#vigorcem">Combinar con vigor/CEM →</a>'; if (vh) { const ac = vh.querySelector('.vh-acc'); if (ac) ac.insertAdjacentHTML('beforeend', lk); else vh.insertAdjacentHTML('beforeend', '<div class="vh-acc">' + lk + '</div>'); } };
-  A.VERSION = '2.26.0';
+  A.VERSION = '2.27.0';
   window.addEventListener('error', e => { if (Auth.logError && e.message && !/ResizeObserver|Script error/.test(e.message)) Auth.logError({ msg: e.message, stack: e.error && e.error.stack, v: A.VERSION, vista: A.vista }); });
   window.addEventListener('unhandledrejection', e => { const r = e.reason || {}; if (Auth.logError && !/abort|cancel/i.test(String(r.message || r))) Auth.logError({ msg: 'Promesa: ' + (r.message || String(r)), stack: r.stack, v: A.VERSION, vista: A.vista }); });
   /* ---------- Versión nueva y aplicación sin conexión ---------- */
@@ -409,12 +420,13 @@
     document.addEventListener('focusin', e => { const q = e.target.closest('[data-tip]'); if (q) mostrarTip(q); });
     document.addEventListener('mouseout', e => { if (e.target.closest('[data-tip]')) $('#tip').style.display = 'none'; });
     revisarVersion();
+    if (navigator.onLine === false) { const ses = await Auth.sesionOffline().catch(() => null); if (ses) { toast('Sin conexión: abriste CREA RIEGO con la copia de este equipo. Lo que anotes se sube solo al volver internet.'); await iniciarSesion(ses); return; } }
     let fbOk = false;
     try { fbOk = await Auth.initFirebase(); } catch (e) { console.warn(e); toast('No se pudo conectar con el servicio de cuentas. Puedes usar el modo local.', 'error'); }
     if (fbOk) {
       Auth.onUser(async u => { if (u) { if (!A.user || A.user.uid !== u.uid) await entrarNube(u); } else { const pl = await Auth.perfilLocal(); if (pl) await iniciarSesion(pl); else pantallaLogin(); } });
     } else {
-      const pl = await Auth.perfilLocal().catch(() => null);
+      const pl = await Auth.perfilLocal().catch(() => null) || await Auth.sesionOffline().catch(() => null);
       if (pl) await iniciarSesion(pl); else pantallaLogin();
     }
   }

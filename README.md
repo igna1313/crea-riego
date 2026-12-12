@@ -35,6 +35,7 @@ Cruza la **oferta hídrica** (acciones de agua, prorrata o desmarque, eficiencia
 | Visita a terreno | Modo celular con mapa del sector, puntos de muestreo, «Ir al punto» y formulario rápido (brote, Ψ xilema, observación, foto < 500 KB) al cuaderno. |
 | Pronóstico en el programa | Pronóstico de 7 días (Open‑Meteo) en Programa: ETo pronosticada vs promedio, lluvia y lluvia efectiva, aviso «viene lluvia de X mm el día Y: considera postergar o reducir el riego del Sector N» y «Ajustar plan con el pronóstico» (solo semana en curso y siguiente; el plan original queda guardado y se puede volver). |
 | Comparar | En Balance: dos fincas tuyas o dos temporadas de una finca lado a lado (oferta, demanda total y por método, aplicado, déficit, NDVI medio, rendimiento, productividad del agua kg/m³), con diferencias en %, gráfico y una frase de lectura. |
+| Visita sin señal | En Visita a terreno: «Descargar el sector para usar sin internet» guarda en el equipo los mosaicos del mapa (zoom 15 a 19, menos de 30 MB), la ficha y los puntos; funciona en modo avión con GPS, y lo anotado sin conexión se sube al volver internet sin pisar cambios ajenos. |
 | Histórico | Compara los riegos reales con la propuesta: déficit acumulado, reducción en mm y % y prueba t pareada. |
 
 ---
@@ -147,3 +148,12 @@ El motor (`engine.js`) se puede usar desde Node o portar a Python tal cual: cada
 - Otros cultivos (paltos, cítricos, nogales) con su tabla de Kc y reglas de riego deficitario.
 - Pronóstico de 16 días aplicado al programa de la semana siguiente y alertas por correo o WhatsApp.
 - Versión en inglés y portugués; unidades configurables.
+
+
+---
+
+## Visita a terreno sin señal (v2.27)
+
+- **Proveedor de mosaicos**: por defecto Esri World Imagery (el mismo mapa base de la app) con su atribución en pantalla. Los términos de Esri solo permiten llevar mosaicos sin conexión en volúmenes pequeños y para uso propio (no «cosechar» mapas): por eso la descarga es **por sector, la inicia el usuario y tiene tope de 30 MB** (si no cabe, baja el zoom máximo). Si prefieres otro proveedor, o Esri te exige otra condición, define `mosaicosOffline` en `config.js` (`{ url, atribucion, zmin, zmax, maxMB }`; el tope nunca pasa de 30 MB) y agrega su dominio a `img-src` y `connect-src` de `index.html`.
+- Los mosaicos viven en el Cache Storage (`mosaicos-crea`) y el service worker los sirve primero; el paquete del sector (ficha, polígono, puntos) queda en la misma caché.
+- **Cola sin conexión**: lo anotado sin señal se guarda en el equipo y queda marcado como «pendiente». Al volver la conexión (o al abrir de nuevo la app) se sube; si otra persona guardó mientras tanto, los registros del cuaderno anotados sin señal se agregan a la versión de la nube. Si la app se abre sin internet, entra con la cuenta que ya había iniciado sesión en ese equipo.

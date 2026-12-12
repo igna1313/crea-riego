@@ -94,10 +94,38 @@
         <label class="fld"><span>Foto (opcional, se guarda si pesa menos de 500 KB)</span><input type="file" accept="image/*" capture="environment" data-vt-f="foto"></label>
         <div class="row wrap"><button class="btn primary" type="submit">Guardar en el cuaderno</button><span class="muted small" data-vt-msg></span></div></form>` : '<div class="aviso agua small">Tienes acceso de solo lectura en esta finca.</div>';
     const rec = recientes(V.sid);
-    q.innerHTML = `${selSet}${cab}${form}<h4>Anotaciones recientes de ${esc(s.nombre)}</h4>${rec ? `<ul class="vt-rec">${rec}</ul>` : '<p class="muted small">Aún no hay anotaciones de terreno en este sector.</p>'}<p><a href="#cuaderno" data-vt="cuaderno">Ver todo en el Cuaderno de campo</a></p>`;
+    q.innerHTML = `${selSet}${cab}${form}<h4>Anotaciones recientes de ${esc(s.nombre)}</h4>${rec ? `<ul class="vt-rec">${rec}</ul>` : '<p class="muted small">Aún no hay anotaciones de terreno en este sector.</p>'}${sinSenalHtml(s)}<p><a href="#cuaderno" data-vt="cuaderno">Ver todo en el Cuaderno de campo</a></p>`;
     const ss = $('[data-vt-set]', q); if (ss) ss.onchange = () => { V.setId = ss.value; V.pn = null; pintarSector(); };
     $$('[data-vt-pt]', q).forEach(b => b.onclick = () => { V.pn = +b.dataset.vtPt; pintarSector(); if (V.mapa && V.pt) V.mapa.panTo([V.pt.lat, V.pt.lon]); });
     const fm = $('[data-vt-form]', q); if (fm) fm.onsubmit = ev => { ev.preventDefault(); guardar(fm); };
+    enlazarSinSenal(q);
+  }
+  /* ---- F7: usar sin internet ---- */
+  const nMB = b => (b / 1048576).toLocaleString('es-CL', { maximumFractionDigits: 1 });
+  function fichaHtml(s) {
+    const SS = root.SinSenal, f = SS && SS.ficha ? SS.ficha(A.P, A.R, s.id, hoyISO(), root.Plan) : null; if (!f) return '';
+    const pl = f.plan ? `${f.semana.label}: ${f.plan.riegos} riego${f.plan.riegos === 1 ? '' : 's'} de ${A.hm(f.plan.tRiego)} h · ${n0(f.plan.m3)} m³` : 'sin plan para esta semana';
+    return `<details class="vt-ficha"><summary>Ficha del sector</summary><p class="small"><b>${esc(f.nombre)}</b> · ${esc(f.variedad || '')} · ${n0(f.areaHa, 2)} ha<br>Plan: ${esc(pl)}</p>${f.registros.length ? `<ul class="vt-rec">${f.registros.map(r => `<li><b>${esc(r.fecha)}</b> · ${esc(r.tipo)} ${esc(r.texto)}</li>`).join('')}</ul>` : ''}</details>`;
+  }
+  function sinSenalHtml(s) {
+    const SS = root.SinSenal; if (!SS || !s.geom) return fichaHtml(s);
+    const e = SS.estado(A, s.id), pv = SS.proveedorActual();
+    const ya = e ? `<div class="aviso bien small" data-ss-ok>Descargado el ${esc(e.fecha.slice(0, 10))}: ${n0(e.tiles)} mosaicos (zoom ${e.zmin} a ${e.zmax}), ${nMB(e.bytes)} MB. ${e.recortado ? 'Se bajó el zoom máximo para no pasar de 30 MB. ' : ''}Funciona en modo avión (el GPS no necesita internet).</div>` : '';
+    return `${fichaHtml(s)}<section class="vt-ss" data-ss><h4>Usar sin internet</h4><p class="small muted">Guarda en este equipo el mapa del sector (zoom 15 a 19, menos de 30 MB), la ficha y los puntos. Lo que anotes sin señal se sube solo al volver internet.</p>${ya}
+      <div class="row wrap"><button class="btn sm primary" type="button" data-ss="bajar">${ico('bajar')} ${e ? 'Actualizar la descarga del sector' : 'Descargar el sector para usar sin internet'}</button>${e ? '<button class="btn sm" type="button" data-ss="quitar">Quitar la descarga</button>' : ''}<span class="small muted" data-ss-est></span></div>
+      <p class="muted small">Mapa base: ${esc(pv.atribucion)}. Uso en terreno de este sector; no sirve para copiar mapas.</p></section>`;
+  }
+  function enlazarSinSenal(q) {
+    const SS = root.SinSenal, c = q.querySelector('[data-ss]'); if (!SS || !c) return;
+    const est = t => { const x = c.querySelector('[data-ss-est]'); if (x) x.textContent = t || ''; };
+    const b = c.querySelector('[data-ss=bajar]'), x = c.querySelector('[data-ss=quitar]');
+    if (b) b.onclick = async () => {
+      b.disabled = true; const sid = V && V.sid;
+      try { const r = await SS.descargar(A, sid, p => est(`Descargando… ${p.hechos} de ${p.total} mosaicos (${nMB(p.bytes)} MB)`)); toast(`Sector descargado: ${r.tiles} mosaicos, ${nMB(r.bytes)} MB`); }
+      catch (e) { toast(e.message || String(e), 'error'); }
+      if (V) pintarPanel();
+    };
+    if (x) x.onclick = async () => { await SS.quitar(A, V.sid); toast('Descarga eliminada'); pintarPanel(); };
   }
   function pintarMapa() {
     if (!V.mapa || !V.capaP) return; const L = root.L; V.capaP.clearLayers();
@@ -138,7 +166,7 @@
     bg.addEventListener('click', e => { const b = e.target.closest('[data-vt]'); if (!b || !V) return; const k = b.dataset.vt; if (k === 'x') cerrar(); else if (k === 'ir') { if (V.set && V.pt) A.irAlPunto(V.sid, V.set.id, V.pt.n); } else if (k === 'cuaderno') { e.preventDefault(); A.temp.fReg = Object.assign(A.temp.fReg || { tipo: '', desde: A.P.finca.inicio || '', hasta: '' }, { sector: V.sid }); cerrar(); location.hash = '#cuaderno'; if (A.vista === 'cuaderno') A.ir('cuaderno'); } });
     $('[data-vt-sector]', bg).onchange = e => { V.sid = A.temp.vtSector = e.target.value; V.setId = null; V.pn = null; ajustarMapa(); pintarSector(); };
     A.temp.vtSector = sid;
-    try { await Geo.ensureLeaflet(); if (!V || V.bg !== bg) return; const L = root.L; V.mapa = L.map($('#vt-mapa', bg), { zoomControl: true, attributionControl: false, maxZoom: 20 }); L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, crossOrigin: 'anonymous' }).addTo(V.mapa); V.capaS = L.layerGroup().addTo(V.mapa); V.capaP = L.layerGroup().addTo(V.mapa); ajustarMapa(); setTimeout(() => V && V.mapa && V.mapa.invalidateSize(), 150); }
+    try { await Geo.ensureLeaflet(); if (!V || V.bg !== bg) return; const L = root.L; V.mapa = L.map($('#vt-mapa', bg), { zoomControl: true, attributionControl: true, maxZoom: 20 }); V.mapa.attributionControl.setPrefix(false); const pv = root.SinSenal ? root.SinSenal.proveedorActual() : { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', atribucion: 'Imágenes © Esri, Maxar, Earthstar Geographics' }; L.tileLayer(pv.url, { maxZoom: 20, maxNativeZoom: 19, crossOrigin: 'anonymous', attribution: pv.atribucion }).addTo(V.mapa); V.capaS = L.layerGroup().addTo(V.mapa); V.capaP = L.layerGroup().addTo(V.mapa); ajustarMapa(); setTimeout(() => V && V.mapa && V.mapa.invalidateSize(), 150); }
     catch (e) { console.error(e); $('#vt-mapa', bg).innerHTML = '<div class="map-load error">No se pudo cargar el mapa; igual puedes anotar las mediciones.</div>'; }
     pintarSector();
   }

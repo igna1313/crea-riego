@@ -16,7 +16,13 @@ window.CREA_CONFIG = {
     storageBucket: "crea-riego.firebasestorage.app",
     messagingSenderId: "1037746946196",
     appId: "1:1037746946196:web:ce8e17b514e0729d7b3481"
-  }
+  },
+  /* Opcional (F7 · Visita a terreno sin señal): proveedor de mosaicos para descargar el sector. null = Esri World Imagery (el mapa base de la app).
+     Ejemplo: { url: "https://mi-servidor/{z}/{y}/{x}.jpg", atribucion: "© Mi proveedor", zmin: 15, zmax: 19, maxMB: 30 } */
+  mosaicosOffline: null,
+  /* Opcional (F6 · avisos push con la app cerrada): clave pública VAPID de Firebase (Consola → Configuración del proyecto → Cloud Messaging → Certificados push web).
+     null = los avisos push quedan desactivados y el botón explica el paso. */
+  vapidKey: null
   /* Ejemplo:
   firebase: {
     apiKey: "AIza...",

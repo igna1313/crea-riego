@@ -8,3 +8,8 @@
 .cmp-bien { color: var(--ok-t); font-weight: 700; }
 .cmp-mal { color: var(--coral); font-weight: 700; }
 #card-comparar .fgrid { margin-bottom: 8px; }
+/* visita sin señal */
+.vt-ss { margin: 12px 0; padding: 10px; border: 1px solid var(--line2); border-radius: 10px; background: var(--bg2); }
+.vt-ss h4 { margin: 0 0 4px; }
+.vt-ficha { margin: 8px 0; }
+.vt-ficha > summary { cursor: pointer; font-weight: 600; }

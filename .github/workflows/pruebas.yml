@@ -34,6 +34,8 @@ jobs:
         run: node test/pronostico.test.js
       - name: Comparar fincas o temporadas (v2.26)
         run: node test/comparar.test.js > /dev/null && echo "comparar ok"
+      - name: Visita sin señal (v2.27)
+        run: node test/sinsenal.test.js
       - name: Versión y archivos sin conexión
         run: node test/version.test.js
       - name: Datos JSON válidos

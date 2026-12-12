@@ -105,7 +105,7 @@
     try { await u.reauthenticateWithCredential(fb.auth.EmailAuthProvider.credential(u.email, actual)); await u.updatePassword(nueva); }
     catch (e) { throw traducir(e); }
   }
-  async function salir() { if (fb) await fb.auth().signOut(); user = null; perfil = null; await lput('meta', 'perfilLocal', null); }
+  async function salir() { if (fb) await fb.auth().signOut(); user = null; perfil = null; await lput('meta', 'perfilLocal', null); await lput('meta', 'sesionNube', null); }
   function traducir(e) {
     const M = {
       'auth/invalid-email': 'El correo no es válido.', 'auth/user-not-found': 'No existe una cuenta con ese correo.', 'auth/wrong-password': 'Contraseña incorrecta.',
@@ -194,6 +194,18 @@
   async function quitarMiembro(fid, uid) { await refF(fid).update(FP('miembros', uid), fb.firestore.FieldValue.delete(), FP('miembrosInfo', uid), fb.firestore.FieldValue.delete()); }
   async function salirDeFinca(fid) { await quitarMiembro(fid, user.uid); await ldel('proyectos', fid); }
 
+  /* ---------- Sin conexión (F7): lo anotado sin señal no se pierde ---------- */
+  const SS = () => root.SinSenal;
+  /** Marca que la copia de este equipo tiene cambios que aún no llegaron a la nube (se guarda la versión de la nube sobre la que se editó) */
+  async function marcarPendiente(id) {
+    if (await lget('meta', 'pendiente:' + id)) return;
+    const rev = estado.fid === id && estado.rev != null ? estado.rev : ((await lget('meta', 'rev:' + id)) ?? null);
+    await lput('meta', 'pendiente:' + id, { rev, t: Date.now() });
+  }
+  /** Sesión de una cuenta de la nube, para poder abrir la app sin internet (solo datos de la cuenta, nunca contraseñas) */
+  async function guardarSesion(u) { if (u && u.nube) await lput('meta', 'sesionNube', { uid: u.uid, nombre: u.nombre, email: u.email, numero: u.numero, proveedor: u.proveedor }); }
+  async function sesionOffline() { const s = await lget('meta', 'sesionNube'); return s && s.uid ? Object.assign({}, s, { nube: false, sesionOffline: true }) : null; }
+
   /** Guarda: siempre en este equipo; en la nube con control de versión (si otra persona guardó antes, avisa) */
   async function guardar(P, op) {
     op = op || {};
@@ -201,10 +213,12 @@
     P.actualizado = new Date().toISOString(); P._dueno = dueno(); P._rol = estado.rol;
     await lput('proyectos', P.id, JSON.parse(JSON.stringify(P)));
     await lput('meta', 'ultimo:' + dueno(), P.id);
-    if (!nube()) return { donde: 'local' };
+    if (!nube()) { if (user && user.sesionOffline) await marcarPendiente(P.id); return { donde: 'local' }; }
     const s = JSON.stringify(P), n = Math.ceil(s.length / CHUNK);
     if (n > MAX_PARTES) { const e = new Error(`La finca es demasiado grande para la nube (${(s.length / 1e6).toFixed(1)} MB). Elimina imágenes antiguas o capas que no uses.`); e.code = 'grande'; throw e; }
     const ref = refF(P.id), nombre = String((P.finca && P.finca.nombre) || 'Finca').slice(0, 120), quien = (user.nombre || user.email || '').slice(0, 80);
+    await marcarPendiente(P.id);
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) { const e = new Error('Sin conexión con la nube. Tus cambios quedaron en este equipo.'); e.code = 'unavailable'; throw e; }
     try {
       const rev = await db.runTransaction(async tx => {
         const d = await tx.get(ref);
@@ -222,11 +236,12 @@
         for (let i = n; i < antes; i++) tx.delete(ref.collection('partes').doc(String(i)));
         return nuevaRev;
       });
-      estado.rev = rev; estado.fid = P.id;
+      estado.rev = rev; estado.fid = P.id; estado.pendienteLocal = false;
+      await ldel('meta', 'pendiente:' + P.id); await lput('meta', 'rev:' + P.id, rev);
       db.doc('usuarios/' + user.uid).update({ ultimaFinca: P.id, ultimoIngreso: ts() }).catch(() => { });
       await vaciarBitacora(P.id);
       return { donde: 'nube', rev };
-    } catch (e) { if (e.code === 'conflicto') throw e; throw traducir(e); }
+    } catch (e) { if (e.code === 'conflicto') { await ldel('meta', 'pendiente:' + P.id); throw e; } if (e.code === 'permission-denied') await ldel('meta', 'pendiente:' + P.id); throw traducir(e); }
   }
   /** op.soloLeer: abre la finca para consultarla (comparar) sin cambiar la finca activa, el rol, la versión ni la última finca del perfil */
   async function cargar(id, op) {
@@ -236,9 +251,16 @@
         const ref = refF(id), d = await ref.get();
         if (d.exists) {
           const x = d.data(); let s = '';
+          // F7: si en este equipo hay cambios hechos sin conexión que no llegaron a la nube, no se pisan
+          const pend = solo ? null : await lget('meta', 'pendiente:' + id), loc = pend ? await lget('proyectos', id) : null;
+          const modo = SS() && (x.miembros[user.uid] || 'lector') !== 'lector' ? SS().decidirCarga(pend, !!loc, x.rev) : 'nube';
+          if (modo === 'local') { loc.id = id; estado.rol = x.miembros[user.uid]; estado.rev = x.rev; estado.fid = id; estado.pendBit = []; estado.pendienteLocal = true; estado.fusionados = 0; await lput('meta', 'ultimo:' + dueno(), id); return loc; }
           for (let i = 0; i < (x.partes || 1); i++) { const p = await ref.collection('partes').doc(String(i)).get(); if (!p.exists) throw new Error('Datos incompletos en la nube'); s += p.data().d; }
           const P = JSON.parse(s); P.id = id;
           if (solo) return P;
+          estado.pendienteLocal = false; estado.fusionados = 0;
+          if (modo === 'fusionar') { estado.fusionados = SS().fusionarRegistros(P, loc); estado.pendienteLocal = true; }
+          await lput('meta', 'rev:' + id, x.rev);
           estado.rol = x.miembros[user.uid] || 'lector'; estado.rev = x.rev; estado.fid = id; estado.pendBit = [];
           P._rol = estado.rol; await lput('proyectos', id, JSON.parse(JSON.stringify(P)));
           await lput('meta', 'ultimo:' + dueno(), id);
@@ -319,7 +341,7 @@
   root.Auth = {
     configurado, initFirebase, onUser, google, correo, recuperar, salir, validarClave, validarCorreo, enviarVerificacion, recargarUsuario, agregarClave, cambiarClave,
     asegurarPerfil, esAdmin, reclamarAdmin, leerConfig, listar, invitaciones, aceptar, rechazar, miembros, invitar, cancelarInvitacion, cambiarRol, quitarMiembro, salirDeFinca,
-    guardar, cargar, nueva, ultimo, borrar, bitacoraNube, vaciarBitacora, leerBitacoraNube, logError, erroresLocales, admin, perfilLocal, setUser, borrarLocal,
+    guardar, cargar, nueva, ultimo, borrar, bitacoraNube, vaciarBitacora, leerBitacoraNube, logError, erroresLocales, admin, perfilLocal, setUser, borrarLocal, guardarSesion, sesionOffline,
     get user() { return user; }, get perfil() { return perfil; }, get config() { return config; }, get rol() { return estado.rol; }, get estado() { return estado; }
   };
 })(window);
