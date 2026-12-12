@@ -27,11 +27,11 @@
         $('#btn-demo').onclick = cargarDemo; $('#btn-proto').onclick = cargarPrototipo; if (A.enlazarUbicar) A.enlazarUbicar(el); return;
       }
       el.innerHTML = `<div class="hero"><div><h2>${saludo}${u.nombre ? ', ' + esc(u.nombre.split(' ')[0]) : ''}</h2><p>${esc(P.finca.nombre)} · ${P.sectores.length} sectores · ${n0(E.sum(P.sectores.map(s => +s.areaHa || 0)), 1)} ha · estrategia <b>${ESTR[P.demanda.estrategia] || ''}</b></p></div><div class="hero-acc"><a class="btn" href="#programa">${ico('programa')} Ver programa</a></div></div>
-      ${P.finca.ubicada === false && A.cardUbicar ? A.cardUbicar() : ''}${A.ahoraCard ? A.ahoraCard() : ''}<div data-out="kpis" class="kpis"></div>
+      ${P.finca.ubicada === false && A.cardUbicar ? A.cardUbicar() : ''}${card('Esta semana', '<div data-out="semana"></div>', { acc: '<a href="#programa" class="link">Programa completo →</a>' })}
+      ${A.ahoraCard ? A.ahoraCard() : ''}<div data-out="kpis" class="kpis"></div>
       <div class="grid2">
         ${card('Oferta y demanda de agua por semana', '<div data-out="ch-main"></div><p class="muted small">Barras: agua que llega al predio (canal y pozo). Líneas: demanda de las viñas según cada estrategia y el riego propuesto por la plataforma.</p>', { cls: 'span2' })}
         ${card('Recomendaciones', '<div data-out="recs"></div>')}
-        ${card('Esta semana', '<div data-out="semana"></div>', { acc: '<a href="#programa" class="link">Programa completo →</a>' })}
       </div>
       ${pasos().some(p => !p.ok) ? card('Completa tu información', `<div class="pasos mini">${pasos().map((p, i) => `<a class="paso ${p.ok ? 'ok' : ''}" href="#${p.v}"><span class="num">${p.ok ? ico('ok') : i + 1}</span><div><b>${p.t}</b><small>${p.d}</small></div></a>`).join('')}</div>`) : ''}`;
       if (A.enlazarUbicar) A.enlazarUbicar(el);

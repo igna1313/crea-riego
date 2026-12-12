@@ -1,0 +1,20 @@
+/* CREA RIEGO · v2.22 · reorganización de la interfaz */
+.plegable222 { border: 1px solid var(--line); border-radius: 12px; background: #fff; margin: 10px 0; padding: 0 12px; }
+.plegable222 > summary { cursor: pointer; font-weight: 700; padding: 10px 2px; color: var(--ink2); }
+.plegable222[open] > summary { border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+.tc-res { display: none; }
+@media (max-width: 600px) {
+  table.t-cards, .t-cards tbody { display: block; width: 100%; min-width: 0; }
+  .t-cards thead { display: none; }
+  .t-cards tr { display: block; border: 1px solid var(--line); border-radius: 12px; margin: 0 0 10px; padding: 8px 12px; background: #fff; }
+  .t-cards td { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 4px 0 !important; border: 0 !important; text-align: right; white-space: normal; }
+  .t-cards td[data-l]::before { content: attr(data-l); color: var(--muted); font-size: .78rem; text-align: left; flex: none; }
+  .t-cards td:first-child { display: block; text-align: left; font-size: 1rem; padding-bottom: 6px !important; border-bottom: 1px solid var(--line) !important; margin-bottom: 4px; }
+  .t-cards td:first-child::before { content: none; }
+  .t-cards .tc-res { display: block; font-size: .86rem; font-weight: 700; color: var(--verde-d, #2F6B4F); margin-top: 3px; }
+  .t-cards td.aj { flex-wrap: wrap; justify-content: flex-end; }
+  .t-cards td.aj input { width: 5.5em; }
+  .t-cards td.tc-dup { display: none; }
+  .t-cards tr.tot { background: var(--bg2); }
+  .t-cards tr.tot td { display: inline-flex; width: auto; margin-right: 10px; }
+}
