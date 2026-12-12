@@ -74,6 +74,18 @@ Para publicar las reglas automáticamente al cambiarlas: crea en GitHub el secre
 - **App sin conexión**: se puede instalar en el celular (menú del navegador → «Agregar a la pantalla de inicio»). Abre sin internet con los datos guardados en el equipo; los cambios se suben al volver la conexión.
 - **Errores**: se registran solos (en el equipo y, con cuenta, en la nube) y se revisan en **Administración**.
 
+### Aviso semanal por correo (opcional, NO activado)
+
+La tarjeta «Aviso semanal» de Inicio y las notificaciones del navegador funcionan sin servidor y sin costo. El **envío automático por correo no está implementado**, porque necesita código que corra en un servidor (Cloud Functions o una extensión), y eso exige el plan Blaze de Firebase (pago por uso). Cuando se quiera activar, el camino más corto es la extensión oficial **Trigger Email from Firestore** (`firebase/firestore-send-email`):
+
+1. Pasar el proyecto de Firebase al plan Blaze (la extensión y Cloud Functions no funcionan en Spark). Poner un tope de gasto en Google Cloud → Facturación → Presupuestos y alertas.
+2. Instalar la extensión: `firebase ext:install firebase/firestore-send-email` (o desde la consola → Extensions). Elegir una colección, por ejemplo `correos`, y configurar un servidor SMTP (SendGrid, Mailgun, el SMTP de Google Workspace, etc.) con su URI en el secreto de la extensión.
+3. Agregar a `firestore.rules` una regla que permita a cada usuario crear en `correos` solo documentos con `to` igual a su propio correo verificado (y nada más), para que un usuario no pueda enviar correo a terceros.
+4. Crear una función programada (Cloud Scheduler, una vez por semana) que, por cada finca con el aviso activado, calcule el mismo resumen de `js/aviso.js` (`Aviso.resumen` y `Aviso.texto` son funciones puras que corren en Node) y escriba un documento `{ to, message: { subject, text } }` en `correos`. La extensión lo envía.
+5. Agregar en la tarjeta una casilla «Recibir también por correo» que guarde la preferencia en la finca (`P.aviso.correo`).
+
+Mientras eso no se haga, el botón **Copiar resumen / Compartir (WhatsApp)** de la tarjeta sirve para mandar el aviso a quien corresponda.
+
 ---
 
 ## Estructura

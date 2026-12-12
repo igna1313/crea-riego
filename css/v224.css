@@ -17,3 +17,12 @@
 .card-asistente .row { margin-top: 8px; }
 @media (max-width: 560px) { .asi-bg { padding: 0; } .asi { max-height: 100vh; height: 100vh; border-radius: 0; } .asi-pasos button { flex-basis: 44px; } .asi-pasos .t { display: none; } .asi-pasos button.on .t { display: inline; } }
 .aviso.bien { background: var(--ok-s); color: var(--ok-t); border: 1px solid var(--ok-b); }
+/* aviso semanal */
+.av-tq { margin: 10px 0 4px; }
+.av-tq-h { font-size: .88rem; margin-bottom: 4px; }
+.av-bar { position: relative; height: 12px; border-radius: 999px; background: var(--bg3); border: 1px solid var(--line2); overflow: hidden; }
+.av-bar i { display: block; height: 100%; background: var(--agua); }
+.av-bar span { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--coral); }
+.av-acc { gap: 10px; align-items: flex-end; }
+.av-acc .fld.inline input { width: 4.5rem; }
+.av-det > summary { cursor: pointer; font-weight: 600; margin: 6px 0; }
