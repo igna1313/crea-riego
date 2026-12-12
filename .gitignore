@@ -1,3 +1,5 @@
 __pycache__/
 *.pyc
 test/datos/*Parcela35*
+test/datos/local/
+*TESIS_EXCEL*.xlsx

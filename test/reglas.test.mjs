@@ -101,6 +101,42 @@ await caso('Carla (activa) crea su finca', () => assertSucceeds(setDoc(doc(carla
 await caso('admin vuelve a bloquear a Carla', () => assertSucceeds(updateDoc(doc(ana, 'usuarios/carla'), { bloqueado: true })));
 await caso('Carla bloqueada no lee ni su propia finca', () => assertFails(getDoc(doc(carla, 'fincas/finca-carla'))));
 await caso('Beto borra su finca', () => assertSucceeds(deleteDoc(doc(beto, 'fincas/finca-beto'))));
+console.log('Ley 21.719: aceptación de términos, descarga y borrado de cuenta');
+await caso('Ana sube el cupo para las pruebas siguientes', () => assertSucceeds(updateDoc(doc(ana, 'plataforma/config'), { maxUsuarios: 0 })));
+const eva = ctx('eva', 'eva@campo.cl'), fede = ctx('fede', 'fede@campo.cl');
+const registrarT = (db, uid, email, extra) => runTransaction(db, async tx => {
+  const c = doc(db, 'plataforma/contador'), s = await tx.get(c), n = (s.exists() ? s.data().n : 0) + 1;
+  tx.set(c, { n });
+  tx.set(doc(db, 'usuarios', uid), Object.assign({ nombre: uid, email, numero: n, creado: serverTimestamp(), ultimoIngreso: serverTimestamp(), proveedor: 'password' }, extra));
+});
+await caso('el perfil nuevo guarda versión y fecha de aceptación', () => assertSucceeds(registrarT(eva, 'eva', 'eva@campo.cl', { terminosVersion: '2026-12', terminosFecha: serverTimestamp() })));
+await caso('la fecha de aceptación no puede ser inventada', () => assertFails(registrarT(fede, 'fede', 'fede@campo.cl', { terminosVersion: '2026-12', terminosFecha: new Date('2020-01-01') })));
+await caso('la versión aceptada no puede ser un texto enorme', () => assertFails(registrarT(fede, 'fede', 'fede@campo.cl', { terminosVersion: 'x'.repeat(40), terminosFecha: serverTimestamp() })));
+await caso('no se aceptan otros campos en el perfil nuevo', () => assertFails(registrarT(fede, 'fede', 'fede@campo.cl', { terminosVersion: '2026-12', terminosFecha: serverTimestamp(), admin: true })));
+await caso('Fede se registra (sin aceptación aún)', () => assertSucceeds(registrarT(fede, 'fede', 'fede@campo.cl', {})));
+await caso('Fede acepta la versión vigente (versión y fecha juntas)', () => assertSucceeds(updateDoc(doc(fede, 'usuarios/fede'), { terminosVersion: '2026-12', terminosFecha: serverTimestamp() })));
+await caso('no se puede cambiar solo la versión sin la fecha', () => assertFails(updateDoc(doc(fede, 'usuarios/fede'), { terminosVersion: '2027-01' })));
+await caso('no se puede poner una fecha de aceptación falsa', () => assertFails(updateDoc(doc(fede, 'usuarios/fede'), { terminosVersion: '2027-01', terminosFecha: new Date('2020-01-01') })));
+await caso('Eva no puede aceptar por Fede', () => assertFails(updateDoc(doc(eva, 'usuarios/fede'), { terminosVersion: '2027-01', terminosFecha: serverTimestamp() })));
+await caso('Eva no puede borrar el perfil de Fede', () => assertFails(deleteDoc(doc(eva, 'usuarios/fede'))));
+// finca de Eva con un editor (Fede), partes y bitácora
+await caso('Eva crea su finca', () => assertSucceeds(runTransaction(eva, async tx => { tx.set(doc(eva, 'fincas/finca-eva'), fincaNueva('eva')); tx.set(doc(eva, 'fincas/finca-eva/partes/0'), { d: '{}' }); })));
+await caso('Eva anota en la bitácora', () => assertSucceeds(addDoc(collection(eva, 'fincas/finca-eva/bitacora'), { t: 'x', u: 'Eva', uid: 'eva', e: '', s: 'Finca', a: 'creó', ts: serverTimestamp() })));
+await caso('Eva invita a Fede como editor', () => assertSucceeds(updateDoc(doc(eva, 'fincas/finca-eva'), new FieldPath('invitaciones', 'fede@campo.cl'), 'editor')));
+await caso('Fede acepta como editor', () => assertSucceeds(updateDoc(doc(fede, 'fincas/finca-eva'), new FieldPath('miembros', 'fede'), 'editor', new FieldPath('invitaciones', 'fede@campo.cl'), deleteField(), new FieldPath('miembrosInfo', 'fede'), { nombre: 'Fede', email: 'fede@campo.cl' })));
+await caso('Fede (editor) no puede marcar la finca para borrar', () => assertFails(updateDoc(doc(fede, 'fincas/finca-eva'), { borrando: true })));
+await caso('Eva no puede marcarla con otro valor', () => assertFails(updateDoc(doc(eva, 'fincas/finca-eva'), { borrando: false })));
+await caso('Eva no puede borrar la bitácora si la finca no está marcada', async () => { const q = await getDocs(collection(eva, 'fincas/finca-eva/bitacora')); await assertFails(deleteDoc(q.docs[0].ref)); });
+await caso('Eva marca su finca para borrar', () => assertSucceeds(updateDoc(doc(eva, 'fincas/finca-eva'), { borrando: true })));
+await caso('Fede (editor) tampoco borra la bitácora de una finca marcada', async () => { const q = await getDocs(collection(eva, 'fincas/finca-eva/bitacora')); await assertFails(deleteDoc(doc(fede, q.docs[0].ref.path))); });
+await caso('no se puede desmarcar la finca', () => assertFails(updateDoc(doc(eva, 'fincas/finca-eva'), { borrando: deleteField() })));
+await caso('Eva borra la bitácora de su finca marcada', async () => { const q = await getDocs(collection(eva, 'fincas/finca-eva/bitacora')); for (const d of q.docs) await assertSucceeds(deleteDoc(d.ref)); });
+await caso('Eva borra las partes y la finca', async () => { await assertSucceeds(deleteDoc(doc(eva, 'fincas/finca-eva/partes/0'))); await assertSucceeds(deleteDoc(doc(eva, 'fincas/finca-eva'))); });
+await caso('Fede borra su perfil', () => assertSucceeds(deleteDoc(doc(fede, 'usuarios/fede'))));
+await caso('Fede ya no puede usar la plataforma sin perfil', () => assertFails(setDoc(doc(fede, 'fincas/finca-fede'), fincaNueva('fede'))));
+await caso('un usuario bloqueado no puede borrar su perfil (evita saltarse el bloqueo)', () => assertFails(deleteDoc(doc(carla, 'usuarios/carla'))));
+await caso('un anónimo no borra perfiles', () => assertFails(deleteDoc(doc(anon, 'usuarios/eva'))));
+await caso('Eva borra su perfil', () => assertSucceeds(deleteDoc(doc(eva, 'usuarios/eva'))));
 await caso('colecciones no previstas están cerradas', () => assertFails(setDoc(doc(beto, 'otra/cosa'), { a: 1 })));
 
 console.log(`\n${ok} correctas, ${mal} con problemas`);

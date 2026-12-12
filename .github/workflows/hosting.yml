@@ -1,0 +1,43 @@
+# CREA RIEGO · publica el sitio en Firebase Hosting (con las cabeceras de seguridad de firebase.json).
+# GitHub Pages sigue funcionando igual. Se activa solo si existe el secreto FIREBASE_SERVICE_ACCOUNT (JSON de una cuenta de
+# servicio con el rol «Firebase Hosting Admin») y la variable FIREBASE_PROJECT (id del proyecto), igual que reglas.yml.
+name: Publicar en Firebase Hosting
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['test/**', '**/*.md', 'scripts/**', 'servidor/**', 'data/clima/**']
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hosting
+  cancel-in-progress: true
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CUENTA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      PROYECTO: ${{ vars.FIREBASE_PROJECT }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.CUENTA != '' && env.PROYECTO != ''
+      - uses: actions/setup-node@v4
+        if: env.CUENTA != '' && env.PROYECTO != ''
+        with: { node-version: 20 }
+      - name: Comprobar las cabeceras antes de publicar
+        if: env.CUENTA != '' && env.PROYECTO != ''
+        run: node test/hosting.test.js && node test/version.test.js
+      - name: Publicar en Firebase Hosting
+        if: env.CUENTA != '' && env.PROYECTO != ''
+        run: |
+          printf '%s' "$CUENTA" > "$RUNNER_TEMP/cuenta.json"
+          GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/cuenta.json" npx --yes firebase-tools@13 deploy --only hosting --project "$PROYECTO" --non-interactive
+          rm -f "$RUNNER_TEMP/cuenta.json"
+      - name: Sin configurar
+        if: env.CUENTA == '' || env.PROYECTO == ''
+        run: echo "Aún no hay proyecto Firebase configurado para Hosting; el sitio sigue publicándose en GitHub Pages."

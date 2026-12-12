@@ -23,7 +23,7 @@
         el.innerHTML = `<div class="hero"><div><h2>${saludo}${u.nombre ? ', ' + esc(u.nombre.split(' ')[0]) : ''}</h2><p>Bienvenido a CREA RIEGO. En unos pasos tendrás tu programa de riego de la temporada.</p></div></div>
         ${P.finca.ubicada === false && A.cardUbicar ? A.cardUbicar() : ''}
         <div class="pasos">${pasos().map((p, i) => `<a class="paso ${p.ok ? 'ok' : ''}" href="#${p.v}"><span class="num">${p.ok ? ico('ok') : i + 1}</span><div><b>${p.t}</b><small>${p.d}</small></div></a>`).join('')}</div>
-        ${card('¿Quieres ver cómo funciona?', `<p>Carga un viñedo de ejemplo en el Valle del Limarí (12 sectores, 33 ha, Chardonnay, Pinot Noir y Malbec) con clima, NDVI, CEM y una sonda sintéticos. Luego puedes borrarlo y crear el tuyo.</p><div class="row wrap"><button class="btn primary" id="btn-proto">Cargar datos de mi planilla (TESIS_EXCEL)</button><button class="btn" id="btn-demo">Ejemplo sintético con mapa, NDVI y sonda</button></div><p class="muted small">"Mi planilla" carga tus 13 sectores, el clima 2022–2025, el NDVI y la oferta de la hoja OFERTA_2 (temporada 2024–25).</p>`, { cls: 'destacado' })}`;
+        ${card('¿Quieres ver cómo funciona?', `<p>Carga un viñedo de ejemplo en el Valle del Limarí (12 sectores, 33 ha, Chardonnay, Pinot Noir y Malbec) con clima, NDVI, CEM y una sonda sintéticos. Luego puedes borrarlo y crear el tuyo.</p><div class="row wrap"><button class="btn primary" id="btn-proto">Importar mi planilla (TESIS_EXCEL .xlsx)</button><button class="btn" id="btn-demo">Ejemplo sintético con mapa, NDVI y sonda</button></div><p class="muted small">"Importar mi planilla" lee tu archivo TESIS_EXCEL (.xlsx) en este navegador y arma la finca con sus sectores, el clima, el NDVI y la oferta de la hoja OFERTA_2. El archivo no se sube a ningún servidor.</p>`, { cls: 'destacado' })}`;
         $('#btn-demo').onclick = cargarDemo; $('#btn-proto').onclick = cargarPrototipo; if (A.enlazarUbicar) A.enlazarUbicar(el); return;
       }
       el.innerHTML = `<div class="hero"><div><h2>${saludo}${u.nombre ? ', ' + esc(u.nombre.split(' ')[0]) : ''}</h2><p>${esc(P.finca.nombre)} · ${P.sectores.length} sectores · ${n0(E.sum(P.sectores.map(s => +s.areaHa || 0)), 1)} ha · estrategia <b>${ESTR[P.demanda.estrategia] || ''}</b></p></div><div class="hero-acc"><a class="btn" href="#programa">${ico('programa')} Ver programa</a></div></div>
@@ -84,16 +84,24 @@
     await A.abrirProyecto(P, true); toast('Ejemplo cargado. Explora cada sección del menú.');
   }
   A.cargarDemo = cargarDemo;
+  /** v2.25: la planilla ya no viaja con la aplicación. Se lee el .xlsx del usuario en su navegador (nada se sube a ningún servidor). */
+  async function leerPlanilla(f) {
+    if (!f) return null;
+    if (!/\.xlsx?$/i.test(f.name)) throw new Error('Elige el archivo de la planilla en formato .xlsx (TESIS_EXCEL).');
+    if (f.size > 25e6) throw new Error('El archivo es demasiado grande para ser la planilla.');
+    toast('Leyendo la planilla…');
+    await root.IO.loadScript('vendor/xlsx.full.min.js');
+    const buf = await f.arrayBuffer(), r = root.PlanillaXlsx.convertir(root.XLSX, buf);
+    root.PROTOTIPO = r.PROTOTIPO; A.temp.valRef = r.REF; A.temp.valOut = null;
+    return r;
+  }
+  A.leerPlanilla = leerPlanilla;
   async function cargarPrototipo() {
-    // v2.22: los datos de la tesis (160 KB) ya no viajan en cada visita: se piden recién al apretar este botón
-    if (!root.PROTOTIPO) {
-      toast('Cargando los datos de la planilla…');
-      try { await new Promise((ok, mal) => { const sc = document.createElement('script'); sc.src = 'js/prototipo.js'; sc.onload = ok; sc.onerror = () => mal(new Error('sin archivo')); document.head.appendChild(sc); }); }
-      catch (e) { return toast('No se pudieron cargar los datos de la planilla. Revisa tu conexión e inténtalo otra vez.', 'error'); }
-    }
+    const f = await A.pedirArchivo('.xlsx'); if (!f) return;
+    try { await leerPlanilla(f); } catch (e) { return toast('No se pudo leer la planilla: ' + e.message, 'error'); }
     const P = S.prototipo(); if (!P) return toast('No se encontraron los datos de la planilla', 'error');
     P.usuario = A.P.usuario; await A.abrirProyecto(P, true);
-    toast('Datos de la planilla cargados: 13 sectores, clima 2022–2025 y oferta. Dibuja los polígonos en "Mapa" cuando quieras.');
+    toast(`Planilla importada: ${P.sectores.length} sectores, clima ${P.clima.dias[0].fecha.slice(0, 4)}–${P.clima.dias[P.clima.dias.length - 1].fecha.slice(0, 4)} y oferta. Dibuja los polígonos en "Mapa" cuando quieras.`);
   }
   A.cargarPrototipo = cargarPrototipo;
 

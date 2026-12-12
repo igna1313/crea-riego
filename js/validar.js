@@ -4,7 +4,7 @@
  *   · Kc tabulado por etapa (Kc) y ETc (ETC_TABU)         · oferta de canal (hoja OFERTA_2: m³ por turno) y evaporación del tranque
  * Además de «motor vs planilla tal como está» calcula un CONTROL: la misma regla de la planilla (umbrales de GDD y Kc por etapa) pero con el GDD bien
  * calculado. Si el motor coincide con el control, las diferencias vienen de la planilla (no del motor).
- * Los datos de referencia son los valores calculados por Excel (data/validacion/planilla_ref.json); las entradas, las de js/prototipo.js. */
+ * Los datos de referencia (valores calculados por Excel) y las entradas salen de la planilla .xlsx del usuario (js/planilla_xlsx.js). */
 (function (root) {
   'use strict';
   const isNode = typeof module !== 'undefined' && module.exports;
@@ -17,7 +17,7 @@
   const stat = (v) => { v = v.filter(x => isFinite(x)); const n = v.length; if (!n) return { n: 0, max: NaN, media: NaN, rmse: NaN }; const a = v.map(Math.abs); return { n, max: Math.max(...a), media: a.reduce((s, x) => s + x, 0) / n, rmse: Math.sqrt(v.reduce((s, x) => s + x * x, 0) / n) }; };
 
   function proyecto(anio) {
-    const P = S.prototipo(); if (!P) throw new Error('Faltan los datos de la planilla (js/prototipo.js)');
+    const P = S.prototipo(); if (!P) throw new Error('Faltan los datos de la planilla: impórtala desde el .xlsx');
     P.finca.inicio = anio + '-08-01'; P.finca.fin = (anio + 1) + '-05-31';
     P.demanda.kcModo = 'etapa'; P.sectores.forEach(s => { s.metodoKc = 'tabla'; });
     return P;
@@ -138,14 +138,17 @@
   async function correr(box, sel) {
     box.innerHTML = '<p class="muted small">Calculando…</p>';
     try {
-      if (!root.PROTOTIPO) await cargarScript('js/prototipo.js');
-      if (!A.temp.valRef) { const r = await fetch('data/validacion/planilla_ref.json', { cache: 'no-cache' }); if (!r.ok) throw new Error('no se encontró la referencia de la planilla'); A.temp.valRef = await r.json(); }
+      if (!root.PROTOTIPO || !A.temp.valRef) {   // v2.25: la planilla la aporta el usuario (se lee en su navegador)
+        box.innerHTML = '<p class="muted small">Elige tu archivo TESIS_EXCEL (.xlsx)…</p>';
+        const f = await A.pedirArchivo('.xlsx'); if (!f) { box.innerHTML = '<p class="muted small">Sin archivo no se puede comparar. Vuelve a apretar el botón y elige tu planilla.</p>'; return; }
+        box.innerHTML = '<p class="muted small">Leyendo la planilla…</p>'; await A.leerPlanilla(f);
+      }
       if (!A.temp.valOut) A.temp.valOut = validar(A.temp.valRef);
       box.innerHTML = html(A.temp.valOut, sel || 0);
       $('#val-temp', box).onchange = ev => correr(box, +ev.target.value);
     } catch (e) { console.error(e); box.innerHTML = `<p class="aviso small" role="alert">No se pudo hacer la validación: ${esc(e.message)}</p>`; }
   }
-  function card() { return `<section class="card" id="card-validacion"><div class="card-h"><h3>Validación del motor contra la planilla TESIS_EXCEL</h3></div><p class="small">Compara semana a semana lo que calcula esta plataforma con lo que calcula la planilla de la tesis (ETo, grados-día, Kc tabulado, ETc y oferta de canal) en sus tres temporadas, y explica cada diferencia. No modifica tu finca: usa una copia con los datos de la planilla.</p><button class="btn" id="val-run" type="button">${ico('ok')} Comparar con la planilla</button><div id="val-out" class="mt"></div></section>`; }
+  function card() { return `<section class="card" id="card-validacion"><div class="card-h"><h3>Validación del motor contra la planilla TESIS_EXCEL</h3></div><p class="small">Compara semana a semana lo que calcula esta plataforma con lo que calcula la planilla de la tesis (ETo, grados-día, Kc tabulado, ETc y oferta de canal) en sus tres temporadas, y explica cada diferencia. No modifica tu finca: usa una copia con los datos de la planilla. Te pedirá tu archivo TESIS_EXCEL (.xlsx); se lee solo en este navegador.</p><button class="btn" id="val-run" type="button">${ico('ok')} Comparar con la planilla</button><div id="val-out" class="mt"></div></section>`; }
   const v = A.vistas.ayuda;
   if (v && !v._val222) { v._val222 = true; const r0 = v.render; v.render = function (el) { const out = r0.apply(this, arguments); el.insertAdjacentHTML('beforeend', card()); const b = $('#val-run', el); if (b) b.onclick = () => correr($('#val-out', el), 0); return out; }; }
 })(typeof window !== 'undefined' ? window : globalThis);

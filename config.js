@@ -22,7 +22,11 @@ window.CREA_CONFIG = {
   mosaicosOffline: null,
   /* Opcional (F6 · avisos push con la app cerrada): clave pública VAPID de Firebase (Consola → Configuración del proyecto → Cloud Messaging → Certificados push web).
      null = los avisos push quedan desactivados y el botón explica el paso. */
-  vapidKey: null
+  vapidKey: null,
+  /* App Check (opcional): pega aquí la clave de sitio de reCAPTCHA (ver README → «Seguridad»). Con null no se activa. */
+  appCheckSiteKey: null,        // p. ej. "6Lc..."
+  appCheckProveedor: "v3",      // "v3" (reCAPTCHA v3) o "enterprise" (reCAPTCHA Enterprise)
+  appCheckDebug: false          // true: modo de depuración (el token aparece en la consola del navegador)
   /* Ejemplo:
   firebase: {
     apiKey: "AIza...",

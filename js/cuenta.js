@@ -6,6 +6,27 @@
   const ROL = { dueno: 'Dueño', editor: 'Editor', lector: 'Lector' };
   const ROL_AYUDA = 'Editor: puede modificar todo menos los permisos. Lector: solo ve la información (no modifica).';
 
+  /* ---------- Recordatorio de respaldo: si pasaron más de 30 días desde el último que descargaste ---------- */
+  const DIAS_RESPALDO = 30, K_RESP = 'crea_ultimo_respaldo', K_VISTO = 'crea_respaldo_visto';
+  function marcarRespaldo() { try { localStorage.setItem(K_RESP, new Date().toISOString()); } catch (e) { } }
+  /** Días desde el último respaldo descargado (o desde la primera vez que se vio la aplicación, si nunca descargó uno); null si no se puede saber */
+  function diasDesdeRespaldo(ahora) {
+    try {
+      let t = localStorage.getItem(K_RESP);
+      if (!t) { t = localStorage.getItem(K_VISTO); if (!t) { localStorage.setItem(K_VISTO, (ahora || new Date()).toISOString()); return 0; } }
+      return Math.floor(((ahora || new Date()) - new Date(t)) / 86400000);
+    } catch (e) { return null; }
+  }
+  function renderRecordatorio(el) {
+    const o = $('[data-out="respaldo"]', el); if (!o) return;
+    const d = diasDesdeRespaldo(), hay = A.P && A.P.sectores && A.P.sectores.length;
+    if (d == null || d <= DIAS_RESPALDO || !hay) { o.innerHTML = ''; return; }
+    let nunca = false; try { nunca = !localStorage.getItem(K_RESP); } catch (e) { }
+    o.innerHTML = `<div class="aviso sol" role="status" id="aviso-respaldo"><b>Descarga tu respaldo.</b> ${nunca ? 'Aún no has descargado un respaldo de tus fincas' : `Tu último respaldo tiene ${d} días`}. Guarda una copia (JSON) en tu computador o en tu nube personal: es la forma más simple de no perder el trabajo de la temporada. <button class="btn sm primary" id="b-resp-ya" type="button">${ico('bajar')} Descargar respaldo ahora</button></div>`;
+    $('#b-resp-ya', o).onclick = () => $('#b-exp').click();
+  }
+  A.respaldo = { dias: diasDesdeRespaldo, marcar: marcarRespaldo, limiteDias: DIAS_RESPALDO };
+
   A.vistas.perfil = {
     async render(el) {
       const P = A.P, u = A.user || {}, nube = !!u.nube, rol = Auth.rol, esDueno = rol === 'dueno';
@@ -19,10 +40,14 @@
         ${card('Finca y temporada', `${!esDueno && nube ? `<p class="small"><span class="chip ${rol === 'lector' ? 'sol' : ''} sm">${ROL[rol]}</span> en esta finca compartida.</p>` : ''}<div class="fgrid">${fld('Nombre de la finca', 'finca.nombre', { type: 'text' })}${fld('Ubicación', 'finca.ubicacion', { type: 'text' })}${fld('Latitud', 'finca.lat', { help: 'Se usa para la radiación extraterrestre, la ETo y el clima virtual.' })}${fld('Longitud', 'finca.lon')}${fld('Altitud', 'finca.elev', { unit: 'm' })}${fld('Inicio de temporada', 'finca.inicio', { type: 'date' })}${fld('Fin de temporada', 'finca.fin', { type: 'date' })}</div>`)}
         </div>
         <div data-out="invit"></div>
-        ${card('Mis fincas', `<div id="fincas" class="fincas"><p class="muted">Cargando…</p></div><div class="row wrap"><button class="btn primary" id="b-nueva">${ico('mas')} Nueva finca</button><button class="btn" id="b-dup">Duplicar esta finca</button><button class="btn" id="b-exp">${ico('bajar')} Exportar respaldo (JSON)</button><button class="btn" id="b-imp">${ico('subir')} Importar respaldo</button><button class="btn" id="b-demo2">Cargar ejemplo del Limarí</button><button class="btn" id="b-proto">Cargar datos de mi planilla (TESIS_EXCEL)</button></div>`)}
+        <div data-out="respaldo"></div>
+        ${card('Mis fincas', `<div id="fincas" class="fincas"><p class="muted">Cargando…</p></div><div class="row wrap"><button class="btn primary" id="b-nueva">${ico('mas')} Nueva finca</button><button class="btn" id="b-dup">Duplicar esta finca</button><button class="btn" id="b-exp">${ico('bajar')} Exportar respaldo (JSON)</button><button class="btn" id="b-imp">${ico('subir')} Importar respaldo</button><button class="btn" id="b-demo2">Cargar ejemplo del Limarí</button><button class="btn" id="b-proto">Importar mi planilla (TESIS_EXCEL .xlsx)</button></div>`)}
         <div data-out="compartir"></div>
         ${card('Apariencia', `<p class="small muted">Elige la paleta de colores de la plataforma. Se guarda en este navegador y no cambia tus datos ni los mapas.</p><div class="temas" role="radiogroup" aria-label="Tema de color">${Tema.lista().map(id => { const t = Tema.TEMAS[id]; return `<label class="tema-op"><input type="radio" name="tema" value="${id}" ${Tema.actual === id ? 'checked' : ''}><span class="tema-sw">${t.muestras.map(c => `<i style="background:${c}"></i>`).join('')}</span><b>${esc(t.nombre)}</b><small>${esc(t.desc)}</small></label>`; }).join('')}</div>`)}
-        ${card('Privacidad y datos', `<p class="small">En modo local tus fincas se guardan solo en este navegador. Con cuenta, se guardan además en la nube y solo las ven las personas a las que tú invites, con el permiso que elijas (editor o lector). El administrador de la plataforma ve el nombre de cada finca y su tamaño para mantenimiento, pero no su contenido. Cada cambio queda en la bitácora. No usamos cookies de seguimiento ni publicidad.</p><div class="row wrap"><button class="btn ghost" id="b-borrar-todo">${ico('basura')} Borrar mis datos de este navegador</button><button class="btn ghost" id="b-errores">Errores registrados en este equipo</button></div>`)}`;
+        ${card('Privacidad y datos', `<p class="small">En modo local tus fincas se guardan solo en este navegador. Con cuenta, se guardan además en la nube y solo las ven las personas a las que tú invites, con el permiso que elijas (editor o lector). El administrador de la plataforma ve el nombre de cada finca y su tamaño para mantenimiento, pero no su contenido. Cada cambio queda en la bitácora. No usamos cookies de seguimiento ni publicidad.</p><div class="row wrap"><button class="btn ghost" id="b-borrar-todo">${ico('basura')} Borrar mis datos de este navegador</button><button class="btn ghost" id="b-errores">Errores registrados en este equipo</button></div>
+          <div class="privacidad-legal" id="priv-legal"><p class="small"><a href="privacidad.html" target="_blank" rel="noopener">Política de privacidad</a> · <a href="terminos.html" target="_blank" rel="noopener">Términos de uso</a>${nube && Auth.perfil && Auth.perfil.terminosVersion ? ` · <span class="muted">Aceptaste la versión ${esc(Auth.perfil.terminosVersion)}${Auth.perfil.terminosFecha && Auth.perfil.terminosFecha.toDate ? ' el ' + esc(Auth.perfil.terminosFecha.toDate().toLocaleDateString('es-CL')) : ''}</span>` : ''}</p>
+          <p class="small muted">Tus derechos (Ley 21.719): descarga una copia de todo lo que guardamos de ti y, si quieres, borra tu cuenta con sus fincas.</p>
+          <div class="row wrap"><button class="btn" id="b-mis-datos">${ico('bajar')} Descargar mis datos</button>${nube ? `<button class="btn danger" id="b-borrar-cuenta">${ico('basura')} Borrar mi cuenta</button>` : '<span class="muted small">Estás en modo local: tus datos están solo en este navegador (usa «Borrar mis datos de este navegador»).</span>'}</div></div>`)}`;
       $$('input[name=tema]', el).forEach(r => { r.onchange = () => { if (r.checked) Tema.aplicar(r.value, true); }; });
       $('#b-salir').onclick = () => A.salir();
       const bAdm = $('#b-admin'); if (bAdm) bAdm.onclick = async () => { try { await Auth.reclamarAdmin(); toast('Ahora eres administrador de la plataforma'); A.renderNav(); this.render(el); } catch (e) { toast('No se pudo: ' + e.message, 'error'); } };
@@ -30,7 +55,7 @@
       const bCa = $('#b-cambiar-clave'); if (bCa) bCa.onclick = () => dialogoClave(true);
       $('#b-nueva').onclick = async () => { await A.guardarYa(); const N = S.proyectoVacio('Finca ' + new Date().toLocaleDateString('es-CL')); N.usuario = Object.assign({}, P.usuario); Auth.nueva(N); await A.abrirProyecto(N, true); A.bitacora('Finca', 'Creó la finca'); A.ir('perfil'); toast('Finca nueva creada'); if (A.asistente) A.asistente.abrir(); };
       $('#b-dup').onclick = async () => { await A.guardarYa(); const N = JSON.parse(JSON.stringify(P)); N.id = S.uid(); N.finca.nombre += ' (copia)'; N.bitacora = []; Auth.nueva(N); await A.abrirProyecto(N, true); A.bitacora('Finca', 'Creó la finca como copia de «' + P.finca.nombre + '»'); A.ir('perfil'); toast('Finca duplicada'); };
-      $('#b-exp').onclick = () => { IO.download(`crea-riego_${(P.finca.nombre || 'finca').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\W+/g, '_')}.json`, JSON.stringify(P), 'application/json'); A.bitacora && A.bitacora('Finca', 'Descargó un respaldo (JSON)'); };
+      $('#b-exp').onclick = () => { IO.download(`crea-riego_${(P.finca.nombre || 'finca').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\W+/g, '_')}.json`, JSON.stringify(P), 'application/json'); A.bitacora && A.bitacora('Finca', 'Descargó un respaldo (JSON)'); marcarRespaldo(); renderRecordatorio(el); };
       $('#b-imp').onclick = async () => { const f = await pedirArchivo('.json'); if (!f) return; try { const N = S.validarProyecto(JSON.parse(await IO.readText(f))); if (await confirmar('¿Importar como finca nueva?', 'Importar')) { N.id = S.uid(); Auth.nueva(N); await A.abrirProyecto(N, true); A.bitacora('Finca', 'Importó la finca desde un respaldo: ' + f.name); A.ir('perfil'); } } catch (e) { toast(e.message, 'error'); } };
       $('#b-demo2').onclick = async () => { await A.guardarYa(); await A.cargarDemo(); };
       $('#b-proto').onclick = async () => { await A.guardarYa(); await A.cargarPrototipo(); };
@@ -39,9 +64,11 @@
         try { const l = await Auth.listar(); for (const f of l) await Auth.borrarLocal(f.id); await Auth.perfilLocal(null); } catch (e) { console.warn(e); }
         location.hash = ''; location.reload();
       };
+      $('#b-mis-datos').onclick = async () => { try { toast('Reuniendo tus datos…'); const d = await Auth.misDatos(); IO.download(`crea-riego_mis-datos_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(d, null, 1), 'application/json'); marcarRespaldo(); renderRecordatorio(el); toast('Descargaste tus datos: perfil y fincas donde eres dueño.'); } catch (e) { toast('No se pudieron reunir tus datos: ' + e.message, 'error'); } };
+      const bBC = $('#b-borrar-cuenta'); if (bBC) bBC.onclick = () => dialogoBorrarCuenta();
       $('#b-errores').onclick = async () => { const l = (await Auth.erroresLocales()).slice().reverse(); modal({ titulo: 'Errores registrados en este equipo', html: l.length ? `<div class="tabla-wrap alto"><table class="tbl compacta"><thead><tr><th>Fecha</th><th>Sección</th><th>Error</th></tr></thead><tbody>${l.map(x => `<tr><td class="small">${esc(new Date(x.t).toLocaleString('es-CL'))}</td><td>${esc(x.vista)}</td><td class="small">${esc(x.msg)}</td></tr>`).join('')}</tbody></table></div><p class="muted small">Si algo falla, descarga este registro y envíalo al soporte.</p><button class="btn sm" id="b-err-dl">${ico('bajar')} Descargar</button>` : '<p class="muted">Sin errores registrados. 👍</p>', botones: [{ txt: 'Cerrar', v: 'null', cls: 'ghost' }], onOpen: w => { const b = $('#b-err-dl', w); if (b) b.onclick = () => IO.download('errores_crea_riego.json', JSON.stringify(l, null, 1), 'application/json'); } }); };
       A.enlazar(el, null, i => { if (i.dataset.b === 'finca.inicio' || i.dataset.b === 'finca.fin') { if (P.finca.fin <= P.finca.inicio) { toast('El fin debe ser posterior al inicio', 'error'); return; } } A.cambio(); });
-      this.invitaciones(el); this.fincas(el); this.compartir(el);
+      renderRecordatorio(el); this.invitaciones(el); this.fincas(el); this.compartir(el);
     },
     async invitaciones(el) {
       const o = $('[data-out="invit"]', el); if (!o || !A.user || !A.user.nube) return;
@@ -75,6 +102,39 @@
       $$('[data-cancel]', o).forEach(b => b.onclick = async () => { try { await Auth.cancelarInvitacion(A.P.id, b.dataset.cancel); A.bitacora('Permisos', `Canceló la invitación a ${b.dataset.cancel}`); Auth.vaciarBitacora(A.P.id); this.compartir(el); } catch (e) { toast(e.message, 'error'); } });
     }
   };
+
+  /** Borrar la cuenta: confirmación fuerte, aviso de fincas compartidas y reautenticación */
+  async function dialogoBorrarCuenta() {
+    let r; try { r = await Auth.resumenBorrado(); } catch (e) { return toast('No se pudo revisar tus fincas: ' + e.message, 'error'); }
+    const u = A.user || {}, conClave = (u.proveedores || []).includes('password');
+    const propias = r.propias.map(f => `<li><b>${esc(f.nombre || 'Finca')}</b>${f.otros.length ? ` <span class="chip coral sm">compartida con ${f.otros.length}</span> <small class="muted">${esc(f.otros.slice(0, 5).join(', '))}${f.otros.length > 5 ? '…' : ''} perderán el acceso</small>` : ''}</li>`).join('');
+    const comp = r.compartidas.map(f => `<li>${esc(f.nombre || 'Finca')} <small class="muted">(${ROL[f.rol] || f.rol}) · saldrás de ella; la finca sigue existiendo para su dueño</small></li>`).join('');
+    const v = await modal({
+      titulo: 'Borrar mi cuenta', fijo: true,
+      html: `<div class="aviso coral"><b>Esto no se puede deshacer.</b> Se borrarán tu perfil, tu cuenta de ingreso y las fincas de las que eres dueño.</div>
+        ${propias ? `<p class="small"><b>Fincas que se borrarán por completo:</b></p><ul class="small">${propias}</ul>` : '<p class="small muted">No tienes fincas propias en la nube.</p>'}
+        ${r.propias.some(f => f.otros.length) ? '<p class="small"><b>Atención:</b> algunas de tus fincas están compartidas. Se borrarán también para las personas con quienes las compartiste. Si quieres que las conserven, entrégaselas antes (descarga un respaldo y pídeles que la importen).</p>' : ''}
+        ${comp ? `<p class="small"><b>Fincas compartidas contigo:</b></p><ul class="small">${comp}</ul>` : ''}
+        <p class="small"><button class="btn sm" type="button" id="bc-datos">${ico('bajar')} Descargar mis datos antes de borrar</button></p>
+        <div class="lg-form">${conClave ? '<input type="password" id="bc-clave" placeholder="Tu contraseña, para confirmar" autocomplete="current-password" maxlength="128">' : '<p class="small muted">Se abrirá la ventana de Google para confirmar que eres tú.</p>'}
+        <input type="text" id="bc-texto" placeholder="Escribe BORRAR para confirmar" autocomplete="off" maxlength="10"><p class="small" id="bc-err" style="display:none;color:var(--coral)"></p></div>`,
+      botones: [{ txt: 'Cancelar', v: 'null', cls: 'ghost' }, { txt: 'Borrar mi cuenta definitivamente', v: 'ok', cls: 'danger' }],
+      onOpen: w => { $('#bc-datos', w).onclick = async () => { try { const d = await Auth.misDatos(); IO.download(`crea-riego_mis-datos_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(d, null, 1), 'application/json'); } catch (e) { toast(e.message, 'error'); } }; },
+      validar: (val, w) => {
+        const err = $('#bc-err', w), mostrar = t => { err.style.display = ''; err.textContent = t; return false; };
+        if ($('#bc-texto', w).value.trim() !== 'BORRAR') return mostrar('Escribe la palabra BORRAR (en mayúsculas) para confirmar.');
+        if (conClave && !$('#bc-clave', w).value) return mostrar('Escribe tu contraseña.');
+        A.temp.bc = { clave: conClave ? $('#bc-clave', w).value : null };
+      }
+    });
+    if (v !== 'ok') return;
+    try {
+      await Auth.borrarCuenta(A.temp.bc.clave, t => toast(t));
+      A.temp.bc = null; toast('Tu cuenta y tus datos fueron borrados.'); setTimeout(() => { location.hash = ''; location.reload(); }, 1200);
+    } catch (e) { A.temp.bc = null; toast('No se pudo borrar la cuenta: ' + e.message, 'error'); }
+  }
+
+  A.dialogoBorrarCuenta = dialogoBorrarCuenta;
 
   async function dialogoClave(cambiar) {
     const v = await modal({

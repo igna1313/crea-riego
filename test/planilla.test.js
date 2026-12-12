@@ -1,9 +1,15 @@
 // P25 (v2.22): validación del motor contra la planilla TESIS_EXCEL, semana a semana (3 temporadas).
-// Los valores de la planilla (calculados por Excel) están en data/validacion/planilla_ref.json; las entradas, en js/prototipo.js.
+// v2.25: los datos reales del predio ya no están en el repositorio. Este test usa la planilla .xlsx local (variable PLANILLA_XLSX,
+// test/datos/local/TESIS_EXCEL.xlsx o /mnt/user-data/uploads/*TESIS_EXCEL*.xlsx) y se omite si no existe.
 const assert = require('assert'), fs = require('fs'), path = require('path');
-global.window = global; require('../js/prototipo.js');
+const { buscarPlanilla } = require('./lib_planilla.js');
+const xlsx = buscarPlanilla();
+if (!xlsx) { console.log('planilla.test: se omite (no hay planilla TESIS_EXCEL.xlsx local)'); process.exit(0); }
+global.window = global;
+const XLSX = require('../vendor/xlsx.full.min.js'), { convertir } = require('../js/planilla_xlsx.js');
+const conv = convertir(XLSX, fs.readFileSync(xlsx)); global.PROTOTIPO = conv.PROTOTIPO;
 const V = require('../js/validar.js');
-const ref = JSON.parse(fs.readFileSync(path.join(__dirname, '../data/validacion/planilla_ref.json'), 'utf8'));
+const ref = conv.REF;
 const out = V.validar(ref), f = (v, k) => (+v).toFixed(k == null ? 3 : k);
 console.log('Planilla: GDD_DIARIO distinto del cálculo correcto en', out.planilla.gddDiasDistintos, 'de', out.planilla.dias, 'días; negativos:', out.planilla.gddNegativos, '; máx. diferencia diaria', f(out.planilla.gddMaxDifDia, 1), '°C·d');
 out.temporadas.forEach((t, i) => {

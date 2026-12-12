@@ -300,24 +300,27 @@
         <input type="text" id="lg-nombre" placeholder="Tu nombre (solo para cuenta nueva)" autocomplete="name" maxlength="80">
         <input type="email" id="lg-email" placeholder="correo@ejemplo.cl" required autocomplete="email">
         <input type="password" id="lg-pass" placeholder="Contraseña (8+ caracteres, letras y números)" required autocomplete="current-password" maxlength="128">
+        <label class="chk-legal"><input type="checkbox" id="lg-acepto"> <span>Acepto la <a href="privacidad.html" target="_blank" rel="noopener">Política de privacidad</a> y los <a href="terminos.html" target="_blank" rel="noopener">Términos de uso</a> <small class="muted">(obligatorio para crear una cuenta)</small></span></label>
         <div class="row2"><button class="btn primary" type="submit" data-m="entrar">Entrar</button><button class="btn" type="submit" data-m="crear">Crear cuenta</button></div>
         <a href="#" id="lg-reset" class="link">¿Olvidaste tu contraseña?</a>
       </form>
       <div class="sep"><span>o</span></div>
-      <button class="btn ghost w100" id="lg-local">Usar sin cuenta en este equipo</button>`
+      <button class="btn ghost w100" id="lg-local">Usar sin cuenta en este equipo</button>
+      <p class="muted small center">Al continuar con Google aceptas la <a href="privacidad.html" target="_blank" rel="noopener">Política de privacidad</a> y los <a href="terminos.html" target="_blank" rel="noopener">Términos de uso</a>; te los mostraremos para confirmar.</p>`
       : `<form id="lg-localform" class="lg-form">
         <input type="text" id="lg-nombre" placeholder="Tu nombre" required maxlength="80" autocomplete="name">
         <input type="email" id="lg-email" placeholder="Correo (opcional)" autocomplete="email">
         <select id="lg-rol"><option>Agricultor</option><option>Empresario / administrador</option><option>Asesor de riego</option><option>Estudiante / investigador</option></select>
         <button class="btn primary w100" type="submit">Entrar</button>
       </form>
+      <p class="muted small"><a href="privacidad.html" target="_blank" rel="noopener">Política de privacidad</a> · <a href="terminos.html" target="_blank" rel="noopener">Términos de uso</a></p>
       <p class="muted small">Modo local: tus datos se guardan en este navegador. Para entrar con cuenta Google y guardar en la nube, configura Firebase en <code>config.js</code> (instrucciones en README).</p>`}
     </div>`;
     if (fbOk) {
       $('#lg-google').onclick = async () => { try { await Auth.google(); } catch (e) { toast(e.message, 'error'); } };
       let modo = 'entrar';
       $$('#lg-form [data-m]').forEach(b => b.onclick = () => modo = b.dataset.m);
-      $('#lg-form').onsubmit = async ev => { ev.preventDefault(); try { await Auth.correo($('#lg-email').value.trim(), $('#lg-pass').value, modo === 'crear', $('#lg-nombre').value.trim()); } catch (e) { toast(e.message, 'error'); } };
+      $('#lg-form').onsubmit = async ev => { ev.preventDefault(); if (modo === 'crear' && !$('#lg-acepto').checked) return toast('Para crear tu cuenta debes aceptar la Política de privacidad y los Términos de uso.', 'error'); if (modo === 'crear') Auth.marcarAceptacion(true); try { await Auth.correo($('#lg-email').value.trim(), $('#lg-pass').value, modo === 'crear', $('#lg-nombre').value.trim()); } catch (e) { toast(e.message, 'error'); } };
       $('#lg-reset').onclick = async ev => { ev.preventDefault(); const em = $('#lg-email').value.trim(); if (!em) return toast('Escribe tu correo primero', 'error'); try { await Auth.recuperar(em); toast('Te enviamos un correo para restablecer la contraseña.'); } catch (e) { toast(e.message, 'error'); } };
       $('#lg-local').onclick = () => modal({ titulo: 'Usar sin cuenta', html: `<div class="lg-form"><input id="lg2-n" placeholder="Tu nombre" maxlength="80"><input id="lg2-e" placeholder="Correo (opcional)" maxlength="120"></div><p class="muted small">Los datos quedan solo en este navegador.</p>`, botones: [{ txt: 'Cancelar', v: 'null', cls: 'ghost' }, { txt: 'Entrar', v: 'ok', cls: 'primary' }], validar: (v, w) => { A.temp.lg = { nombre: w.querySelector('#lg2-n').value.trim() || 'Usuario', email: w.querySelector('#lg2-e').value.trim() }; } }).then(v => { if (v === 'ok') entrarLocal(A.temp.lg); });
     } else {
@@ -339,9 +342,20 @@
       $('#av-ok').onclick = async () => { const x = await Auth.recargarUsuario(); if (x && x.verificado) entrarNube(x); else toast('Aún no aparece verificado. Abre el enlace del correo y vuelve a intentar.', 'error'); };
     }
   }
+  /** Pantalla obligatoria de aceptación; devuelve false si la persona prefiere salir */
+  async function pedirAceptacion() {
+    for (;;) {
+      const v = await modal({ titulo: 'Política de privacidad y Términos de uso', fijo: true, html: `<p>Para usar CREA RIEGO con tu cuenta necesitas aceptar la <a href="privacidad.html" target="_blank" rel="noopener">Política de privacidad</a> y los <a href="terminos.html" target="_blank" rel="noopener">Términos de uso</a> (versión ${esc(Auth.TERMINOS_VERSION)}).</p><label class="chk-legal"><input type="checkbox" id="acp-ok"> <span>He leído y acepto ambos textos.</span></label><p class="muted small">Quedará registrada la versión y la fecha en tu perfil. Si no los aceptas, puedes salir sin que se guarde nada más.</p>`, botones: [{ txt: 'Salir', v: 'salir', cls: 'ghost' }, { txt: 'Aceptar y continuar', v: 'ok', cls: 'primary' }], validar: (val, w) => { if (val === 'ok' && !w.querySelector('#acp-ok').checked) { toast('Marca la casilla para continuar.', 'error'); return false; } } });
+      if (v === 'ok') { try { await Auth.aceptarTerminos(); return true; } catch (e) { toast('No se pudo guardar tu aceptación: ' + e.message, 'error'); continue; } }
+      await A.salir(); return false;
+    }
+  }
+  A.pedirAceptacion = pedirAceptacion;
   async function entrarNube(u) {
     try { const pf = await Auth.asegurarPerfil(); u = Object.assign({}, u, { numero: pf.numero, nombre: pf.nombre || u.nombre }); }
     catch (e) { console.warn(e); if (!(await abrirSinConexion(e))) return pantallaAviso(u, e); return; }
+    // Ley 21.719: antes de usar la plataforma hay que aceptar la versión vigente de la política y los términos (queda guardada en el perfil)
+    if (Auth.necesitaAceptar() && !await pedirAceptacion()) return;
     Auth.guardarSesion(u).catch(() => { });
     await iniciarSesion(u);
   }

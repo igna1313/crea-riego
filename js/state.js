@@ -127,7 +127,7 @@
   function demo() {
     const P = proyectoVacio('Viña ejemplo · Limarí');
     P.finca.ubicacion = 'Ovalle, Región de Coquimbo'; P.finca.region = 'Valle del Limarí'; P.finca.elev = 220; P.finca.ubicada = true; P.clima.requiereConfirmar = false;
-    P.finca.lat = -30.7144609; P.finca.lon = -71.3545646;
+    P.finca.lat = -30.6845; P.finca.lon = -71.4046;
     P.oferta = ofertaTesis();
     Object.assign(P.oferta, { modoCanal: 'ls', acciones: 30, lsPorAccion: 1, efConduccion: 60 });
     P.oferta.pozo.activo = true; P.oferta.tranque = { activo: true, area: 4000, volMax: 12000, volIni: 8000 };
@@ -214,7 +214,7 @@
   function prototipo() {
     const X = root.PROTOTIPO; if (!X) return null;
     const P = proyectoVacio('Viña Limarí · datos de la planilla');
-    P.finca.ubicacion = 'Ovalle, Valle del Limarí'; P.finca.region = 'Valle del Limarí'; P.finca.elev = 220; P.finca.ubicada = true; P.clima.requiereConfirmar = false; P.finca.lat = -30.7144609; P.finca.lon = -71.3545646;
+    P.finca.ubicacion = 'Ovalle, Valle del Limarí'; P.finca.region = 'Valle del Limarí'; P.finca.elev = 220; P.finca.ubicada = true; P.clima.requiereConfirmar = false; P.finca.lat = -30.6845; P.finca.lon = -71.4046;
     P.oferta = ofertaTesis();
     P.finca.inicio = '2024-08-01'; P.finca.fin = '2025-05-31';
     P.clima = { fuente: 'Planilla TESIS_EXCEL (estación del predio / Agromet)', dias: X.dias.map(d => Object.assign({}, d)) };

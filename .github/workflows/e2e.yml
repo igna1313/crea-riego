@@ -1,0 +1,47 @@
+# CREA RIEGO · pruebas de navegador (Playwright + Chromium)
+name: Pruebas de navegador
+
+on:
+  push:
+    branches: [main]
+  pull_request: {}
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    # Recorrido de todas las vistas con la finca de ejemplo (sin errores de consola, escritorio y 380 px), inventario de controles,
+    # privacidad/aceptación/mis datos/borrar cuenta. No dependen de la red externa (se ignoran teselas, Firebase y fuentes).
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Instalar Playwright y Chromium
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1
+          npx playwright install --with-deps chromium
+      - name: Servidor estático
+        run: nohup python3 -m http.server 8769 > /dev/null 2>&1 &
+      - name: Recorrido, inventario de controles y cuenta
+        run: sleep 2 && node test/e2e_ci.js
+
+  e2e-opcionales:
+    # Estos recorridos usan mapas, imágenes o servicios externos: pueden fallar por la red y no bloquean (continue-on-error), con reintentos.
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: |
+          npm install --no-save --no-audit --no-fund playwright@1
+          npx playwright install --with-deps chromium
+          nohup python3 -m http.server 8769 > /dev/null 2>&1 &
+          sleep 2
+      - name: e2e v2.24 (asistente, aviso, plan, xilema, temporada, visita) con reintentos
+        run: for i in 1 2 3; do node test/e2e_v224.js && exit 0; echo "intento $i falló"; sleep 5; done; exit 1

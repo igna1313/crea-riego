@@ -40,6 +40,10 @@ jobs:
         run: node test/avisos.test.js
       - name: Versión y archivos sin conexión
         run: node test/version.test.js
+      - name: Planilla .xlsx y respaldo cifrado (la planilla se omite si no hay archivo)
+        run: node test/planilla_xlsx.test.js && node test/planilla.test.js > /dev/null && node test/respaldo.test.js
+      - name: Cabeceras de Firebase Hosting
+        run: node test/hosting.test.js
       - name: Datos JSON válidos
         run: python3 -c "import json,glob; [json.load(open(f)) for f in glob.glob('data/clima/*.json')+['manifest.webmanifest','version.json']]; print('json ok')"
 

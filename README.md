@@ -98,6 +98,44 @@ Mientras eso no se haga, el botón **Copiar resumen / Compartir (WhatsApp)** de 
 
 ---
 
+## Seguridad, privacidad y respaldo (v2.28)
+
+Todo esto es opcional y no cambia el funcionamiento si no lo activas. Estos son los pasos que haces tú en las consolas.
+
+### App Check (reCAPTCHA) — S2
+1. [google.com/recaptcha/admin](https://www.google.com/recaptcha/admin) → crear sitio **reCAPTCHA v3**, dominios `crea-riego.web.app`, `crea-riego.firebaseapp.com`, `igna1313.github.io` y `localhost`. Copia la **clave del sitio** y la **clave secreta**.
+2. Consola de Firebase → **App Check** → pestaña *Apps* → tu app web → **reCAPTCHA v3** → pega la clave secreta.
+3. Pega la clave del sitio en `config.js`: `appCheckSiteKey: "6Lc..."` (con `appCheckProveedor: "enterprise"` si usas reCAPTCHA Enterprise). Con `null` no se activa nada.
+4. Pruebas: `appCheckDebug: true` (o `?appcheck-debug=1` en la dirección) imprime un token en la consola del navegador; regístralo en App Check → *Administrar tokens de depuración*.
+5. Espera unos días y mira las **métricas** de App Check (Firestore y Authentication). Cuando casi todo sea «verificado», pulsa **Aplicar** en Firestore y en Authentication.
+
+### Firebase Hosting con cabeceras de seguridad — S3
+`firebase.json` define el sitio (CSP completa con `frame-ancestors 'none'`, `X-Frame-Options`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, HSTS; `sw.js` y `version.json` sin caché). GitHub Pages sigue funcionando igual (no se apaga).
+1. Consola de Google Cloud → IAM → Cuentas de servicio → crear una con el rol **Firebase Hosting Admin** → Claves → crear clave JSON.
+2. GitHub → Settings → Secrets and variables → Actions: secreto `FIREBASE_SERVICE_ACCOUNT` (todo el JSON) y variable `FIREBASE_PROJECT` = `crea-riego`.
+3. El workflow `hosting.yml` publica en cada cambio a `main` (o a mano desde *Actions*). El dominio `crea-riego.web.app` ya está autorizado en Authentication. Si no existen el secreto y la variable, se salta.
+
+### Verificación en dos pasos (TOTP) — S4: NO implementada
+Según la documentación oficial, TOTP exige **pasar el proyecto a «Firebase Authentication with Identity Platform»** y funciona **solo con el SDK web modular ≥ 9.19.1** (esta aplicación usa el SDK «compat» sin empaquetador). La mejora de Identity Platform se hace con una cuenta de facturación de Google Cloud; sus precios publicados indican gratis hasta 50 000 usuarios activos al mes y cobro solo por SMS (TOTP no usa SMS), pero no se pudo comprobar que la mejora sea posible sin tarjeta en el plan Spark ni probar el flujo contra un proyecto real, así que no se implementó. Mientras tanto: activa la verificación en dos pasos en la cuenta de Google de los administradores (entran con Google) y usa contraseñas largas.
+
+### Respaldo semanal cifrado — S5
+`respaldo.yml` (domingos 06:23 UTC) exporta perfiles y fincas con una cuenta de servicio, los cifra con AES-256-GCM y los sube a un **repositorio privado**, dejando solo los últimos 12.
+1. Crea un repositorio **privado** vacío (p. ej. `tu-usuario/crea-riego-respaldos`) y un token (Settings → Developer settings → fine-grained, permiso *Contents: Read and write* solo en ese repositorio).
+2. Cuenta de servicio con rol **Cloud Datastore Viewer** (puede ser la misma de arriba más ese rol) y su clave JSON.
+3. Secretos: `FIREBASE_SERVICE_ACCOUNT`, `RESPALDO_CLAVE` (frase de 12+ caracteres; **guárdala fuera de GitHub: sin ella no se puede restaurar**), `RESPALDO_REPO` (`usuario/repositorio`), `RESPALDO_TOKEN`; variable `FIREBASE_PROJECT`. Sin ellos se salta.
+4. **Restaurar** (en tu computador, con Node 18+; `npm i firebase-admin` solo para restaurar a la nube):
+   - Listar: `RESPALDO_CLAVE=... node scripts/restaurar.js respaldo_AAAA-MM-DD.enc --listar`
+   - Sacar una finca para «Importar respaldo» en la app: `... --finca ID > finca.json`
+   - Descifrar todo: `... --json > respaldo.json`
+   - Volver a Firestore: `GOOGLE_APPLICATION_CREDENTIALS=cuenta.json RESPALDO_CLAVE=... node scripts/restaurar.js archivo.enc --a-firestore crea-riego [--finca ID] [--perfiles]`
+En **Mi cuenta** la app recuerda «Descarga tu respaldo» si pasaron más de 30 días desde el último que descargaste en ese navegador.
+
+### Privacidad (Ley 21.719) — S6
+`privacidad.html` y `terminos.html` son **borradores**: completa los datos entre corchetes y hazlos revisar. Al crear una cuenta (o al primer ingreso con Google, o si cambia `TERMINOS_VERSION` en `js/auth.js`) hay que aceptarlos; la versión y fecha quedan en el perfil. En Mi cuenta: **Descargar mis datos** y **Borrar mi cuenta** (pide contraseña o Google, borra tus fincas, tu perfil y tu cuenta de ingreso). Requiere **republicar `firestore.rules`**.
+
+### Pruebas de navegador — S8
+`e2e.yml` corre `node test/e2e_ci.js` (todas las vistas con la finca de ejemplo, inventario de controles en `test/inventario_base.json`, privacidad y cuenta) y, como opcional, los recorridos que usan red externa.
+
 ## Estructura
 
 ```
@@ -133,7 +171,7 @@ El motor (`engine.js`) se puede usar desde Node o portar a Python tal cual: cada
 - **Kc tabulado**: curva del Anexo 2 vs GDD desde brotación, o valor por etapa (0,15 · 0,3 · 0,6 · 0,8 · 1,0 · 0,85).
 - **Ec. 5** Kc = 0,54·IAF + 0,16 (Munitz) · **Ec. 6** Kc = 1,048·NDVI − 0,080 (Al‑Bakri).
 - **Balance de suelo**: umbral = (CC − PMP)/100 · Da · profundidad · MAD; se riega al agotar el umbral. Frecuencia y tiempo por etapa y por semana.
-- **Datos de la planilla**: botón "Cargar datos de mi planilla" (13 sectores, clima 2022–2025, NDVI, oferta).
+- **Datos de la planilla**: botón "Importar mi planilla (TESIS_EXCEL .xlsx)": se lee tu archivo en el navegador (nada se sube) y arma los sectores, el clima, el NDVI y la oferta. Los datos reales del predio ya no están en el repositorio; la validación del motor (Ayuda) y `test/planilla*.test.js` usan tu planilla (variable `PLANILLA_XLSX` o `test/datos/local/TESIS_EXCEL.xlsx`; sin archivo, se omiten).
 
 ## Pendientes por confirmar
 
@@ -153,7 +191,7 @@ El motor (`engine.js`) se puede usar desde Node o portar a Python tal cual: cada
 
 ---
 
-## Visita a terreno sin señal (v2.27)
+## Visita a terreno sin señal (v2.28)
 
 - **Proveedor de mosaicos**: por defecto Esri World Imagery (el mismo mapa base de la app) con su atribución en pantalla. Los términos de Esri solo permiten llevar mosaicos sin conexión en volúmenes pequeños y para uso propio (no «cosechar» mapas): por eso la descarga es **por sector, la inicia el usuario y tiene tope de 30 MB** (si no cabe, baja el zoom máximo). Si prefieres otro proveedor, o Esri te exige otra condición, define `mosaicosOffline` en `config.js` (`{ url, atribucion, zmin, zmax, maxMB }`; el tope nunca pasa de 30 MB) y agrega su dominio a `img-src` y `connect-src` de `index.html`.
 - Los mosaicos viven en el Cache Storage (`mosaicos-crea`) y el service worker los sirve primero; el paquete del sector (ficha, polígono, puntos) queda en la misma caché.

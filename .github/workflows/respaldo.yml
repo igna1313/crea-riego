@@ -1,0 +1,62 @@
+# CREA RIEGO · respaldo semanal de Firestore (perfiles y fincas) cifrado con AES-256-GCM y guardado en un repositorio PRIVADO.
+# Se salta solo si faltan los secretos: FIREBASE_SERVICE_ACCOUNT (cuenta de servicio con rol «Cloud Datastore Viewer»),
+# RESPALDO_CLAVE (frase de 12+ caracteres), RESPALDO_REPO («usuario/repositorio-privado») y RESPALDO_TOKEN (token con permiso de escritura
+# en ese repositorio), y la variable FIREBASE_PROJECT. Conserva los últimos 12 respaldos (12 semanas).
+name: Respaldo semanal
+
+on:
+  schedule:
+    - cron: '23 6 * * 0'   # domingos 06:23 UTC (minuto no redondo para no chocar con otros trabajos)
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: respaldo
+  cancel-in-progress: false
+
+jobs:
+  respaldar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CUENTA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      CLAVE: ${{ secrets.RESPALDO_CLAVE }}
+      REPO: ${{ secrets.RESPALDO_REPO }}
+      TOKEN: ${{ secrets.RESPALDO_TOKEN }}
+      PROYECTO: ${{ vars.FIREBASE_PROJECT }}
+    steps:
+      - name: Revisar secretos
+        id: ok
+        run: |
+          if [ -n "$CUENTA" ] && [ -n "$CLAVE" ] && [ -n "$REPO" ] && [ -n "$TOKEN" ] && [ -n "$PROYECTO" ]; then echo "listo=si" >> "$GITHUB_OUTPUT"; else echo "listo=no" >> "$GITHUB_OUTPUT"; echo "Faltan secretos o la variable FIREBASE_PROJECT: no se hace el respaldo (ver README → Respaldo semanal)."; fi
+      - uses: actions/checkout@v4
+        if: steps.ok.outputs.listo == 'si'
+      - uses: actions/setup-node@v4
+        if: steps.ok.outputs.listo == 'si'
+        with: { node-version: 20 }
+      - name: Probar el cifrado
+        if: steps.ok.outputs.listo == 'si'
+        run: node test/respaldo.test.js
+      - name: Exportar y cifrar
+        if: steps.ok.outputs.listo == 'si'
+        run: |
+          npm install --no-save --no-audit --no-fund firebase-admin@12
+          printf '%s' "$CUENTA" > "$RUNNER_TEMP/cuenta.json"
+          mkdir -p "$RUNNER_TEMP/out"
+          GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/cuenta.json" RESPALDO_CLAVE="$CLAVE" node scripts/respaldo.js "$PROYECTO" "$RUNNER_TEMP/out/respaldo_$(date -u +%Y-%m-%d).enc"
+          rm -f "$RUNNER_TEMP/cuenta.json"
+      - name: Subir al repositorio privado (últimas 12 semanas)
+        if: steps.ok.outputs.listo == 'si'
+        run: |
+          echo "::add-mask::$TOKEN"
+          git clone --quiet "https://x-access-token:${TOKEN}@github.com/${REPO}.git" "$RUNNER_TEMP/priv"
+          cd "$RUNNER_TEMP/priv"
+          git config user.name "respaldo-crea-riego"; git config user.email "respaldo@users.noreply.github.com"
+          mkdir -p semanales && cp "$RUNNER_TEMP"/out/*.enc semanales/
+          ls -1 semanales/respaldo_*.enc | sort | head -n -12 | xargs -r rm -f
+          # un solo commit sin historial: así los respaldos antiguos se borran de verdad, no solo del árbol
+          git checkout --quiet --orphan nuevo && git add -A && git commit --quiet -m "Respaldo $(date -u +%Y-%m-%d) (últimos 12)"
+          git push --quiet --force origin HEAD:main
+          ls -1 semanales

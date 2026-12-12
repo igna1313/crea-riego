@@ -2,7 +2,7 @@ rules_version = '2';
 // CREA RIEGO · Reglas de seguridad de Firestore
 // Todo lo que no está permitido aquí está prohibido.
 //
-// usuarios/{uid}               perfil: número correlativo, nombre, correo (lo crea el propio usuario); push: token de avisos y fincas suscritas
+// usuarios/{uid}               perfil: número correlativo, nombre, correo, aceptación de términos (lo crea y puede borrarlo el propio usuario); push: token de avisos y fincas suscritas
 // plataforma/contador          último número de usuario asignado (solo sube de 1 en 1)
 // plataforma/config            administradores (correos), cupo máximo y registro abierto
 // fincas/{fid}                 datos generales: dueño, miembros con rol, invitaciones, versión (el admin ve solo esto)
@@ -27,7 +27,8 @@ service cloud.firestore {
       allow get: if (firmado() && request.auth.uid == uid) || esAdmin();
       allow list: if esAdmin();
       allow create: if verificado() && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['nombre', 'email', 'numero', 'creado', 'ultimoIngreso', 'proveedor'])
+        && request.resource.data.keys().hasOnly(['nombre', 'email', 'numero', 'creado', 'ultimoIngreso', 'proveedor', 'terminosVersion', 'terminosFecha'])
+        && (!('terminosVersion' in request.resource.data) || (texto(request.resource.data.terminosVersion, 20) && request.resource.data.get('terminosFecha', null) == request.time))
         && texto(request.resource.data.nombre, 80) && request.resource.data.email == correo()
         && texto(request.resource.data.proveedor, 40)
         && request.resource.data.numero is int
@@ -36,15 +37,18 @@ service cloud.firestore {
         && (!exists(docConfig()) || get(docConfig()).data.get('registroAbierto', true) != false)
         && (!exists(docConfig()) || get(docConfig()).data.get('maxUsuarios', 0) == 0
             || request.resource.data.numero <= get(docConfig()).data.get('maxUsuarios', 0));
-      // el usuario solo cambia su nombre, último ingreso y última finca; el administrador solo bloquea/desbloquea
-      // v2.28: también puede guardar o quitar sus avisos push (token de este navegador y fincas suscritas)
+      // el usuario solo cambia su nombre, último ingreso, última finca, la aceptación de la política y los términos (versión y fecha, siempre juntas) y sus avisos push; el administrador solo bloquea/desbloquea
       allow update: if (firmado() && request.auth.uid == uid
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nombre', 'ultimoIngreso', 'ultimaFinca', 'push'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nombre', 'ultimoIngreso', 'ultimaFinca', 'push', 'terminosVersion', 'terminosFecha'])
           && texto(request.resource.data.nombre, 80) && texto(request.resource.data.get('ultimaFinca', ''), 40)
-          && pushValido(request.resource.data.get('push', null)))
+          && pushValido(request.resource.data.get('push', null))
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['terminosVersion', 'terminosFecha'])
+              || (texto(request.resource.data.get('terminosVersion', ''), 20) && request.resource.data.get('terminosFecha', null) == request.time
+                  && request.resource.data.diff(resource.data).affectedKeys().hasAll(['terminosVersion', 'terminosFecha']))))
         || (esAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['bloqueado', 'notaAdmin'])
           && request.resource.data.get('bloqueado', false) is bool && texto(request.resource.data.get('notaAdmin', ''), 300));
-      allow delete: if false;
+      // Ley 21.719: el usuario puede borrar su propio perfil (derecho de supresión); una cuenta bloqueada no, para que el bloqueo no se evada
+      allow delete: if firmado() && request.auth.uid == uid && resource.data.get('bloqueado', false) != true;
     }
 
     // ---------- Plataforma ----------
@@ -116,6 +120,9 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['invitaciones'])
           && request.resource.data.invitaciones.diff(resource.data.invitaciones).affectedKeys().hasOnly([correo()])
           && !(correo() in request.resource.data.invitaciones))
+        // f) borrar la finca por completo: el dueño la marca (solo a «true», sin vuelta atrás) y luego borra sus partes, su bitácora y el documento
+        || (rolEn(resource.data) == 'dueno'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['borrando']) && request.resource.data.get('borrando', false) == true)
         // e) salir de una finca compartida (el dueño no puede)
         || (rolEn(resource.data) in ['editor', 'lector']
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['miembros', 'miembrosInfo'])
@@ -140,7 +147,9 @@ service cloud.firestore {
           && request.resource.data.uid == request.auth.uid && request.resource.data.ts == request.time
           && texto(request.resource.data.t, 30) && texto(request.resource.data.u, 80) && texto(request.resource.data.e, 120)
           && texto(request.resource.data.s, 30) && texto(request.resource.data.a, 400);
-        allow update, delete: if false;
+        allow update: if false;
+        // la bitácora no se edita ni se borra, salvo cuando el dueño está borrando la finca completa (marca «borrando»)
+        allow delete: if activo() && rolActual() == 'dueno' && get(/databases/$(db)/documents/fincas/$(fid)).data.get('borrando', false) == true;
       }
     }
 

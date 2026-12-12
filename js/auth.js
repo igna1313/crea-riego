@@ -4,6 +4,8 @@
   const FB = 'https://www.gstatic.com/firebasejs/10.12.2/';
   const ROLES = ['dueno', 'editor', 'lector'];
   const CHUNK = 700000, MAX_PARTES = 12;
+  /** Versión vigente de la Política de privacidad y los Términos de uso (privacidad.html y terminos.html). Si cambia, todos deben aceptar de nuevo. */
+  const TERMINOS_VERSION = '2026-12', ACEPTA_KEY = 'crea_acepta';
   let fb = null, user = null, db = null, perfil = null, config = null;
   const estado = { rol: 'dueno', rev: null, fid: null, pendBit: [] };
 
@@ -34,12 +36,34 @@
 
   /* ---------- Firebase ---------- */
   function configurado() { const c = root.CREA_CONFIG && root.CREA_CONFIG.firebase; return !!(c && c.apiKey && !/PEGAR|TU_/.test(c.apiKey)); }
+  /**
+   * App Check (reCAPTCHA v3 o Enterprise): solo se activa si config.js trae appCheckSiteKey; con null no hace nada.
+   * Modo debug (para probar sin reCAPTCHA y en localhost): appCheckDebug: true en config.js, o ?appcheck-debug=1 en la dirección,
+   * o localStorage.crea_appcheck_debug = '1'. El token de depuración se imprime en la consola del navegador (hay que registrarlo en App Check).
+   * Si algo falla, la aplicación sigue funcionando (mientras la consola de Firebase no esté en «Aplicar»).
+   */
+  async function activarAppCheck() {
+    const c = root.CREA_CONFIG || {}, clave = c.appCheckSiteKey;
+    if (!clave || /PEGAR|TU_/.test(String(clave))) return false;
+    const emu = c.emulador && /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+    if (emu) return false;   // el emulador no usa App Check
+    try {
+      let debug = !!c.appCheckDebug; try { debug = debug || /[?&]appcheck-debug=1\b/.test(location.search) || localStorage.getItem('crea_appcheck_debug') === '1'; } catch (e) { }
+      if (debug) { const tok = (() => { try { return localStorage.getItem('crea_appcheck_debug_token'); } catch (e) { return null; } })(); root.FIREBASE_APPCHECK_DEBUG_TOKEN = tok || true; }
+      await IO.loadScript(FB + 'firebase-app-check-compat.js');
+      const prov = c.appCheckProveedor === 'enterprise' ? new fb.appCheck.ReCaptchaEnterpriseProvider(clave) : new fb.appCheck.ReCaptchaV3Provider(clave);
+      fb.appCheck().activate(prov, true);
+      estado.appCheck = debug ? 'debug' : (c.appCheckProveedor === 'enterprise' ? 'enterprise' : 'v3');
+      return true;
+    } catch (e) { console.warn('App Check no se pudo activar:', e && e.message); estado.appCheck = 'error'; return false; }
+  }
   async function initFirebase() {
     if (!configurado()) return false;
     await IO.loadScript(FB + 'firebase-app-compat.js');
     await IO.loadScript(FB + 'firebase-auth-compat.js');
     await IO.loadScript(FB + 'firebase-firestore-compat.js');
     fb = root.firebase; if (!fb.apps.length) fb.initializeApp(root.CREA_CONFIG.firebase);
+    await activarAppCheck();
     db = fb.firestore();
     const emu = root.CREA_CONFIG.emulador;
     if (emu && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) { fb.auth().useEmulator(emu.auth); db.useEmulator(emu.host || '127.0.0.1', emu.firestore || 8080); }
@@ -140,7 +164,7 @@
           const cref = db.doc('plataforma/contador'), c = await tx.get(cref), n = (c.exists ? c.data().n : 0) + 1;
           if (config && config.maxUsuarios > 0 && n > config.maxUsuarios) { const e = new Error(`La plataforma llegó a su cupo de ${config.maxUsuarios} usuarios. Pide acceso al administrador.`); e.code = 'cupo'; throw e; }
           tx.set(cref, { n });
-          tx.set(uref, { nombre: (user.nombre || '').slice(0, 80), email: user.email, numero: n, creado: ts(), ultimoIngreso: ts(), proveedor: (user.proveedor || '').slice(0, 40) });
+          tx.set(uref, Object.assign({ nombre: (user.nombre || '').slice(0, 80), email: user.email, numero: n, creado: ts(), ultimoIngreso: ts(), proveedor: (user.proveedor || '').slice(0, 40) }, aceptacionMarcada() ? { terminosVersion: TERMINOS_VERSION, terminosFecha: ts() } : {}));
         });
       } catch (e) { if (e.code === 'cupo') throw e; if (e.code === 'permission-denied') { const x = new Error('No se pudo crear tu perfil: puede que la plataforma esté sin cupo o con el registro cerrado.'); x.code = 'cupo'; throw x; } throw traducir(e); }
       s = await uref.get();
@@ -149,7 +173,18 @@
       uref.update({ ultimoIngreso: ts() }).catch(() => { });
     }
     perfil = s.data();
+    if (perfil.terminosVersion === TERMINOS_VERSION) marcarAceptacion(false);
     return perfil;
+  }
+  /* ---------- Aceptación de la política y los términos (Ley 21.719) ---------- */
+  function marcarAceptacion(si) { try { if (si) sessionStorage.setItem(ACEPTA_KEY, TERMINOS_VERSION); else sessionStorage.removeItem(ACEPTA_KEY); } catch (e) { } }
+  function aceptacionMarcada() { try { return sessionStorage.getItem(ACEPTA_KEY) === TERMINOS_VERSION; } catch (e) { return false; } }
+  /** true si el perfil aún no aceptó la versión vigente (cuenta antigua o textos actualizados) */
+  const necesitaAceptar = () => !!(nube() && perfil && perfil.terminosVersion !== TERMINOS_VERSION);
+  async function aceptarTerminos() {
+    if (!nube()) return;
+    await db.doc('usuarios/' + user.uid).update({ terminosVersion: TERMINOS_VERSION, terminosFecha: ts() });
+    perfil = Object.assign({}, perfil, { terminosVersion: TERMINOS_VERSION, terminosFecha: new Date() }); marcarAceptacion(false);
   }
   const esAdmin = () => !!(nube() && config && Array.isArray(config.admins) && config.admins.includes(user.email));
   /** El usuario N° 1 puede reclamar la administración una sola vez (si aún no hay configuración) */
@@ -282,7 +317,73 @@
   }
   async function borrar(id) {
     await ldel('proyectos', id);
-    if (nube()) { const ref = refF(id); const d = await ref.get(); if (!d.exists) return; const ps = await ref.collection('partes').get(); const b = db.batch(); ps.docs.forEach(x => b.delete(x.ref)); b.delete(ref); await b.commit(); }
+    if (nube()) { const ref = refF(id); const d = await ref.get(); if (!d.exists) return; await borrarFincaNube(ref); }
+  }
+  /** Borra una finca de la nube con todo su contenido (partes y bitácora). v2.25: antes la bitácora quedaba huérfana. */
+  async function borrarFincaNube(ref) {
+    let marcada = true;
+    try { await ref.update({ borrando: true }); } catch (e) { marcada = false; console.warn('Reglas antiguas: se borra sin la bitácora', e.code); }   // sin las reglas nuevas no se puede borrar la bitácora
+    const vaciar = async col => { for (;;) { const q = await ref.collection(col).limit(400).get(); if (q.empty) break; const b = db.batch(); q.docs.forEach(x => b.delete(x.ref)); await b.commit(); } };
+    await vaciar('partes'); if (marcada) await vaciar('bitacora');
+    await ref.delete();
+  }
+
+  /* ---------- Mis datos: descargar y borrar la cuenta (Ley 21.719) ---------- */
+  const isoFecha = v => v && v.toDate ? v.toDate().toISOString() : (v instanceof Date ? v.toISOString() : (v || null));
+  const fincasDelUsuario = () => db.collection('fincas').where(FP('miembros', user.uid), 'in', ROLES).get();
+  /** Reúne todo lo que la plataforma guarda de la persona: perfil, fincas donde es dueña (completas, con bitácora) y datos básicos de las compartidas */
+  async function misDatos() {
+    if (!user) throw new Error('No has ingresado.');
+    const out = { exportado: new Date().toISOString(), aplicacion: 'CREA RIEGO', terminosVigentes: TERMINOS_VERSION, cuenta: { uid: user.uid, correo: user.email, nombre: user.nombre, proveedores: user.proveedores || [] }, perfil: null, fincasPropias: [], fincasCompartidas: [], fincasEnEsteNavegador: [] };
+    if (nube()) {
+      const d = await db.doc('usuarios/' + user.uid).get();
+      if (d.exists) { const x = d.data(); out.perfil = Object.assign({}, x, { creado: isoFecha(x.creado), ultimoIngreso: isoFecha(x.ultimoIngreso), terminosFecha: isoFecha(x.terminosFecha) }); }
+      const q = await fincasDelUsuario();
+      for (const f of q.docs) {
+        const x = f.data();
+        if (x.dueno !== user.uid) { out.fincasCompartidas.push({ id: f.id, nombre: x.nombre, rol: x.miembros[user.uid], dueno: ((x.miembrosInfo || {})[x.dueno] || {}).nombre || '' }); continue; }
+        let txt = ''; for (let i = 0; i < (x.partes || 1); i++) { const p = await f.ref.collection('partes').doc(String(i)).get(); if (p.exists) txt += p.data().d; }
+        let proyecto = null; try { proyecto = JSON.parse(txt); } catch (e) { }
+        const bit = (await f.ref.collection('bitacora').orderBy('ts', 'desc').limit(2000).get().catch(() => ({ docs: [] }))).docs.map(b => Object.assign({}, b.data(), { ts: isoFecha(b.data().ts) }));
+        out.fincasPropias.push({ id: f.id, nombre: x.nombre, miembros: x.miembrosInfo || {}, invitaciones: Object.keys(x.invitaciones || {}), proyecto, bitacoraNube: bit });
+      }
+    } else out.perfil = (await lget('meta', 'perfilLocal')) || null;
+    const ks = await lkeys('proyectos');
+    for (const k of ks) { const p = await lget('proyectos', k); if (p && (!p._dueno || p._dueno === dueno()) && !out.fincasPropias.some(f => f.id === k)) out.fincasEnEsteNavegador.push(p); }
+    return out;
+  }
+  /** Fincas que se borrarán o de las que se saldrá si la persona borra su cuenta (para avisarle antes) */
+  async function resumenBorrado() {
+    if (!nube()) return { propias: [], compartidas: [] };
+    const q = await fincasDelUsuario(), propias = [], compartidas = [];
+    q.docs.forEach(f => { const x = f.data(); if (x.dueno === user.uid) propias.push({ id: f.id, nombre: x.nombre, otros: Object.keys(x.miembros || {}).filter(u => u !== user.uid).map(u => ((x.miembrosInfo || {})[u] || {}).nombre || ((x.miembrosInfo || {})[u] || {}).email || 'otra persona') }); else compartidas.push({ id: f.id, nombre: x.nombre, rol: x.miembros[user.uid] }); });
+    return { propias, compartidas };
+  }
+  /** Vuelve a pedir la identidad (contraseña, o ventana de Google) antes de una operación sensible */
+  async function reautenticar(clave) {
+    const u = fb.auth().currentUser; if (!u) throw new Error('No has ingresado.');
+    const provs = u.providerData.map(p => p.providerId);
+    try {
+      if (provs.includes('password') && clave) await u.reauthenticateWithCredential(fb.auth.EmailAuthProvider.credential(u.email, clave));
+      else if (provs.includes('google.com')) { const p = new fb.auth.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' }); await u.reauthenticateWithPopup(p); }
+      else throw new Error('Escribe tu contraseña para confirmar.');
+    } catch (e) { throw e.code ? traducir(e) : e; }
+  }
+  /** Borra las fincas propias (con todo su contenido), sale de las compartidas, borra el perfil y la cuenta de ingreso */
+  async function borrarCuenta(clave, progreso) {
+    if (!nube()) throw new Error('Solo se puede borrar una cuenta con ingreso en la nube.');
+    const uid = user.uid, avisar = t => { if (progreso) progreso(t); };
+    avisar('Confirmando tu identidad…'); await reautenticar(clave);
+    const q = await fincasDelUsuario();
+    for (const f of q.docs) {
+      const x = f.data();
+      if (x.dueno === uid) { avisar('Borrando la finca «' + (x.nombre || '') + '»…'); await borrarFincaNube(f.ref); }
+      else { avisar('Saliendo de «' + (x.nombre || '') + '»…'); await quitarMiembro(f.id, uid); }
+    }
+    avisar('Borrando tu perfil…'); await db.doc('usuarios/' + uid).delete().catch(e => { throw traducir(e); });
+    avisar('Borrando tu cuenta de ingreso…'); await fb.auth().currentUser.delete().catch(e => { throw traducir(e); });
+    try { for (const k of await lkeys('proyectos')) { const p = await lget('proyectos', k); if (p && p._dueno === uid) await ldel('proyectos', k); } await ldel('meta', 'ultimo:' + uid); await lput('meta', 'perfilLocal', null); await lput('meta', 'errores', []); } catch (e) { }
+    user = null; perfil = null; marcarAceptacion(false);
   }
 
   /* ---------- Bitácora en la nube (solo se agrega) ---------- */
@@ -351,6 +452,7 @@
   root.Auth = {
     configurado, initFirebase, onUser, google, correo, recuperar, salir, validarClave, validarCorreo, enviarVerificacion, recargarUsuario, agregarClave, cambiarClave,
     asegurarPerfil, esAdmin, reclamarAdmin, leerConfig, listar, invitaciones, aceptar, rechazar, miembros, invitar, cancelarInvitacion, cambiarRol, quitarMiembro, salirDeFinca,
+    TERMINOS_VERSION, marcarAceptacion, necesitaAceptar, aceptarTerminos, misDatos, resumenBorrado, reautenticar, borrarCuenta,
     guardar, cargar, nueva, ultimo, borrar, bitacoraNube, vaciarBitacora, leerBitacoraNube, logError, erroresLocales, admin, perfilLocal, setUser, borrarLocal, guardarSesion, sesionOffline, leerPush, guardarPush, quitarPush, cargarMensajeria,
     get user() { return user; }, get perfil() { return perfil; }, get config() { return config; }, get rol() { return estado.rol; }, get estado() { return estado; }
   };
