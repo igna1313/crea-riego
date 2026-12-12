@@ -149,6 +149,7 @@
     clearTimeout(tCalc);
     tCalc = setTimeout(() => { recalc(); const v = A.vistas[A.vista]; if (v && v.salidas) v.salidas($('#view')); }, 120);
     guardarLuego();
+    if (A.revisarUbicacion) A.revisarUbicacion();
     if (A.revisarEstacion) A.revisarEstacion();
     if (A.autoRevisarGeom) A.autoRevisarGeom();
   }

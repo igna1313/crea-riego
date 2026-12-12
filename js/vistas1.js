@@ -20,19 +20,21 @@
       const P = A.P, R = A.R, u = P.usuario || {};
       const hora = new Date().getHours(), saludo = hora < 12 ? 'Buenos días' : hora < 20 ? 'Buenas tardes' : 'Buenas noches';
       if (!P.sectores.length) {
-        el.innerHTML = `<div class="hero"><div><h2>${saludo}${u.nombre ? ', ' + esc(u.nombre.split(' ')[0]) : ''}</h2><p>Bienvenido a CREA RIEGO. En cinco pasos tendrás tu programa de riego de la temporada.</p></div></div>
+        el.innerHTML = `<div class="hero"><div><h2>${saludo}${u.nombre ? ', ' + esc(u.nombre.split(' ')[0]) : ''}</h2><p>Bienvenido a CREA RIEGO. En unos pasos tendrás tu programa de riego de la temporada.</p></div></div>
+        ${P.finca.ubicada === false && A.cardUbicar ? A.cardUbicar() : ''}
         <div class="pasos">${pasos().map((p, i) => `<a class="paso ${p.ok ? 'ok' : ''}" href="#${p.v}"><span class="num">${p.ok ? ico('ok') : i + 1}</span><div><b>${p.t}</b><small>${p.d}</small></div></a>`).join('')}</div>
         ${card('¿Quieres ver cómo funciona?', `<p>Carga un viñedo de ejemplo en el Valle del Limarí (12 sectores, 33 ha, Chardonnay, Pinot Noir y Malbec) con clima, NDVI, CEM y una sonda sintéticos. Luego puedes borrarlo y crear el tuyo.</p><div class="row wrap"><button class="btn primary" id="btn-proto">Cargar datos de mi planilla (TESIS_EXCEL)</button><button class="btn" id="btn-demo">Ejemplo sintético con mapa, NDVI y sonda</button></div><p class="muted small">"Mi planilla" carga tus 13 sectores, el clima 2022–2025, el NDVI y la oferta de la hoja OFERTA_2 (temporada 2024–25).</p>`, { cls: 'destacado' })}`;
-        $('#btn-demo').onclick = cargarDemo; $('#btn-proto').onclick = cargarPrototipo; return;
+        $('#btn-demo').onclick = cargarDemo; $('#btn-proto').onclick = cargarPrototipo; if (A.enlazarUbicar) A.enlazarUbicar(el); return;
       }
       el.innerHTML = `<div class="hero"><div><h2>${saludo}${u.nombre ? ', ' + esc(u.nombre.split(' ')[0]) : ''}</h2><p>${esc(P.finca.nombre)} · ${P.sectores.length} sectores · ${n0(E.sum(P.sectores.map(s => +s.areaHa || 0)), 1)} ha · estrategia <b>${ESTR[P.demanda.estrategia] || ''}</b></p></div><div class="hero-acc"><a class="btn" href="#programa">${ico('programa')} Ver programa</a></div></div>
-      ${A.ahoraCard ? A.ahoraCard() : ''}<div data-out="kpis" class="kpis"></div>
+      ${P.finca.ubicada === false && A.cardUbicar ? A.cardUbicar() : ''}${A.ahoraCard ? A.ahoraCard() : ''}<div data-out="kpis" class="kpis"></div>
       <div class="grid2">
         ${card('Oferta y demanda de agua por semana', '<div data-out="ch-main"></div><p class="muted small">Barras: agua que llega al predio (canal y pozo). Líneas: demanda de las viñas según cada estrategia y el riego propuesto por la plataforma.</p>', { cls: 'span2' })}
         ${card('Recomendaciones', '<div data-out="recs"></div>')}
         ${card('Esta semana', '<div data-out="semana"></div>', { acc: '<a href="#programa" class="link">Programa completo →</a>' })}
       </div>
       ${pasos().some(p => !p.ok) ? card('Completa tu información', `<div class="pasos mini">${pasos().map((p, i) => `<a class="paso ${p.ok ? 'ok' : ''}" href="#${p.v}"><span class="num">${p.ok ? ico('ok') : i + 1}</span><div><b>${p.t}</b><small>${p.d}</small></div></a>`).join('')}</div>`) : ''}`;
+      if (A.enlazarUbicar) A.enlazarUbicar(el);
       this.salidas(el); if (A.llenarAhora) A.llenarAhora(el);
     },
     salidas(el) {
@@ -69,9 +71,10 @@
   function pasos() {
     const P = A.P;
     return [
+      { v: 'inicio', t: 'Ubica tu predio', d: 'Busca un lugar, usa tus coordenadas o márcalo en el mapa', ok: P.finca.ubicada !== false, ancla: 'card-ubicar' },
       { v: 'campo', t: 'Dibuja tu campo', d: 'Busca tu predio en el mapa satelital y dibuja los sectores', ok: P.sectores.length > 0 },
       { v: 'sectores', t: 'Completa los sectores', d: 'Variedad, marco de plantación, goteros', ok: P.sectores.length > 0 && P.sectores.every(s => s.variedad && s.areaHa > 0) },
-      { v: 'clima', t: 'Carga el clima', d: 'Estación del predio o estación virtual', ok: (P.clima.dias || []).length > 30 },
+      { v: 'clima', t: 'Carga el clima', d: A.estacionPendiente && A.estacionPendiente(P) ? 'Confirma la estación asignada a tu predio' : 'Estación del predio o estación virtual', ok: A.climaListo ? A.climaListo(P) : (P.clima.dias || []).length > 30 },
       { v: 'agua', t: 'Ingresa tu agua', d: 'Acciones, prorrata/desmarque, pozo y tranque', ok: !!P._aguaRevisada },
       { v: 'satelite', t: 'NDVI satelital', d: 'Vigor por sector con Sentinel-2', ok: Object.keys(P.ndvi.porSector || {}).length > 0 }
     ];
@@ -82,6 +85,12 @@
   }
   A.cargarDemo = cargarDemo;
   async function cargarPrototipo() {
+    // v2.22: los datos de la tesis (160 KB) ya no viajan en cada visita: se piden recién al apretar este botón
+    if (!root.PROTOTIPO) {
+      toast('Cargando los datos de la planilla…');
+      try { await new Promise((ok, mal) => { const sc = document.createElement('script'); sc.src = 'js/prototipo.js'; sc.onload = ok; sc.onerror = () => mal(new Error('sin archivo')); document.head.appendChild(sc); }); }
+      catch (e) { return toast('No se pudieron cargar los datos de la planilla. Revisa tu conexión e inténtalo otra vez.', 'error'); }
+    }
     const P = S.prototipo(); if (!P) return toast('No se encontraron los datos de la planilla', 'error');
     P.usuario = A.P.usuario; await A.abrirProyecto(P, true);
     toast('Datos de la planilla cargados: 13 sectores, clima 2022–2025 y oferta. Dibuja los polígonos en "Mapa" cuando quieras.');
@@ -103,7 +112,7 @@
         });
         if (v !== 'ok') return;
         const s = S.sectorNuevo(Object.assign({}, A.temp.nuevo, { geom: gj, areaHa: +area.toFixed(3) }));
-        A.P.sectores.push(s); sueloObsoleto(); if (A.bitacora) A.bitacora('sectores', `Dibujó el sector «${s.nombre}» (${s.areaHa} ha)`); Geo.dibujarSectores(A.P.sectores); A.cambio(); refrescarLista(); toast('Sector agregado: ' + s.nombre);
+        A.P.sectores.push(s); sueloObsoleto(); if (A.alCambiarSectores) A.alCambiarSectores(); if (A.bitacora) A.bitacora('sectores', `Dibujó el sector «${s.nombre}» (${s.areaHa} ha)`); Geo.dibujarSectores(A.P.sectores); A.cambio(); refrescarLista(); toast('Sector agregado: ' + s.nombre);
       },
       onEdit: (id, gj) => { const s = A.P.sectores.find(x => x.id === id); if (!s) return; s.geom = gj; if (!s.areaManual) s.areaHa = +Geo.areaHa(gj).toFixed(3); sueloObsoleto(); if (A.bitacora) A.bitacora('sectores', `Editó el polígono de «${s.nombre}» (${s.areaHa} ha)`); A.cambio(); refrescarLista(); },
       onRemove: id => { A.borrarSector(id, { yaQuitadoDelMapa: true }); },
@@ -121,6 +130,7 @@
       if (A.P.sectores.some(s => s.geom)) Geo.encuadrar(); else Geo.irA(+A.P.finca.lat, +A.P.finca.lon, 15);
       pintarCapas(false);
       if (A.pintarPuntosMapa) A.pintarPuntosMapa();
+      if (A.activarClicUbicar) A.activarClicUbicar();
       return true;
     } catch (e) {
       console.error(e);
@@ -530,9 +540,9 @@
         const q = $('#q-lugar').value.trim(); if (!q) return;
         try {
           const res = await Geo.buscarLugar(q);
-          if (res.length === 1 && res[0].nombre === 'Coordenadas') { Geo.irA(res[0].lat, res[0].lon, 17); $('#lugares').innerHTML = ''; return; }
+          if (res.length === 1 && res[0].nombre === 'Coordenadas') { Geo.irA(res[0].lat, res[0].lon, 17); $('#lugares').innerHTML = ''; if (A.P.finca.ubicada === false && !A.P.sectores.length && A.ubicarFinca) A.ubicarFinca(res[0].lat, res[0].lon); return; }
           $('#lugares').innerHTML = res.length ? res.map((r, i) => `<button class="lugar" data-i="${i}">${esc(r.nombre)}</button>`).join('') : '<span class="muted">Sin resultados</span>';
-          $$('#lugares .lugar').forEach(b => b.onclick = async () => { const r = res[+b.dataset.i]; Geo.irA(r.lat, r.lon, 16); $('#lugares').innerHTML = ''; if (!A.P.sectores.length || await confirmar('¿Usar este punto como ubicación de la finca? (se usa para el clima y la ETo)', 'Usar ubicación')) { A.P.finca.lat = +r.lat.toFixed(6); A.P.finca.lon = +r.lon.toFixed(6); if (!A.P.finca.ubicacion) A.P.finca.ubicacion = r.nombre.split(',').slice(0, 2).join(','); A.cambio(); } });
+          $$('#lugares .lugar').forEach(b => b.onclick = async () => { const r = res[+b.dataset.i]; Geo.irA(r.lat, r.lon, 16); $('#lugares').innerHTML = ''; if (!A.P.sectores.length || await confirmar('¿Usar este punto como ubicación de la finca? (se usa para el clima y la ETo)', 'Usar ubicación')) { A.P.finca.lat = +r.lat.toFixed(6); A.P.finca.lon = +r.lon.toFixed(6); A.P.finca.ubicada = true; A.temp.estacionRevisada = null; if (A.actualizarEstacionAuto) A.actualizarEstacionAuto(); if (!A.P.finca.ubicacion) A.P.finca.ubicacion = r.nombre.split(',').slice(0, 2).join(','); A.cambio(); } });
         } catch (e) { toast(e.message, 'error'); }
       };
       $('#b-buscar').onclick = buscar; $('#q-lugar').onkeydown = e => { if (e.key === 'Enter') buscar(); };
@@ -542,7 +552,7 @@
           const pols = Geo.leerPoligonos(await IO.readText(f), f.name);
           if (!pols.length) return toast('No se encontraron polígonos en el archivo', 'error');
           pols.forEach(p => A.P.sectores.push(S.sectorNuevo({ nombre: p.nombre, geom: p.geom, areaHa: +Geo.areaHa(p.geom).toFixed(3), variedad: (p.props && (p.props.variedad || p.props.Variedad)) || 'Chardonnay' })));
-          Geo.dibujarSectores(A.P.sectores); Geo.encuadrar(); A.cambio(); refrescarLista(); toast(pols.length + ' sectores importados');
+          if (A.alCambiarSectores) A.alCambiarSectores(); Geo.dibujarSectores(A.P.sectores); Geo.encuadrar(); A.cambio(); refrescarLista(); toast(pols.length + ' sectores importados');
         } catch (e) { toast('No se pudo leer el archivo: ' + e.message, 'error'); }
       };
       $('#b-gj').onclick = () => { const fc = { type: 'FeatureCollection', features: A.P.sectores.filter(s => s.geom).map(s => ({ type: 'Feature', properties: { nombre: s.nombre, variedad: s.variedad, area_ha: s.areaHa }, geometry: s.geom })) }; IO.download((A.P.finca.nombre || 'sectores') + '.geojson', JSON.stringify(fc, null, 1), 'application/geo+json'); };

@@ -1451,6 +1451,8 @@
     const est = R.estrategias;
     const ok = k => est[k] && est[k].sim.cobertura >= 0.995;
     const actual = P.demanda.estrategia || 'completo';
+    // v2.22: finca nueva sin oferta ingresada → solo se pide ingresarla (las recomendaciones de riego no se tocan)
+    if (R.sim && !(R.sim.canal > 0) && !(R.sim.pozo > 0) && !((P.oferta.tranque || {}).activo && +P.oferta.tranque.volIni > 0)) return [{ tipo: 'info', titulo: 'Falta ingresar tu agua disponible', texto: 'Indica tus acciones de agua, desmarque, pozo y tranque en «Agua disponible». Hasta entonces no se calcula si el agua alcanza.' }];
     const nombre = { completo: 'riego completo (100% ETc)', rdc: 'riego deficitario controlado (RDC)', rds: 'riego deficitario sostenido (RDS)' };
     if (ok('completo')) out.push({ tipo: 'bien', titulo: 'El agua alcanza para regar al 100%', texto: `La oferta proyectada cubre la demanda completa de la temporada. Sobrarían cerca de ${fmt(est.completo.sim.sobrante)} m³ que puedes guardar en el tranque, ceder o arrendar.` });
     else if (ok('rdc')) out.push({ tipo: 'atencion', titulo: 'Conviene aplicar RDC', texto: `Con 100% ETc la cobertura sería ${(est.completo.sim.cobertura * 100).toFixed(0)}%. Con RDC según variedad (Malbec 70% y Pinot Noir 75% post-envero; Chardonnay 50% entre cuaja y envero) el agua alcanza y ahorras ${fmt(est.completo.sim.demanda - est.rdc.sim.demanda)} m³.` });

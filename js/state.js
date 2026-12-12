@@ -15,33 +15,54 @@
     return { inicio: `${y0}-08-01`, fin: `${y0 + 1}-05-31` };
   }
 
+
+  /** Oferta de agua EN BLANCO (finca nueva): el usuario ingresa sus acciones, desmarque, pozo y tranque. */
+  function ofertaVacia() {
+    return {
+      modoCanal: 'turnos', acciones: '', lsPorAccion: 1, desmarque: '', horasTurno: '', turnosMes: '',
+      turnos: {}, m3PorAccion: '', efConduccion: '',
+      prorrataMensual: { 9: 40, 10: 40, 11: 40, 12: 40, 1: 40, 2: 40, 3: 40, 4: 40, 5: 40, 6: 0, 7: 0, 8: 40 },
+      diasTurnoMes: {},
+      distribMensual: { 8: 4, 9: 7, 10: 10, 11: 13, 12: 16, 1: 17, 2: 14, 3: 10, 4: 6, 5: 3 },
+      entregasExtra: [],
+      pozo: { activo: false, ls: '', horasDia: '', diasSemana: '', eficiencia: 100, uso: 'necesidad', maxTemporada: '', kwhM3: '', costoKwh: '' },
+      tranque: { activo: false, area: '', volMax: '', volIni: '' },
+      lluviasAtipicas: []
+    };
+  }
+  /** Valores de ejemplo de la tesis (predio de Ovalle, hoja OFERTA_2 de TESIS_EXCEL). Solo para la finca de ejemplo y «Cargar datos de mi planilla». */
+  function ofertaTesis() {
+    return {
+      // Modo de la planilla: acciones × l/s por acción × desmarque × eficiencia × horas de turno × turnos
+      modoCanal: 'turnos', acciones: 34, lsPorAccion: 1, desmarque: 12.5, horasTurno: 10, turnosMes: '',
+      turnos: { 1: { acciones: 70 } }, m3PorAccion: 4000, efConduccion: 60,
+      prorrataMensual: { 9: 40, 10: 40, 11: 40, 12: 40, 1: 40, 2: 40, 3: 40, 4: 40, 5: 40, 6: 0, 7: 0, 8: 40 },
+      diasTurnoMes: {},
+      distribMensual: { 8: 4, 9: 7, 10: 10, 11: 13, 12: 16, 1: 17, 2: 14, 3: 10, 4: 6, 5: 3 },
+      entregasExtra: [],
+      pozo: { activo: false, ls: 8, horasDia: 12, diasSemana: 6, eficiencia: 100, uso: 'necesidad', maxTemporada: 40000, kwhM3: 0.6, costoKwh: 160 },
+      tranque: { activo: true, area: 1500, volMax: 6000, volIni: 3000 },
+      lluviasAtipicas: [], ejemplo: true
+    };
+  }
+
   function proyectoVacio(nombre) {
     const t = temporadaActual();
     return {
       version: 1,
       id: uid(),
       creado: new Date().toISOString(),
-      finca: { nombre: nombre || 'Mi viñedo', ubicacion: '', lat: -30.7145, lon: -71.3546, elev: 220, inicio: t.inicio, fin: t.fin, region: 'Valle del Limarí' },
+      // v2.22: una finca nueva NO trae el predio de la tesis: la ubicación queda pendiente (lat/lon solo centran el mapa) hasta que el usuario la fije
+      finca: { nombre: nombre || 'Mi viñedo', ubicacion: '', lat: -33.45, lon: -70.66, elev: 300, inicio: t.inicio, fin: t.fin, region: '', ubicada: false },
       sectores: [],
-      clima: { fuente: '', dias: [] },
+      clima: { fuente: '', dias: [], requiereConfirmar: true },
       ndvi: { proveedor: 'earth-search', ultimaFecha: null, escenas: [], porSector: {}, mapa: null, auto: { activo: true } },
       cem: { puntos: [], campo: '', unidad: 'mS/m', capas: [] },
       sondas: [],
       registros: [],
       bitacora: [],
       zonas: null,
-      oferta: {
-        // Modo de la planilla: acciones × l/s por acción × desmarque × eficiencia × horas de turno × turnos
-        modoCanal: 'turnos', acciones: 34, lsPorAccion: 1, desmarque: 12.5, horasTurno: 10, turnosMes: '',
-        turnos: { 1: { acciones: 70 } }, m3PorAccion: 4000, efConduccion: 60,
-        prorrataMensual: { 9: 40, 10: 40, 11: 40, 12: 40, 1: 40, 2: 40, 3: 40, 4: 40, 5: 40, 6: 0, 7: 0, 8: 40 },
-        diasTurnoMes: {},
-        distribMensual: { 8: 4, 9: 7, 10: 10, 11: 13, 12: 16, 1: 17, 2: 14, 3: 10, 4: 6, 5: 3 },
-        entregasExtra: [],
-        pozo: { activo: false, ls: 8, horasDia: 12, diasSemana: 6, eficiencia: 100, uso: 'necesidad', maxTemporada: 40000, kwhM3: 0.6, costoKwh: 160 },
-        tranque: { activo: true, area: 1500, volMax: 6000, volIni: 3000 },
-        lluviasAtipicas: []
-      },
+      oferta: ofertaVacia(),
       demanda: {
         estrategia: 'completo',
         // Tiempo térmico (grados-día). La planilla usa promedio simple, base 10 °C, desde el 1 de agosto.
@@ -105,8 +126,9 @@
      ------------------------------------------------------------ */
   function demo() {
     const P = proyectoVacio('Viña ejemplo · Limarí');
-    P.finca.ubicacion = 'Ovalle, Región de Coquimbo';
+    P.finca.ubicacion = 'Ovalle, Región de Coquimbo'; P.finca.region = 'Valle del Limarí'; P.finca.elev = 220; P.finca.ubicada = true; P.clima.requiereConfirmar = false;
     P.finca.lat = -30.7144609; P.finca.lon = -71.3545646;
+    P.oferta = ofertaTesis();
     Object.assign(P.oferta, { modoCanal: 'ls', acciones: 30, lsPorAccion: 1, efConduccion: 60 });
     P.oferta.pozo.activo = true; P.oferta.tranque = { activo: true, area: 4000, volMax: 12000, volIni: 8000 };
     P.demanda.cu = 0.9;
@@ -192,7 +214,8 @@
   function prototipo() {
     const X = root.PROTOTIPO; if (!X) return null;
     const P = proyectoVacio('Viña Limarí · datos de la planilla');
-    P.finca.ubicacion = 'Ovalle, Valle del Limarí'; P.finca.lat = -30.7144609; P.finca.lon = -71.3545646;
+    P.finca.ubicacion = 'Ovalle, Valle del Limarí'; P.finca.region = 'Valle del Limarí'; P.finca.elev = 220; P.finca.ubicada = true; P.clima.requiereConfirmar = false; P.finca.lat = -30.7144609; P.finca.lon = -71.3545646;
+    P.oferta = ofertaTesis();
     P.finca.inicio = '2024-08-01'; P.finca.fin = '2025-05-31';
     P.clima = { fuente: 'Planilla TESIS_EXCEL (estación del predio / Agromet)', dias: X.dias.map(d => Object.assign({}, d)) };
     P.oferta.acciones = 34; P.oferta.desmarque = X.oferta.desmarque; P.oferta.horasTurno = X.oferta.horas; P.oferta.efConduccion = X.oferta.ef;
@@ -246,6 +269,6 @@
     return N;
   }
 
-  const API = { uid, prototipo, validarProyecto, VARIEDADES, proyectoVacio, demo, sectorNuevo, paraMotor, fechaEnTemporada, temporadaActual };
+  const API = { uid, ofertaVacia, ofertaTesis, prototipo, validarProyecto, VARIEDADES, proyectoVacio, demo, sectorNuevo, paraMotor, fechaEnTemporada, temporadaActual };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Estado = API;
 })(typeof window !== 'undefined' ? window : globalThis);

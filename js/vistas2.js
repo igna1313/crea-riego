@@ -9,7 +9,7 @@
     render(el) {
       const P = A.P;
       el.innerHTML = cab('Clima y evapotranspiración', 'La ETo (FAO-56 Penman-Monteith) y los grados-día (base 10 °C) mueven toda la demanda. Para los días futuros se usa el promedio histórico de los datos cargados.') +
-        `<div id="est-actual"></div>${A.ahoraCard()}<div class="grid2">
+        `<div id="est-actual"></div>${A.ahoraCard()}${P.finca.ubicada === false && A.cardUbicar ? A.cardUbicar() : ''}<div class="grid2">
         ${card(`${ico('clima')} Estaciones INIA y CEAZA (conexión automática)`, `<p class="small">La plataforma descarga cada día los datos de estaciones meteorológicas (red INIA de Agrometeorología y CEAZA-Met). Se muestran las que están a menos de 150 km de tu campo; elige la más cercana y se cargará sola. Cada vez que abras la plataforma se agregan los días nuevos.</p>
           <div id="est-lista" class="est-lista"><p class="muted small">Buscando estaciones…</p></div>
           <label class="chk"><input type="checkbox" id="est-reemplazar"><span>Reemplazar el clima que ya tengo cargado</span></label>
@@ -20,6 +20,7 @@
         </div>
         <div data-out="resumen"></div>
         ${card('Lluvias y eventos atípicos', `<p class="muted small">Agrega lluvias fuera de temporada u otros aportes para afinar el balance (se suman a la precipitación del día).</p><div id="eventos"></div><button class="btn sm" id="b-ev">${ico('mas')} Agregar evento</button>`)}`;
+      if (A.enlazarUbicar) A.enlazarUbicar(el);
       $('#b-om').onclick = () => this.openMeteo();
       $('#b-est').onclick = () => this.importar();
       $('#b-agro').onclick = () => this.importar('Agromet INIA');
@@ -29,6 +30,8 @@
     },
     async estaciones() {
       const P = A.P, box = $('#est-lista'); if (!box) return;
+      if (P.finca.ubicada === false && A.asegurarUbicacion) A.asegurarUbicacion();
+      if (P.finca.ubicada === false) { box.innerHTML = '<p class="aviso sol small">Primero ubica tu predio (tarjeta de arriba): con eso se muestran las estaciones cercanas.</p>'; return; }
       let idx;
       try { idx = await cargarIndiceEstaciones(); }
       catch (e) { box.innerHTML = `<p class="aviso sol small">No se pudo leer la lista de estaciones (${esc(e.message)}). Si abriste la plataforma como archivo en tu computador, usa la dirección web.</p>`; return; }
@@ -53,7 +56,10 @@
       $$('[data-evdel]', box).forEach(b => b.onclick = () => { P.oferta.lluviasAtipicas.splice(+b.dataset.evdel, 1); this.eventos(); A.cambio(); });
     },
     async openMeteo() {
-      const P = A.P, pg = $('#om-prog'), b = $('#b-om'); b.disabled = true;
+      const P = A.P, pg = $('#om-prog'), b = $('#b-om');
+      if (P.finca.ubicada === false && A.asegurarUbicacion) A.asegurarUbicacion();
+      if (P.finca.ubicada === false) return toast('Primero ubica tu predio: la estación virtual se calcula para esas coordenadas.', 'error');
+      b.disabled = true;
       const hoy = new Date().toISOString().slice(0, 10);
       const ini = (+P.finca.inicio.slice(0, 4) - 3) + '-07-01';
       const fin = E.addDays(hoy, -3) < P.finca.fin ? E.addDays(hoy, -3) : P.finca.fin;
@@ -157,12 +163,14 @@
   const INDICES = [{ url: 'data/clima/estaciones.json', base: '', red: 'CEAZA-Met' }, { url: 'data/clima/inia/estaciones.json', base: 'inia/', red: 'INIA', opcional: true }];
   async function cargarIndiceEstaciones() {
     if (indiceEst) return indiceEst;
-    const todas = []; let actualizado = '';
+    const todas = []; let actualizado = ''; let hayInia = root.CREA_INIA === true; // el índice INIA solo se pide cuando existe (el índice principal trae «inia: true» o la página define CREA_INIA)
     for (const ix of INDICES) {
+      if (ix.opcional && !hayInia) continue;
       let r; try { r = await fetch(ix.url, { cache: 'no-cache' }); } catch (e) { if (ix.opcional) continue; throw e; }
       if (!r.ok) { if (ix.opcional) continue; throw new Error('respuesta ' + r.status); }
       const j = await r.json(); if (!j || !Array.isArray(j.estaciones)) { if (ix.opcional) continue; throw new Error('formato inesperado'); }
       if (j.actualizado > actualizado) actualizado = j.actualizado;
+      if (j.inia === true) hayInia = true;
       j.estaciones.forEach(e => todas.push(Object.assign({}, e, { red: e.red || ix.red, archivo: ix.base + (e.archivo || e.cod + '.json') })));
     }
     // Si una misma estación viene de dos redes (p. ej. INIA publicada también por CEAZA), se deja la de INIA
@@ -193,7 +201,7 @@
     // asignación automática: no pisa días que el usuario ya cargó (solo completa los que faltan)
     const ya = new Set((P.clima.dias || []).filter(d => !d.pron).map(d => d.fecha));
     fusionarClima(op.auto ? dias.filter(d => !ya.has(d.fecha)) : dias, fuente);
-    P.clima.estacionManual = !!op.manual; A.temp.horaCache = {};
+    P.clima.estacionManual = !!op.manual; if (op.manual) P.clima.estacionConfirmada = cod; A.temp.horaCache = {};
     P.clima.estacionAuto = cod; P.clima.estacionNombre = meta.nombre; P.clima.estacionActualizada = meta.actualizado;
     if (isFinite(+meta.alt) && meta.alt > 0 && !P.finca._elevManual) P.finca.elev = Math.round(meta.alt);
     A.procesarSondas(); A.cambio();
@@ -220,6 +228,8 @@
   /** Asigna sola la estación si no hay, si la actual lleva > 3 días sin datos o si dejó de ser la más cercana (y no es manual) */
   A.asignarEstacion = async function () {
     const P = A.P; if (!P || !P.clima) return false;
+    if (A.asegurarUbicacion) A.asegurarUbicacion();
+    if (P.finca.ubicada === false) return false; // sin ubicar el predio no se asigna estación (v2.22)
     const pt = puntoFinca(); A.temp.refEst = pt;
     let cand, idx; try { idx = await cargarIndiceEstaciones(); cand = await A.estacionCercana(pt); } catch (e) { return false; }
     if (!cand) return false;
@@ -318,8 +328,9 @@
     if (!document.body.contains(box)) return;
     const pt = puntoFinca(), km = e ? distKm(pt.lat, pt.lon, e.lat, e.lon) : null;
     let r = null; try { r = j && A.resumenAhora(j); } catch (e) { /* solo se omite la hora */ }
-    const ult = r ? fmtHora(r.t) : (e && e.hasta ? e.hasta + ' (diario)' : '–');
-    box.innerHTML = `<div class="aviso verde row wrap" data-est-linea style="align-items:center;gap:.6rem"><span><b>Estación:</b> ${esc((e && e.nombre) || P.clima.estacionNombre || cod)} (${esc((e && e.red) || 'CEAZA-Met')})${km != null ? ` a ${n0(km, 1)} km` : ''} · último dato ${esc(ult)}${P.clima.estacionManual ? ' · elegida por ti' : ' · asignada automáticamente'}</span><button class="btn sm" id="b-est-cambiar">Cambiar</button></div>`;
+    const ult = r ? fmtHora(r.t) : (e && e.hasta ? e.hasta + ' (diario)' : '–'), pend = A.estacionPendiente && A.estacionPendiente(P);
+    box.innerHTML = `<div class="aviso verde row wrap" data-est-linea style="align-items:center;gap:.6rem"><span><b>Estación:</b> ${esc((e && e.nombre) || P.clima.estacionNombre || cod)} (${esc((e && e.red) || 'CEAZA-Met')})${km != null ? ` a ${n0(km, 1)} km` : ''} · último dato ${esc(ult)}${P.clima.estacionManual ? ' · elegida por ti' : ' · asignada automáticamente'}</span>${pend ? '<button class="btn sm primary" id="b-est-confirmar" type="button">Confirmar esta estación</button>' : ''}<button class="btn sm" id="b-est-cambiar">Cambiar</button></div>${pend ? '<p class="aviso sol small">La estación se asignó sola por cercanía a tu predio. Confírmala con un clic (o cámbiala) para dar por listo el paso «Carga el clima».</p>' : ''}`;
+    const bc = $('#b-est-confirmar'); if (bc) bc.onclick = () => A.confirmarEstacion();
     $('#b-est-cambiar').onclick = () => { const l = $('#est-lista'); if (l) { l.scrollIntoView({ behavior: 'smooth', block: 'center' }); l.classList.add('resaltar'); setTimeout(() => l.classList.remove('resaltar'), 2500); } };
   };
   // la tarjeta vuelve a leer el archivo cada 30 min mientras la plataforma está abierta
@@ -402,19 +413,29 @@
   };
 
   /* ================= AGUA DISPONIBLE (OFERTA) ================= */
+  /** Aviso de la vista Agua: valores de ejemplo (tesis) o datos que faltan */
+  function avisoOferta(o) {
+    if (o.ejemplo) return `<div class="aviso sol" id="aviso-ejemplo"><b>Valores de ejemplo.</b> Estas acciones, desmarque, pozo y tranque son los del predio de la tesis (Ovalle), no los tuyos. Reemplázalos por los de tu predio o <button type="button" class="btn sm" id="b-of-blanco">empezar en blanco</button> <button type="button" class="btn sm ghost" id="b-of-mios">Ya son los míos</button></div>`;
+    const falta = [];
+    const vac = x => x === '' || x == null || !isFinite(+x);
+    if (vac(o.acciones) || !(+o.acciones > 0)) falta.push('acciones de agua');
+    if ((o.modoCanal || 'turnos') === 'turnos' && (vac(o.desmarque) || vac(o.horasTurno))) falta.push('desmarque y horas de turno');
+    if (vac(o.efConduccion)) falta.push('eficiencia de conducción');
+    return falta.length ? `<div class="aviso sol" id="aviso-oferta-vacia"><b>Falta ingresar tu agua:</b> ${falta.join(', ')}. Mientras tanto la oferta del canal vale 0 y no se calcula si el agua alcanza. Pozo y tranque son opcionales.</div>` : '';
+  }
   A.vistas.agua = {
     render(el) {
       const P = A.P, o = P.oferta, M = mesesTemp();
       P._aguaRevisada = true;
       el.innerHTML = cab('Agua disponible (oferta)', 'Oferta neta = canal (acciones × l/s × desmarque × eficiencia de conducción × horas de turno) + pozo − evaporación del tranque. Usa los botones + / − o los valores rápidos; todo se recalcula al instante.') +
-        `<div data-out="kpis" class="kpis"></div>
+        `${avisoOferta(o)}<div data-out="kpis" class="kpis"></div>
         <div class="grid2">
         ${card(`${ico('agua')} Canal · acciones de agua`, `
           <div class="seg">${[['turnos', 'Desmarque y turnos'], ['ls', 'Caudal continuo + prorrata'], ['m3', 'Volumen por acción (m³)']].map(([k, t]) => `<label class="${(o.modoCanal || 'turnos') === k ? 'on' : ''}"><input type="radio" name="modo" value="${k}" ${(o.modoCanal || 'turnos') === k ? 'checked' : ''}>${t}</label>`).join('')}</div>
-          <div class="fgrid">${fld('Acciones de agua', 'oferta.acciones', { stepper: true, step: 1, min: 0, presets: [10, 20, 34, 50, 70, 100], unitPre: '', help: 'Acciones inscritas en el Registro Público de la DGA o en la comunidad de aguas. Si cambian en algún mes (arriendos), edítalo en la tabla de abajo.' })}
+          <div class="fgrid">${fld('Acciones de agua', 'oferta.acciones', { stepper: true, ph: 'ej. 34', step: 1, min: 0, presets: [10, 20, 34, 50, 70, 100], unitPre: '', help: 'Acciones inscritas en el Registro Público de la DGA o en la comunidad de aguas. Si cambian en algún mes (arriendos), edítalo en la tabla de abajo.' })}
           ${(o.modoCanal || 'turnos') !== 'm3' ? fld('Caudal por acción', 'oferta.lsPorAccion', { stepper: true, step: 0.1, min: 0, unit: 'l/s', presets: [0.5, 1, 1.5, 2], unitPre: '', help: 'En la zona la acción equivale a 1 l/s (0,001 m³/s).' }) : fld('Volumen por acción en la temporada', 'oferta.m3PorAccion', { stepper: true, step: 100, min: 0, unit: 'm³', help: 'Volumen asignado por acción para la temporada (acta de la Junta de Vigilancia).' })}
-          ${(o.modoCanal || 'turnos') === 'turnos' ? fld('Desmarque', 'oferta.desmarque', { stepper: true, step: 0.5, min: 0, max: 100, unit: '%', presets: [5, 10, 12.5, 15, 20, 25, 50, 100], help: 'Porcentaje del derecho que entrega la Junta de Vigilancia (en la planilla 12,5%).' }) + fld('Horas de cada turno', 'oferta.horasTurno', { stepper: true, step: 1, min: 0, max: 24, unit: 'h', presets: [6, 8, 10, 12, 24], unitPre: ' h' }) + fld('Turnos por mes', 'oferta.turnosMes', { stepper: true, step: 1, min: 0, max: 31, ph: 'todos los días', presets: [4, 8, 15, 30], unitPre: '', help: 'Cuántas veces al mes llega el turno. Vacío = todos los días.' }) : ''}
-          ${fld('Eficiencia de conducción', 'oferta.efConduccion', { stepper: true, step: 5, min: 1, max: 100, unit: '%', presets: [45, 55, 60, 75, 89], help: 'Fracción del agua de bocatoma que llega al predio. Canales sin revestir en Chile: 55–60%.' })}</div>
+          ${(o.modoCanal || 'turnos') === 'turnos' ? fld('Desmarque', 'oferta.desmarque', { stepper: true, ph: 'ej. 12,5', step: 0.5, min: 0, max: 100, unit: '%', presets: [5, 10, 12.5, 15, 20, 25, 50, 100], help: 'Porcentaje del derecho que entrega la Junta de Vigilancia (en la planilla 12,5%).' }) + fld('Horas de cada turno', 'oferta.horasTurno', { stepper: true, ph: 'ej. 10', step: 1, min: 0, max: 24, unit: 'h', presets: [6, 8, 10, 12, 24], unitPre: ' h' }) + fld('Turnos por mes', 'oferta.turnosMes', { stepper: true, step: 1, min: 0, max: 31, ph: 'todos los días', presets: [4, 8, 15, 30], unitPre: '', help: 'Cuántas veces al mes llega el turno. Vacío = todos los días.' }) : ''}
+          ${fld('Eficiencia de conducción', 'oferta.efConduccion', { stepper: true, ph: 'ej. 60', step: 5, min: 1, max: 100, unit: '%', presets: [45, 55, 60, 75, 89], help: 'Fracción del agua de bocatoma que llega al predio. Canales sin revestir en Chile: 55–60%.' })}</div>
           ${(o.modoCanal || 'turnos') === 'turnos' ? `<div class="formula-box"><code>Q (m³/h) = acciones × l/s por acción × desmarque × Ef. conducción × 3,6</code><br><code>Volumen del mes = Q × horas de turno × turnos del mes</code> <span data-out="qturno"></span></div>` : ''}
           <h4>${(o.modoCanal || 'turnos') === 'turnos' ? 'Ajustes por mes (vacío = valor general)' : o.modoCanal === 'ls' ? 'Prorrata y turnos por mes' : 'Distribución mensual del volumen'}</h4>
           <div class="tabla-wrap"><table class="tbl compacta meses"><thead><tr><th></th>${M.map(m => `<th>${E.MESES[m]}</th>`).join('')}</tr></thead><tbody>
@@ -425,12 +446,14 @@
           </tbody></table></div>${o.modoCanal === 'm3' ? '<p class="small">Suma de la distribución: <span data-out="sumdist"></span></p>' : ''}
           <div class="row wrap"><button class="btn sm" data-todos="1">Aplicar el valor general a todos los meses</button></div>
           <h4>Compras, arriendos o entregas extra</h4><div id="extras"></div><button class="btn sm" id="b-extra">${ico('mas')} Agregar entrega</button>`, { cls: 'span2' })}
-        ${card(`${ico('sondas')} Pozo profundo`, `<div class="fgrid">${fld('Usar pozo', 'oferta.pozo.activo', { type: 'checkbox' })}${fld('Caudal', 'oferta.pozo.ls', { unit: 'l/s' })}${fld('Horas de bombeo por día', 'oferta.pozo.horasDia', { unit: 'h' })}${fld('Días por semana', 'oferta.pozo.diasSemana', { unit: 'd' })}
-          ${fld('Cuándo usarlo', 'oferta.pozo.uso', { options: [['necesidad', 'Solo cuando falta agua'], ['siempre', 'Siempre (a plena capacidad)']] })}${fld('Máximo de la temporada', 'oferta.pozo.maxTemporada', { unit: 'm³', help: 'Derecho inscrito o límite para no sobreexplotar el acuífero. Vacío = sin límite.' })}${fld('Energía', 'oferta.pozo.kwhM3', { unit: 'kWh/m³' })}${fld('Costo energía', 'oferta.pozo.costoKwh', { unit: '$/kWh' })}</div>`)}
-        ${card(`${ico('agua')} Tranque intrapredial`, `<div class="fgrid">${fld('Hay tranque', 'oferta.tranque.activo', { type: 'checkbox' })}${fld('Área del espejo de agua', 'oferta.tranque.area', { unit: 'm²', help: 'A en la Ec. 1. Se usa para la evaporación.' })}${fld('Volumen máximo', 'oferta.tranque.volMax', { unit: 'm³' })}${fld('Volumen al inicio de temporada', 'oferta.tranque.volIni', { unit: 'm³' })}</div>
+        ${card(`${ico('sondas')} Pozo profundo`, `<div class="fgrid">${fld('Usar pozo', 'oferta.pozo.activo', { type: 'checkbox' })}${fld('Caudal', 'oferta.pozo.ls', { unit: 'l/s', ph: 'ej. 8' })}${fld('Horas de bombeo por día', 'oferta.pozo.horasDia', { unit: 'h', ph: 'horas' })}${fld('Días por semana', 'oferta.pozo.diasSemana', { unit: 'd', ph: 'días' })}
+          ${fld('Cuándo usarlo', 'oferta.pozo.uso', { options: [['necesidad', 'Solo cuando falta agua'], ['siempre', 'Siempre (a plena capacidad)']] })}${fld('Máximo de la temporada', 'oferta.pozo.maxTemporada', { unit: 'm³', help: 'Derecho inscrito o límite para no sobreexplotar el acuífero. Vacío = sin límite.' })}${fld('Energía', 'oferta.pozo.kwhM3', { unit: 'kWh/m³', ph: 'ej. 0,6' })}${fld('Costo energía', 'oferta.pozo.costoKwh', { unit: '$/kWh', ph: 'ej. 160' })}</div>`)}
+        ${card(`${ico('agua')} Tranque intrapredial`, `<div class="fgrid">${fld('Hay tranque', 'oferta.tranque.activo', { type: 'checkbox' })}${fld('Área del espejo de agua', 'oferta.tranque.area', { unit: 'm²', ph: 'ej. 1500', help: 'A en la Ec. 1. Se usa para la evaporación.' })}${fld('Volumen máximo', 'oferta.tranque.volMax', { unit: 'm³', ph: 'ej. 6000' })}${fld('Volumen al inicio de temporada', 'oferta.tranque.volIni', { unit: 'm³', ph: 'ej. 3000' })}</div>
           <p class="muted small">Evaporación (Ec. 1): V = A · E · D / 1000, con E de Penman simplificada de Valiantzas (2006) usando T, HR y radiación del clima cargado.</p>`)}
         </div>
         ${card('Oferta semanal y nivel del tranque', '<div data-out="ch"></div>')}`;
+      const bv = $('#b-of-blanco', el); if (bv) bv.onclick = async () => { if (!await confirmar('Se borrarán los valores de ejemplo de la oferta (acciones, desmarque, pozo y tranque) y quedarán en blanco para que ingreses los tuyos.', 'Dejar en blanco')) return; P.oferta = S.ofertaVacia(); A.cambio(); this.render(el); A.enlazar(el); toast('Oferta en blanco: ingresa tus valores'); };
+      const bm = $('#b-of-mios', el); if (bm) bm.onclick = () => { delete o.ejemplo; A.cambio(); const a = $('#aviso-ejemplo', el); if (a) a.remove(); };
       $$('input[name=modo]', el).forEach(r => r.onchange = () => { o.modoCanal = r.value; A.cambio(); this.render(el); A.enlazar(el); });
       const bt = $('[data-todos]', el); if (bt) bt.onclick = () => { if ((o.modoCanal || 'turnos') === 'turnos') o.turnos = {}; else if (o.modoCanal === 'ls') { M.forEach(m => { o.prorrataMensual[m] = o.prorrataMensual[M[0]] ?? 100; o.diasTurnoMes[m] = ''; }); } A.cambio(); this.render(el); A.enlazar(el); toast('Meses igualados al valor general'); };
       $('#b-extra').onclick = () => { o.entregasExtra.push({ fecha: P.finca.inicio, m3: 1000, nota: 'Arriendo' }); this.extras(); A.cambio(); };
