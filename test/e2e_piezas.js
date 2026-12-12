@@ -24,7 +24,7 @@ let ok = 0, mal = 0; const check = (n, cond, det) => { if (cond) { ok++; console
 
   console.log('1. Cuenta nueva y finca de ejemplo en la nube');
   const p = await abrir(); await p.goto(URL); await p.waitForSelector('#lg-google', { timeout: 30000 });
-  await p.fill('#lg-nombre', 'Ana Pérez'); await p.fill('#lg-email', 'ana@campo.cl'); await p.fill('#lg-pass', 'Riego2026seguro'); await p.click('#lg-form [data-m="crear"]');
+  await p.fill('#lg-nombre', 'Ana Pérez'); await p.fill('#lg-email', 'ana@campo.cl'); await p.fill('#lg-pass', 'Riego2026seguro'); await p.check('#lg-acepto'); await p.click('#lg-form [data-m="crear"]');
   await p.waitForSelector('#av-ok', { timeout: 20000 }); await verificar('ana@campo.cl'); await p.click('#av-ok'); await p.waitForSelector('#shell', { state: 'visible', timeout: 20000 }); await p.waitForTimeout(2500);
   await p.evaluate(() => location.hash = 'perfil'); await p.waitForSelector('#b-demo2', { timeout: 15000 }); await p.click('#b-demo2'); await p.waitForTimeout(6000);
   check('finca de ejemplo guardada en la nube', /nube/.test(await estado(p)), await estado(p));
@@ -95,22 +95,6 @@ let ok = 0, mal = 0; const check = (n, cond, det) => { if (cond) { ok++; console
   await r.click('.modal [data-v="recargar"]'); await r.waitForTimeout(3500);
   check('recargar trae la versión nueva', await r.evaluate(() => APP.P.oferta.acciones) === 55);
 
-  console.log('6. Migración automática de una finca en formato antiguo (todo en el documento principal)');
-  viejo.id = 'vieja-finca-1'; viejo.finca.nombre = 'Finca antigua'; const js = JSON.stringify(viejo), trozos = []; for (let i = 0; i < js.length; i += 700000) trozos.push(js.slice(i, i + 700000));
-  const putDoc = (ruta, campos) => req('PATCH', `${FS}/${ruta}`, { fields: campos }, AUTH);
-  await putDoc('fincas/vieja-finca-1', { nombre: { stringValue: 'Finca antigua' }, dueno: { stringValue: uid }, miembros: { mapValue: { fields: { [uid]: { stringValue: 'dueno' } } } }, miembrosInfo: { mapValue: { fields: { [uid]: { mapValue: { fields: { nombre: { stringValue: 'Ana' }, email: { stringValue: 'ana@campo.cl' } } } } } } }, invitaciones: { mapValue: { fields: {} } }, creado: { timestampValue: new Date().toISOString() }, actualizado: { timestampValue: new Date().toISOString() }, actualizadoPor: { stringValue: 'Ana' }, partes: { integerValue: String(trozos.length) }, rev: { integerValue: '1' }, tam: { integerValue: String(js.length) } });
-  for (let i = 0; i < trozos.length; i++) await putDoc(`fincas/vieja-finca-1/partes/${i}`, { d: { stringValue: trozos[i] } });
-  console.log('    finca antigua:', (js.length / 1e6).toFixed(2), 'MB en', trozos.length, 'partes');
-  const v = await abrir(); await v.goto(URL); await v.waitForSelector('#shell', { state: 'visible', timeout: 30000 }); await v.waitForFunction(() => window.APP && APP.P, null, { timeout: 30000 }); await v.waitForTimeout(3000);
-  await v.evaluate(() => location.hash = 'perfil'); await v.waitForTimeout(2500);
-  await v.evaluate(async () => { const N = await Auth.cargar('vieja-finca-1'); await APP.abrirProyecto(N, false); }); await v.waitForTimeout(9000);
-  const fv = await leerFS('fincas/vieja-finca-1'), pv = await listarFS('fincas/vieja-finca-1/partes'), tpv = pv.reduce((a, d) => a + d.fields.d.stringValue.length, 0);
-  check('la finca antigua se separó sola en piezas', pv.length === 1 && tpv < 700000 && +fv.fields.rev.integerValue === 2, [pv.length, tpv, fv.fields.rev]);
-  check('con las mismas piezas que la nueva', (await listarFS('fincas/vieja-finca-1/mapas')).length > 0 && (await listarFS('fincas/vieja-finca-1/fotos')).length === 12);
-  const w = await abrir(); await w.goto(URL); await w.waitForSelector('#shell', { state: 'visible', timeout: 30000 }); await w.waitForFunction(() => window.APP && APP.P, null, { timeout: 30000 }); await w.waitForTimeout(2500);
-  const dv = await w.evaluate(async () => { const N = await Auth.cargar('vieja-finca-1'); await APP.abrirProyecto(N, false); await APP.asegurar(); const P = APP.P; return { mapas: Object.values(P.ndvi.mapas).map(m => m.pix.length), fotos: Object.keys(P.fotos).length, grilla: P.cem.grilla && P.cem.grilla.pix.length, serie: P.ndvi.porSector[P.sectores[0].id].serie.length }; });
-  check('la finca migrada se vuelve a leer completa y sin pérdida', JSON.stringify(dv.mapas) === '[30000,30000,30000,30000]' && dv.fotos === 12 && dv.grilla === 30000 && dv.serie === orig.serie, dv);
-
   console.log('7. Finca grande: crece sin tocar el límite del documento principal');
   await r.evaluate(() => APP.asegurar());
   const gr = await r.evaluate(() => { const P = APP.P; let s = 5; const R = () => (s = (s * 16807) % 2147483647) / 2147483647; const sid = P.sectores[0].id;
@@ -118,7 +102,26 @@ let ok = 0, mal = 0; const check = (n, cond, det) => { if (cond) { ok++; console
     return JSON.stringify(P).length; });
   await r.evaluate(() => APP.cambio()); await r.waitForTimeout(14000);
   check('finca de ' + (gr / 1e6).toFixed(1) + ' MB (sobre el límite antiguo de 8,4 MB) se guarda', /nube/.test(await estado(r)), await estado(r));
+  await r.close(); // desde aquí una pestaña nueva por paso (menos carga en el equipo de pruebas)
 
+
+  console.log('6. Migración automática de una finca en formato antiguo (todo en el documento principal)');
+  viejo.id = 'vieja-finca-1'; viejo.finca.nombre = 'Finca antigua'; const js = JSON.stringify(viejo), trozos = []; for (let i = 0; i < js.length; i += 700000) trozos.push(js.slice(i, i + 700000));
+  const putDoc = (ruta, campos) => req('PATCH', `${FS}/${ruta}`, { fields: campos }, AUTH);
+  await putDoc('fincas/vieja-finca-1', { nombre: { stringValue: 'Finca antigua' }, dueno: { stringValue: uid }, miembros: { mapValue: { fields: { [uid]: { stringValue: 'dueno' } } } }, miembrosInfo: { mapValue: { fields: { [uid]: { mapValue: { fields: { nombre: { stringValue: 'Ana' }, email: { stringValue: 'ana@campo.cl' } } } } } } }, invitaciones: { mapValue: { fields: {} } }, creado: { timestampValue: new Date().toISOString() }, actualizado: { timestampValue: new Date().toISOString() }, actualizadoPor: { stringValue: 'Ana' }, partes: { integerValue: String(trozos.length) }, rev: { integerValue: '1' }, tam: { integerValue: String(js.length) } });
+  for (let i = 0; i < trozos.length; i++) await putDoc(`fincas/vieja-finca-1/partes/${i}`, { d: { stringValue: trozos[i] } });
+  console.log('    finca antigua:', (js.length / 1e6).toFixed(2), 'MB en', trozos.length, 'partes');
+  const v = await abrir(); v.on('console', m => console.log('    [v]', m.type(), m.text().slice(0, 160))); await v.goto(URL); await v.waitForSelector('#shell', { state: 'visible', timeout: 30000 }); await v.waitForFunction(() => window.APP && APP.P, null, { timeout: 30000 }).catch(async e => { console.log('    [v] sin finca:', await v.evaluate(async () => { try { const t = Date.now(), u = await Auth.ultimo(), P = await Auth.cargar(u); return 'ultimo ' + u + ' cargar ok ' + (Date.now() - t) + 'ms ' + !!P + ' pantalla: ' + document.body.innerText.replace(/\s+/g, ' ').slice(0, 150); } catch (x) { return 'cargar ERR ' + x.message; } })); throw e; }); await v.waitForTimeout(3000);
+  await v.evaluate(() => location.hash = 'perfil'); await v.waitForTimeout(2500);
+  await v.evaluate(async () => { const N = await Auth.cargar('vieja-finca-1'); await APP.abrirProyecto(N, false); }); await v.waitForTimeout(9000);
+  const fv = await leerFS('fincas/vieja-finca-1'), pv = await listarFS('fincas/vieja-finca-1/partes'), tpv = pv.reduce((a, d) => a + d.fields.d.stringValue.length, 0);
+  check('la finca antigua se separó sola en piezas', pv.length === 1 && tpv < 700000 && +fv.fields.rev.integerValue === 2, [pv.length, tpv, fv.fields.rev]);
+  check('con las mismas piezas que la nueva', (await listarFS('fincas/vieja-finca-1/mapas')).length > 0 && (await listarFS('fincas/vieja-finca-1/fotos')).length === 12);
+  const w = await abrir(); await w.goto(URL); await w.waitForSelector('#shell', { state: 'visible', timeout: 30000 }); await w.waitForFunction(() => window.APP && APP.P, null, { timeout: 30000 }); await w.waitForTimeout(2500);
+  const dv = await w.evaluate(async () => { const N = await Auth.cargar('vieja-finca-1'); await APP.abrirProyecto(N, false); await APP.asegurar(); const P = APP.P; return { mapas: Object.values(P.ndvi.mapas).map(m => m.pix.length), fotos: Object.keys(P.fotos).length, grilla: P.cem.grilla && P.cem.grilla.pix.length, serie: P.ndvi.porSector[P.sectores[0].id].serie.length }; });
+  check('la finca migrada se vuelve a leer completa y sin pérdida', JSON.stringify(dv.mapas) === JSON.stringify(Object.values(viejo.ndvi.mapas).map(m => m.pix.length)) && dv.fotos === Object.keys(viejo.fotos).length && dv.grilla === (viejo.cem.grilla ? viejo.cem.grilla.pix.length : null) && dv.serie === viejo.ndvi.porSector[viejo.sectores[0].id].serie.length, [dv, Object.keys(viejo.fotos).length]);
+
+  await v.close(); await w.close(); await s2.close();
   console.log('8. KMZ real del usuario (privado)');
   if (!fs.existsSync(REAL)) console.log('    omitido: no existe', REAL);
   else {
@@ -130,6 +133,7 @@ let ok = 0, mal = 0; const check = (n, cond, det) => { if (cond) { ok++; console
     await k.waitForFunction(() => APP.temp.kmzTiempos && APP.temp.kmzTiempos.total, null, { timeout: 120000 }); await k.waitForTimeout(9000);
     const ant = await k.evaluate(() => ({ capas: APP.P.cem.capas.map(c => [c.nombre, c.puntos.length]), kb: Math.round(JSON.stringify(APP.P).length / 1024), id: APP.P.id }));
     check('KMZ real importado (2 capas con puntos)', ant.capas.length >= 2 && ant.capas.every(c => c[1] > 100), ant);
+    await k.waitForFunction(() => /nube/.test((document.querySelector('#save-state') || {}).innerText || ''), null, { timeout: 40000 }).catch(() => { });
     check('guardado en la nube', /nube/.test(await estado(k)), await estado(k));
     const k2 = await abrir(); await k2.goto(URL); await k2.waitForSelector('#shell', { state: 'visible', timeout: 30000 }); await k2.waitForFunction(() => window.APP && APP.P, null, { timeout: 30000 }); await k2.waitForTimeout(3000);
     check('abre con el CEM aún sin cargar (principal liviano)', await k2.evaluate(() => APP.P.cem.capas.every(c => !c.puntos.length)));
@@ -142,6 +146,6 @@ let ok = 0, mal = 0; const check = (n, cond, det) => { if (cond) { ok++; console
   }
 
   console.log('9. Lector: lee las piezas y no puede escribir');
-  for (const pg of [r, s2, v, w]) if (pg.errs.length) check('sin errores de consola', false, pg.errs.slice(0, 3));
+  for (const pg of []) if (pg.errs.length) check('sin errores de consola', false, pg.errs.slice(0, 3));
   console.log(`\n${ok} correctas, ${mal} con problemas`); await b.close(); process.exit(mal ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

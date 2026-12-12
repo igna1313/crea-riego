@@ -61,7 +61,8 @@
   function ultimaImagen(P) {
     let u = null; Object.values((P.ndvi && P.ndvi.porSector) || {}).forEach(r => (r.serie || []).forEach(x => { if (/^Sentinel/.test(x.fuente || '') && (!u || x.fecha > u)) u = x.fecha; })); return u;
   }
-  const tamanoBytes = P => JSON.stringify(P).length;
+  // v2.26: lo pesado (mapas, fotos, CEM, lecturas) vive en documentos aparte; el límite de la nube aplica al documento principal
+  const tamanoBytes = P => { const Al = (typeof Almacen !== 'undefined' && Almacen) || (typeof require === 'function' ? (() => { try { return require('./almacen.js'); } catch (e) { return null; } })() : null); return JSON.stringify(Al ? Al.extraer(P, new Set(Al.TIPOS)).principal : P).length; };
 
   /* ---------- Espacio: temporadas, tamaño y compactación (v2.21) ---------- */
   const LIM_COMPACTAR = 6e6, LIM_NUBE = 8.4e6, LIM_LLENO = 7.9e6; // CHUNK 700 kB × MAX_PARTES 12 (auth.js) = 8,4 MB
@@ -166,8 +167,6 @@
     if (!puedeCalcular()) return ui();
     const au = memoria(P), cfg = config(au, iso()), secs = (P.sectores || []).filter(s => s.geom);
     if (!cfg.activo || !secs.length || !Geo || navigator.onLine === false) return ui();
-    try { await A.asegurar(['mapas', 'series']); } catch (e) { console.warn('auto: no se pudieron cargar los mapas', e && e.message); return ui(); } // el cálculo necesita los mapas y series guardados
-    if (A.P !== P) return;
     if (au.confirmado === 'despues') return ui();
     if (esNueva(P, au)) {
       if (T.preguntando) return; if (document.querySelector('.modal-bg')) return programar(2500); // no se pregunta encima de otro diálogo (p. ej. la importación de un KMZ)
@@ -185,6 +184,7 @@
       if (A.P !== P) return;
       const dil = A.opcionesCalc().dilatar;
       let cola = pendientes(escenas, au, cfg.umbral); T.total = cola.length; ui();
+      if (cola.length) { await A.asegurar(['mapas', 'series']); if (A.P !== P) return; } // el cálculo necesita los mapas y series guardados; si no hay nada nuevo, no se cargan
       const correr = async lista => {
         const q = lista.slice(), errores = [];
         const obrero = async () => {
