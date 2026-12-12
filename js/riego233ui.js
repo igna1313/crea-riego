@@ -1,4 +1,4 @@
-/* CREA RIEGO · v2.33 · Interfaz del módulo de riego: decisión según el agua (arriba de Demanda), tiempo y frecuencia por método y fuente de los riegos (Programa),
+/* CREA RIEGO · v2.34 · (comparador de métodos y criterio «Planilla · semana completa») sobre v2.33 · Interfaz del módulo de riego: decisión según el agua (arriba de Demanda), tiempo y frecuencia por método y fuente de los riegos (Programa),
  * datos de entrada de los métodos y datos de campo Ea · CU · Es (Métodos y parámetros), jerarquía de Demanda y Balance. El cálculo está en js/riego233.js.
  * Solo AGREGA y ordena: ningún control existente se elimina (los editores de Kc, GDD y FI se mueven a «Datos de entrada de los métodos»). */
 (function (root) {
@@ -85,39 +85,105 @@
 
   /* ---------- 5) Programa: tiempo y frecuencia de riego por método (algoritmo de la planilla) ---------- */
   const prog = () => { const p = A.P.programa = A.P.programa || {}; return p; };
-  const enfocado = box => document.activeElement && box.contains(document.activeElement) && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName);
+  const enfocado = box => document.activeElement && box.contains(document.activeElement) && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName) && !document.activeElement.hasAttribute('data-cmp-m');
   const fFrec = x => x == null ? '<span class="muted">sin riego</span>' : 'cada ' + n0(x, 1) + ' d';
+  const MS4 = ['tabla', 'ndvi', 'iaf', 'fi'], COLOR_M = { tabla: '#2a7f62', iaf: '#d98a1f', ndvi: '#2f6fb0', fi: '#8e5bc4' };
+  const activos = () => D.activosDe(prog()).sort((a, b) => MS4.indexOf(a) - MS4.indexOf(b));
   function tablaTF() {
     const ev = evaluar(); if (!ev || !ev.an) return null;
-    const Q = S.paraMotor(A.P); return { ev, T: D.tablaTiempoFrecuencia(Q, ev.an, { criterio: prog().criterio233 || 'planilla', ventana: prog().ventana233 || 'resto' }) };
+    const k = JSON.stringify([prog().criterio233, prog().ventana233, prog().factor233, prog().factorSec233, prog().intMin233, prog().intMax233]);
+    if (memoTF && memoTF.ev === ev && memoTF.k === k) return memoTF.r;
+    const Q = S.paraMotor(A.P), r = { ev, T: D.tablaTiempoFrecuencia(Q, ev.an, { ventana: prog().ventana233 || 'resto' }) }; memoTF = { ev, k, r }; return r;
   }
+  let memoTF = null;
+  const intTxt = h => { const k = Object.keys(h).map(Number).sort((a, b) => a - b); return k.length ? k.map(d => `${d} d: ${h[d]}`).join(' · ') : '–'; };
+  const mmTxt = v => v == null || !isFinite(v) ? '–' : n0(v, 1) + ' mm';
   function tfHtml() {
     const r = tablaTF(); if (!r) return '';
     const { ev, T } = r, R = A.R, P = A.P; if (!A.temp.tf233 || !T.sectores.some(x => x.id === A.temp.tf233)) A.temp.tf233 = T.sectores[0].id;
     const sec = T.sectores.find(x => x.id === A.temp.tf233), us = ev.sectores.find(x => x.id === sec.id), rec = us ? us.metodo : 'tabla', hoy = ev.semana;
-    const ms = ['tabla', 'ndvi', 'iaf', 'fi'], dat = us ? us.datos : { tabla: true };
-    const th = ms.map(m => `<th class="${m === rec ? 'tf-rec' : ''}">${NOM[m]}${m === rec ? '<br><span class="chip verde sm">recomendado</span>' : ''}${dat[m] ? '' : '<br><small class="tf-sup">supuesto de la planilla</small>'}<br><small class="muted">frecuencia · tiempo</small></th>`).join('');
-    const filas = R.semanas.map((w, i) => `<tr class="${i === hoy ? 'tf-hoy' : ''}"><td>${w.label}<small>${esc(E.fmtCorta(w.inicio))}${i === hoy ? ' · hoy' : ''}</small></td>${ms.map(m => { const x = sec.metodos[m] && sec.metodos[m].semanas.find(q => q.sem === i + 1); return `<td class="${m === rec ? 'tf-rec' : ''}">${x ? `${fFrec(x.frecuencia)}<small>${x.tiempo == null ? '–' : hm(x.tiempo) + ' h por riego'}</small>` : '–'}</td>`; }).join('')}</tr>`).join('');
-    const crit = prog().criterio233 || 'planilla';
+    const ms = activos(), dat = us ? us.datos : { tabla: true }, crit = T.criterio, sem = crit === 'semanal';
+    const th = ms.map(m => `<th class="${m === rec ? 'tf-rec' : ''}">${NOM[m]}${m === rec ? '<br><span class="chip verde sm">recomendado</span>' : ''}${dat[m] ? '' : '<br><small class="tf-sup">supuesto de la planilla</small>'}<br><small class="muted">frecuencia · tiempo${sem ? ' · umbral U' : ''}</small></th>`).join('');
+    const filas = R.semanas.map((w, i) => `<tr class="${i === hoy ? 'tf-hoy' : ''}"><td>${w.label}<small>${esc(E.fmtCorta(w.inicio))}${i === hoy ? ' · hoy' : ''}</small></td>${ms.map(m => { const x = sec.metodos[m] && sec.metodos[m].semanas.find(q => q.sem === i + 1); return `<td class="${m === rec ? 'tf-rec' : ''}">${x ? `${fFrec(x.frecuencia)}<small>${x.tiempo == null ? '–' : hm(x.tiempo) + ' h por riego'}</small>${sem ? `<small class="tf-u">U = ${mmTxt(x.umbral)}</small>` : ''}` : '–'}</td>`; }).join('')}</tr>`).join('');
+    const fld = (l, p, o) => A.fld(l, p, o);
+    const vent = fld('ETc máxima de referencia', 'programa.ventana233', { options: [['resto', 'Como la planilla (resto de la semana)'], ['semana', 'Semana completa']], help: 'Solo vale con «Planilla exacta»: la planilla toma la ETc máxima de los días de la semana desde el día anterior (así están escritos sus rangos). «Semana completa» usa el máximo de los 7 días. En «Planilla · semana completa (dinámico)» la ventana ya es siempre la semana completa.' });
+    const ventH = crit === 'planilla' ? vent : vent.replace('<select ', '<select disabled ').replace('</label>', `<small>${crit === 'semanal' ? 'Fija: semana completa (7 días).' : 'No aplica con MAD.'}</small></label>`);
+    const inter = ms.map(m => sec.metodos[m] ? `<b>${NOM[m]}</b> (${n0(sec.metodos[m].intervalos.length)} riegos): ${intTxt(D.distribucionIntervalos(sec.metodos[m].intervalos))}` : '').filter(Boolean).join('<br>');
     return `<div class="tf233" data-tf233>
       <div class="row wrap" style="gap:14px"><label class="fld inline"><span>Sector</span><select data-tf-sec>${T.sectores.map(x => `<option value="${esc(x.id)}" ${x.id === sec.id ? 'selected' : ''}>${esc(x.nombre)} · ${esc(x.variedad)}</option>`).join('')}</select></label>
-        ${A.fld('Criterio de riego', 'programa.criterio233', { options: [['planilla', 'Planilla (reponer al superar la ETc máx. diaria)'], ['mad', 'Agotamiento permitido (MAD, actual)']], help: 'Planilla: se riega cuando el agua gastada supera la ETc máxima diaria de la semana (hoja por sector de TESIS_EXCEL). MAD: se riega al agotar la fracción permitida del agua útil (el criterio del plan actual).' })}
-        ${crit === 'planilla' ? A.fld('ETc máxima de referencia', 'programa.ventana233', { options: [['resto', 'Como la planilla (resto de la semana)'], ['semana', 'Semana completa']], help: 'La planilla toma la ETc máxima de los días de la semana desde el día anterior (así están escritos sus rangos). «Semana completa» usa el máximo de los 7 días.' }) : ''}
+        ${fld('Criterio de riego', 'programa.criterio233', { options: Object.entries(D.CRITERIOS), help: 'Planilla · semana completa (dinámico, por defecto): el criterio de la planilla, con la ETc máxima de los 7 días de cada semana (cada semana tiene la suya). Planilla exacta: la ventana del Excel, para validar contra la hoja. MAD: se riega al agotar la fracción permitida del agua útil.' })}
+        ${ventH}
         <button class="btn" id="b-tf-xls">${ico('bajar')} Descargar Excel</button></div>
+      ${sem ? `<div class="row wrap tf-par" style="gap:14px" data-tf-par>
+        ${fld('Factor f (todos los sectores)', 'programa.factor233', { step: 0.05, min: 0.1, max: 5, ph: '1', help: 'Riega cuando el déficit acumulado alcanza f veces la ETc máxima diaria de la semana. 1,0 = la planilla; menos de 1 riega más seguido y menos por vez (más cómodo para el suelo), más de 1 espacia los riegos.' })}
+        ${fld('Factor f de este sector', 'programa.factorSec233.' + sec.id, { step: 0.05, min: 0.1, max: 5, ph: n0(D.factorDe({ factor233: prog().factor233 }, ''), 2), help: 'Opcional. Si lo dejas vacío, este sector usa el factor de todos los sectores.' })}
+        ${fld('Intervalo mínimo entre riegos (días)', 'programa.intMin233', { step: 1, min: 1, ph: 'sin límite', help: 'Opcional. No se riega antes de esta cantidad de días desde el último riego, aunque el déficit ya alcance el umbral.' })}
+        ${fld('Intervalo máximo entre riegos (días)', 'programa.intMax233', { step: 1, min: 1, ph: 'sin límite', help: 'Opcional. Se riega al cumplirse esta cantidad de días desde el último riego, aunque el déficit no alcance el umbral.' })}</div>
+      <p class="muted small">Se riega cuando el déficit acumulado alcanza <b>f × la ETc máxima diaria de la semana</b> (umbral U, en mm, de cada semana en la tabla). Factor de este sector: <b>${n0(sec.factor, 2)}</b>${T.intMin ? ` · intervalo mínimo ${T.intMin} d` : ''}${T.intMax ? ` · intervalo máximo ${T.intMax} d` : ''}.</p>` : ''}
       <p class="small">Equipo: <b>${n0(sec.pp, 2)} mm/h</b> · Ea ${n0(sec.ea, 2)} · CU ${n0(sec.cu, 2)} · Es ${n0(sec.es, 2)} · agua en el perfil a capacidad de campo ${n0(sec.cc, 1)} mm.</p>
-      <div class="tabla-wrap"><table class="tbl compacta tf-tab"><thead><tr><th>Semana</th>${th}</tr></thead><tbody>${filas}</tbody></table></div>
-      <p class="muted small">${crit === 'planilla' ? '<b>Algoritmo de la planilla</b> (diario): ETc = Kc·ETo; el agua del perfil Hw parte en CC y baja cada día en la ETc; si (CC − Hw) ≥ ETc máxima diaria de la semana, se riega y Hw vuelve a CC. <b>Frecuencia</b> = días de la semana / días con riego; <b>tiempo</b> = ETc máxima diaria de la semana / (PP·Ea·CU·Es) (la planilla divide la ETc, no la demanda bruta).' : '<b>Criterio MAD</b>: se riega al bajar del nivel de agotamiento permitido; tiempo = umbral de riego / (PP·Ea·CU·Es).'} Los métodos «supuesto» usan valores por defecto de la planilla (largo de brote por etapa, FI por etapa) porque el sector no tiene datos propios. Esta tabla no cambia el plan de la semana de arriba: es la referencia de la planilla por método.</p></div>`;
+      ${ms.length ? `<div class="tabla-wrap"><table class="tbl compacta tf-tab"><thead><tr><th>Semana</th>${th}</tr></thead><tbody>${filas}</tbody></table></div>
+      <details class="small tf-int"><summary>Intervalos entre riegos de la temporada (días: n.º de riegos)</summary><p>${inter}</p></details>` : '<p class="aviso sol small">Todos los métodos están apagados: enciende al menos uno en «Comparador de métodos de demanda».</p>'}
+      <p class="muted small">${crit === 'semanal' ? '<b>Algoritmo «Planilla · semana completa»</b> (diario): ETc = Kc·ETo; el agua del perfil Hw parte en CC (primer día o GDD acumulado = 0 → lleno, «RIEGO») y cada día baja en la ETc (Hw = Hw anterior − ETc); si (CC − Hw) ≥ U de esa semana, con U = f · ETc máxima diaria de los 7 días de la semana, se riega y Hw vuelve a CC («RIEGO»); si no, «NO RIEGO». Los empates exactos se resuelven siempre regando (tolerancia 1e‑9 mm). <b>Frecuencia</b> = días de la semana / días con riego; <b>tiempo</b> = ETc máxima de la semana / (PP·Ea·CU·Es), igual que la planilla.' : crit === 'planilla' ? '<b>Planilla exacta</b> (diario, para validar): ETc = Kc·ETo; el agua del perfil Hw parte en CC y baja cada día en la ETc; si (CC − Hw) ≥ ETc máxima diaria de la ventana de la planilla, se riega y Hw vuelve a CC. <b>Frecuencia</b> = días de la semana / días con riego; <b>tiempo</b> = ETc máxima diaria de la semana / (PP·Ea·CU·Es).' : '<b>Criterio MAD</b>: se riega al bajar del nivel de agotamiento permitido; tiempo = umbral de riego / (PP·Ea·CU·Es).'} Los métodos «supuesto» usan valores por defecto de la planilla (largo de brote por etapa, FI por etapa) porque el sector no tiene datos propios. Esta tabla no cambia el plan de la semana de arriba: es la referencia por método.</p></div>`;
   }
   function tfEnlazar(box) {
     A.enlazar(box, null, () => { A.cambio(); });
     const s = $('[data-tf-sec]', box); if (s) s.onchange = () => { A.temp.tf233 = s.value; pintarProg(); };
     const x = $('#b-tf-xls', box); if (x) x.onclick = () => {
-      const r = tablaTF(); if (!r) return; const sec = r.T.sectores.find(q => q.id === A.temp.tf233), ms = ['tabla', 'ndvi', 'iaf', 'fi'];
-      const fil = [['Semana', 'Inicio'].concat(...ms.map(m => [NOM[m] + ' frecuencia (días)', NOM[m] + ' tiempo por riego (h)']))];
-      A.R.semanas.forEach((w, i) => fil.push([w.label, w.inicio].concat(...ms.map(m => { const q = sec.metodos[m] && sec.metodos[m].semanas.find(z => z.sem === i + 1); return [q && q.frecuencia != null ? +q.frecuencia.toFixed(2) : '', q && q.tiempo != null ? +q.tiempo.toFixed(3) : '']; }))));
+      const r = tablaTF(); if (!r) return; const sec = r.T.sectores.find(q => q.id === A.temp.tf233), ms = activos();
+      const fil = [['Semana', 'Inicio'].concat(...ms.map(m => [NOM[m] + ' frecuencia (días)', NOM[m] + ' tiempo por riego (h)', NOM[m] + ' umbral U (mm)']))];
+      A.R.semanas.forEach((w, i) => fil.push([w.label, w.inicio].concat(...ms.map(m => { const q = sec.metodos[m] && sec.metodos[m].semanas.find(z => z.sem === i + 1); return [q && q.frecuencia != null ? +q.frecuencia.toFixed(2) : '', q && q.tiempo != null ? +q.tiempo.toFixed(3) : '', q && q.umbral != null ? +q.umbral.toFixed(2) : '']; }))));
       root.IO.exportXLSX(`Tiempo_frecuencia_${sec.nombre.replace(/\W+/g, '_')}.xlsx`, { 'Tiempo y frecuencia': fil });
     };
   }
+
+  /* ---------- 5b) v2.34 · Comparador de los 4 métodos de demanda (Programa y Demanda) ---------- */
+  function cmpDatos() {
+    const r = tablaTF(); if (!r) return null; const { ev, T } = r, rec = {}; ev.sectores.forEach(x => { rec[x.id] = x.metodo; });
+    return { ev, T, C: D.compararMetodos(T, { activos: activos(), oferta: A.R.of, recomendados: rec, recomendadoFinca: ev.finca ? ev.finca.metodo : null }) };
+  }
+  const VOL = v => n0(v) + ' m³';
+  function cmpHtml(pref) {
+    const d = cmpDatos(); if (!d) return ''; const { C } = d, R = A.R;
+    if (!A.temp.cmp233 || (A.temp.cmp233 !== 'todos' && !C.sectores.some(x => x.id === A.temp.cmp233))) A.temp.cmp233 = 'todos';
+    const sid = A.temp.cmp233, fin = sid === 'todos', U = fin ? C.finca : C.sectores.find(x => x.id === sid), rec = fin ? C.finca.recomendado : U.recomendado, ms = C.activos;
+    const sw = MS4.map(m => `<label class="chk cmp-sw"><input type="checkbox" data-cmp-m="${m}" ${ms.includes(m) ? 'checked' : ''}><span><i class="sw" style="background:${COLOR_M[m]}"></i>${NOM[m]}${m === rec ? ' <span class="chip verde sm">recomendado</span>' : ''}</span></label>`).join('');
+    const sel = `<label class="fld inline"><span>Mostrar</span><select data-cmp-sec><option value="todos" ${fin ? 'selected' : ''}>Toda la finca (suma de sectores)</option>${C.sectores.map(x => `<option value="${esc(x.id)}" ${x.id === sid ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select></label>`;
+    if (!ms.length) return `<div class="cmp233" data-cmp233><div class="row wrap" style="gap:14px"><div class="cmp-sws" role="group" aria-label="Métodos a comparar">${sw}</div>${sel}</div><p class="aviso sol small">Enciende al menos un método para compararlos.</p></div>`;
+    const th = ms.map(m => `<th class="${m === rec ? 'tf-rec' : ''}">${NOM[m]}${m === rec ? '<br><span class="chip verde sm">recomendado</span>' : ''}</th>`).join('');
+    const filas = R.semanas.map((w, i) => `<tr class="${i === d.ev.semana ? 'tf-hoy' : ''}"><td>${w.label}<small>${esc(E.fmtCorta(w.inicio))}${i === d.ev.semana ? ' · hoy' : ''}</small></td><td>${n0((U.oferta ? U.oferta[i] : 0))} m³</td>${ms.map(m => { const x = U.metodos[m] && U.metodos[m].semanas[i]; if (!x) return '<td>–</td>';
+      return `<td class="${m === rec ? 'tf-rec' : ''}">${fin ? `<b>${n0(x.riegos)}</b> riegos · ${x.tiempo ? hm(x.tiempo) : '–'} h prom.` : `${fFrec(x.frecuencia)} · <b>${n0(x.riegos)}</b> riegos<br>${x.tiempo == null ? '–' : hm(x.tiempo)} h por riego`}<small>${mmTxt(x.laminaMm)} · ${VOL(x.volM3)}</small><small>ETc ${mmTxt(x.etcMm)}</small></td>`; }).join('')}</tr>`).join('');
+    const tot = ms.map(m => { const t = U.metodos[m] && U.metodos[m].total; return t ? `<tr class="${m === rec ? 'dec-sel' : ''}"><td><i class="sw" style="background:${COLOR_M[m]}"></i><b>${NOM[m]}</b>${m === rec ? ' <span class="chip verde sm">recomendado</span>' : ''}</td><td>${mmTxt(t.etcMm)}</td><td>${mmTxt(t.laminaMm)}</td><td>${VOL(t.volM3)}</td><td>${n0(t.riegos)}</td><td>${n0(t.horas, 0)} h</td></tr>` : ''; }).join('');
+    const ofTot = sum2(U.oferta || []);
+    return `<div class="cmp233" data-cmp233>
+      <div class="row wrap" style="gap:14px"><div class="cmp-sws" role="group" aria-label="Métodos a comparar">${sw}</div>${sel}</div>
+      <p class="muted small">Enciende o apaga cada método: al apagarlo desaparece de la tabla de tiempo y frecuencia, de los gráficos y de los totales (se recuerda en el proyecto). El método «recomendado» es el que elige el algoritmo de decisión según el agua disponible.</p>
+      <h4>Tiempo de riego por semana (h por riego)</h4><div class="chart-box" data-cmp-g="t" role="img" aria-label="Tiempo de riego por semana y método"></div>
+      <h4>Agua semanal (m³) y oferta disponible</h4><div class="chart-box" data-cmp-g="v" role="img" aria-label="Agua semanal por método y oferta"></div>
+      <h4>Totales de temporada · ${fin ? 'toda la finca' : esc(U.nombre)}</h4>
+      <div class="tabla-wrap"><table class="tbl compacta cmp-tot"><thead><tr><th>Método</th><th>ETc de la temporada</th><th>Lámina aplicada</th><th>Volumen</th><th>Riegos</th><th>Horas de riego</th></tr></thead><tbody>${tot}</tbody><tfoot><tr><td><b>Oferta disponible</b> (canal + pozo${fin ? '' : ', por superficie'})</td><td colspan="5">${VOL(ofTot)}</td></tr></tfoot></table></div>
+      <h4>Por semana · ${fin ? 'toda la finca' : esc(U.nombre)}</h4>
+      <div class="tabla-wrap"><table class="tbl compacta tf-tab"><thead><tr><th>Semana</th><th>Oferta</th>${th}</tr></thead><tbody>${filas}</tbody></table></div>
+      <p class="muted small">Por método y semana: frecuencia (cada X días) y riegos; tiempo = ETc máxima de la semana / (PP·Ea·CU·Es); lámina = riegos × tiempo × PP (mm brutos aplicados); volumen = lámina × superficie; ETc = suma de la semana (mm) con el Kc de cada método. ${fin ? 'En «toda la finca» los volúmenes y riegos se suman y el tiempo, la lámina y la ETc son promedios (ponderados por superficie en lámina y ETc).' : ''} La oferta se reparte por superficie. Criterio de riego: ${esc(D.CRITERIOS[d.T.criterio])}.</p></div>`;
+  }
+  const sum2 = a => a.reduce((x, y) => x + (+y || 0), 0);
+  function cmpGraficos(box) {
+    const d = cmpDatos(); const Ch = root.Charts; if (!d || !Ch) return; const { C } = d, R = A.R, fin = A.temp.cmp233 === 'todos', U = fin ? C.finca : C.sectores.find(x => x.id === A.temp.cmp233) || C.finca, rec = fin ? C.finca.recomendado : U.recomendado;
+    const x = R.semanas.map(w => w.label), nom = m => NOM[m] + (m === rec ? ' ★' : '');
+    const gt = $('[data-cmp-g="t"]', box), gv = $('[data-cmp-g="v"]', box);
+    if (gt) Ch.chart(gt, { x, height: 250, yLabel: 'h por riego', series: C.activos.filter(m => U.metodos[m]).map(m => ({ name: nom(m), type: 'line', color: COLOR_M[m], values: U.metodos[m].semanas.map(q => q.tiempo == null ? NaN : q.tiempo) })), legend: true });
+    if (gv) Ch.chart(gv, { x, height: 250, yLabel: 'm³ por semana', series: C.activos.filter(m => U.metodos[m]).map(m => ({ name: nom(m), type: 'line', color: COLOR_M[m], values: U.metodos[m].semanas.map(q => q.volM3) })).concat([{ name: 'Oferta disponible', type: 'line', color: '#c2410c', dash: '6 4', values: U.oferta || [] }]), legend: true });
+  }
+  function cmpEnlazar(box) {
+    $$('[data-cmp-m]', box).forEach(c => c.onchange = () => { const a = prog().activos233 = prog().activos233 || {}; a[c.dataset.cmpM] = c.checked; A.cambio(); repintarTodo(); });
+    const s = $('[data-cmp-sec]', box); if (s) s.onchange = () => { A.temp.cmp233 = s.value; repintarTodo(); };
+  }
+  function mkCmp(el, id, titulo) {
+    let c = el.querySelector('#' + id); if (!c) { c = document.createElement('section'); c.className = 'card'; c.id = id; }
+    if (!enfocado(c)) { try { c.innerHTML = `<div class="card-h"><h3>${titulo}</h3></div>` + (A.R && A.P.sectores.length ? cmpHtml(id) : ''); cmpEnlazar(c); cmpGraficos(c); } catch (e) { console.error(e); c.innerHTML = ''; } }
+    return c;
+  }
+  const T_CMP = 'Comparador de métodos de demanda (Tabulado · IAF · NDVI · FI)';
+  function repintarTodo() { const el = $('#view'); if (!el) return; if (A.vista === 'programa') pintarProg(el); else if (A.vista === 'demanda') { mkCmp(el, 'cmpd233', T_CMP); const t = el.querySelector('#tfd233'); if (t) mkTf(el, 'tfd233', 'Programa: tiempo y frecuencia de riego (método recomendado)', 2); } }
 
   /* ---------- 6) Fuente de los riegos ---------- */
   function fuenteHtml() {
@@ -139,9 +205,11 @@
   }
   function pintarProg(el) {
     el = el || $('#view'); if (!el || A.vista !== 'programa' || !A.R || !A.P.sectores.length) return;
-    let a = $('#tf233', el), b = $('#fte233', el);
-    if (!a) { const ref = $('[data-out="semana"]', el); if (!ref) return; ref.insertAdjacentHTML('afterend', `<section class="card" id="tf233"></section><section class="card" id="fte233"></section>`); a = $('#tf233', el); b = $('#fte233', el); }
+    let a = $('#tf233', el), b = $('#fte233', el), c = $('#cmp233', el);
+    if (!a) { const ref = $('[data-out="semana"]', el); if (!ref) return; ref.insertAdjacentHTML('afterend', `<section class="card" id="tf233"></section><section class="card" id="cmp233"></section><section class="card" id="fte233"></section>`); a = $('#tf233', el); b = $('#fte233', el); c = $('#cmp233', el); }
+    else if (!c) { a.insertAdjacentHTML('afterend', '<section class="card" id="cmp233"></section>'); c = $('#cmp233', el); }
     if (!enfocado(a)) { try { a.innerHTML = `<div class="card-h"><h3>Tiempo y frecuencia de riego por método</h3></div>` + tfHtml(); tfEnlazar(a); } catch (e) { console.error(e); a.innerHTML = ''; } }
+    mkCmp(el, 'cmp233', T_CMP);
     if (!enfocado(b)) { try { b.innerHTML = `<div class="card-h"><h3>Fuente de los riegos</h3></div>` + fuenteHtml(); fuenteEnlazar(b); } catch (e) { console.error(e); b.innerHTML = ''; } }
   }
   ['render', 'salidas'].forEach(m => env('programa', m, function (el) { pintarProg(el); }));
@@ -246,10 +314,11 @@
     const dyo = hCard(el, /^Demanda y oferta de la temporada/), dist = hCard(el, /^Distribución de la demanda/), kcs = hCard(el, /^Kc de cada sector/);
     let kcp = hCard(el, /^Kc que usa el programa/);
     if (kcp && !kcp.closest('details') && U.plegable) { const d = U.plegable('Detalle: Kc que usa el programa de riego', [kcp], false, 'det233'); kcp = d || kcp; }
-    colocar(guia, [tf, estr, reco, sel, feno, dyo, dist, kcs, kcp]);
+    const cmpd = mkCmp(el, 'cmpd233', T_CMP);
+    colocar(guia, [tf, cmpd, estr, reco, sel, feno, dyo, dist, kcs, kcp]);
   }
   env('demanda', 'render', function (el) { ordenarDemanda(el); });
-  env('demanda', 'salidas', function (el) { const t = el.querySelector('#tfd233'); if (t) mkTf(el, 'tfd233', 'Programa: tiempo y frecuencia de riego (método recomendado)', 2); });
+  env('demanda', 'salidas', function (el) { const t = el.querySelector('#tfd233'); if (t) mkTf(el, 'tfd233', 'Programa: tiempo y frecuencia de riego (método recomendado)', 2); if (el.querySelector('#cmpd233')) mkCmp(el, 'cmpd233', T_CMP); });
 
   /* recomendaciones priorizadas por impacto en agua y producción, con cifras */
   const PESO_REC = { alerta: 0, atencion: 1, idea: 2, info: 3, bien: 4 };

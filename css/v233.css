@@ -49,3 +49,16 @@ input.campo233-in:placeholder-shown, .campo233 input:placeholder-shown { border-
   .din233 .grid3 { grid-template-columns: 1fr; }
   .dec233 .dec-top { grid-template-columns: 1fr; }
 }
+
+/* v2.34 · comparador de métodos y criterio «Planilla · semana completa» */
+.cmp233 .cmp-sws { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.cmp233 .cmp-sw { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+.cmp233 .cmp-sw input { width: 20px; height: 20px; }
+.cmp233 .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: middle; }
+.cmp233 .chart-box { width: 100%; min-height: 250px; }
+.cmp233 h4 { margin: 16px 0 6px; }
+.cmp233 td small { display: block; color: var(--muted); }
+.tf233 .tf-u { color: var(--muted); }
+.tf233 .tf-par .fld { min-width: 150px; max-width: 220px; }
+.tf233 .tf-int { margin: 6px 0; }
+@media (max-width: 480px) { .cmp233 .cmp-sws { flex-direction: column; align-items: flex-start; } }
