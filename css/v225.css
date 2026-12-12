@@ -3,3 +3,8 @@
 .pr-tab td, .pr-tab th { white-space: nowrap; }
 #card-pronostico .aviso { margin: 8px 0; }
 #card-pronostico .aviso svg.ico { width: 1.1em; height: 1.1em; vertical-align: -0.15em; }
+/* comparar */
+.cmp-tab td:nth-child(n+2), .cmp-tab th:nth-child(n+2) { text-align: right; white-space: nowrap; }
+.cmp-bien { color: var(--ok-t); font-weight: 700; }
+.cmp-mal { color: var(--coral); font-weight: 700; }
+#card-comparar .fgrid { margin-bottom: 8px; }

@@ -34,6 +34,7 @@ Cruza la **oferta hídrica** (acciones de agua, prorrata o desmarque, eficiencia
 | Reporte de temporada | Página imprimible/PDF en Balance → Reportes con finca, sectores, oferta, demanda, plan vs aplicado, déficit, histórico y zonas. |
 | Visita a terreno | Modo celular con mapa del sector, puntos de muestreo, «Ir al punto» y formulario rápido (brote, Ψ xilema, observación, foto < 500 KB) al cuaderno. |
 | Pronóstico en el programa | Pronóstico de 7 días (Open‑Meteo) en Programa: ETo pronosticada vs promedio, lluvia y lluvia efectiva, aviso «viene lluvia de X mm el día Y: considera postergar o reducir el riego del Sector N» y «Ajustar plan con el pronóstico» (solo semana en curso y siguiente; el plan original queda guardado y se puede volver). |
+| Comparar | En Balance: dos fincas tuyas o dos temporadas de una finca lado a lado (oferta, demanda total y por método, aplicado, déficit, NDVI medio, rendimiento, productividad del agua kg/m³), con diferencias en %, gráfico y una frase de lectura. |
 | Histórico | Compara los riegos reales con la propuesta: déficit acumulado, reducción en mm y % y prueba t pareada. |
 
 ---

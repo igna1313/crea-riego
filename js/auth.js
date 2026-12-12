@@ -228,7 +228,9 @@
       return { donde: 'nube', rev };
     } catch (e) { if (e.code === 'conflicto') throw e; throw traducir(e); }
   }
-  async function cargar(id) {
+  /** op.soloLeer: abre la finca para consultarla (comparar) sin cambiar la finca activa, el rol, la versión ni la última finca del perfil */
+  async function cargar(id, op) {
+    const solo = !!(op && op.soloLeer);
     if (nube()) {
       try {
         const ref = refF(id), d = await ref.get();
@@ -236,6 +238,7 @@
           const x = d.data(); let s = '';
           for (let i = 0; i < (x.partes || 1); i++) { const p = await ref.collection('partes').doc(String(i)).get(); if (!p.exists) throw new Error('Datos incompletos en la nube'); s += p.data().d; }
           const P = JSON.parse(s); P.id = id;
+          if (solo) return P;
           estado.rol = x.miembros[user.uid] || 'lector'; estado.rev = x.rev; estado.fid = id; estado.pendBit = [];
           P._rol = estado.rol; await lput('proyectos', id, JSON.parse(JSON.stringify(P)));
           await lput('meta', 'ultimo:' + dueno(), id);
@@ -245,6 +248,7 @@
       } catch (e) { console.warn('Nube no disponible, usando copia local', e); }
     }
     const P = await lget('proyectos', id);
+    if (P && solo) return P;
     if (P) { estado.rol = P._rol || 'dueno'; estado.fid = id; if (!nube()) estado.rev = null; }
     return P;
   }

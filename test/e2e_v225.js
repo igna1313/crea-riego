@@ -19,6 +19,15 @@ async function recorrido(ancho, alto) {
     await p.evaluate(() => document.querySelector('#card-pronostico').scrollIntoView()); await cap('f2_ajustado');
     await p.click('[data-pr-vol]'); await p.waitForSelector('[data-pr-aplicado]', { state: 'detached' }); assert.strictEqual(await p.evaluate(() => Object.keys(APP.P.programa.ajustes || {}).length), antes, 'volver al plan original');
   } else console.log('(hoy está fuera de la temporada de la finca de ejemplo: se omite el ajuste)');
+  // F5 · comparar temporadas y fincas
+  await p.evaluate(() => APP.ir('balance')); await p.waitForSelector('#card-comparar'); await p.waitForSelector('[data-cmp-a] option', { state: 'attached' });
+  await p.evaluate(() => document.querySelector('#card-comparar').scrollIntoView()); await p.click('[data-cmp-go]'); await p.waitForSelector('[data-cmp-lectura]', { timeout: 20000 });
+  assert(await p.$('[data-cmp-ch] svg'), 'hay gráfico'); assert((await p.$$('tr[data-cmp]')).length >= 8, 'hay tabla'); await cap('f5_comparar_temporadas');
+  await p.evaluate(async () => { const Q = JSON.parse(JSON.stringify(APP.P)); Q.id = 'otra_finca'; Q.finca.nombre = 'Finca B'; Q.oferta.acciones = 15; await Auth.guardar(Q); Auth.nueva(APP.P); });
+  await p.evaluate(() => APP.ir('balance')); await p.waitForSelector('#card-comparar'); await p.selectOption('[data-cmp-modo]', 'finca'); await p.waitForFunction(() => document.querySelectorAll('[data-cmp-b] option').length >= 2);
+  await p.click('[data-cmp-go]'); await p.waitForFunction(() => /Finca B/.test((document.querySelector('[data-cmp-lectura]') || {}).textContent || ''), null, { timeout: 30000 });
+  await p.evaluate(() => document.querySelector('#card-comparar').scrollIntoView()); await cap('f5_comparar_fincas');
+  assert.strictEqual(await p.evaluate(() => APP.P.id !== 'otra_finca' && Auth.estado.fid === APP.P.id), true, 'comparar no cambia la finca activa');
   await t.cerrar(); return t.errs;
 }
 (async () => {
