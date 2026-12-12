@@ -156,7 +156,7 @@
       $$('[data-f]', el).forEach(i => i.onchange = () => { F[i.dataset.f] = i.value; this.render(el); });
       const b = $('#b-reg'); if (b) b.onclick = async () => { const r = await formulario(); if (!r) return; agregar(r); this.render(el); toast('Registro guardado'); };
       $$('[data-redit]', el).forEach(x => x.onclick = async () => { const prev = P.registros.find(r => r.id === x.dataset.redit); const r = await formulario(prev); if (!r) return; Object.assign(r, { id: prev.id, creado: prev.creado, u: prev.u, uid: prev.uid, editado: new Date().toISOString(), editadoPor: quien().u }); P.registros[P.registros.indexOf(prev)] = r; A.bitacora('Cuaderno', 'Editó: ' + resumenReg(r, P)); A.cambio(); this.render(el); });
-      $$('[data-rdel]', el).forEach(x => x.onclick = async () => { const r = P.registros.find(q => q.id === x.dataset.rdel); if (!await confirmar(`¿Eliminar el registro <b>${esc(resumenReg(r, P))}</b>?`, 'Eliminar')) return; P.registros = P.registros.filter(q => q !== r); A.bitacora('Cuaderno', 'Eliminó: ' + resumenReg(r, P)); A.cambio(); this.render(el); });
+      $$('[data-rdel]', el).forEach(x => x.onclick = () => { const r = P.registros.find(q => q.id === x.dataset.rdel); if (!r) return; const res = resumenReg(r, P); A.eliminar220({ texto: `¿Eliminar el registro <b>${esc(res)}</b>?`, msg: 'Registro eliminado', bit: 'Eliminó: ' + res, zona: 'Cuaderno', hacer: () => { P.registros = P.registros.filter(q => q !== r); }, render: () => this.render(el) }); });
       $('#b-reg-xls').onclick = () => exportarRegistros(lst);
       this.resumen(el);
     },

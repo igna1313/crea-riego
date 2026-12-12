@@ -4,6 +4,8 @@
   const A = root.APP, E = root.Engine, C = root.Charts, Geo = root.Geo, IO = root.IO, K = root.KML, S = root.Estado;
   const { $, $$, esc, n0, ico, toast, card, cab, pedirArchivo, COL } = A;
   const RES = 10, SIGMA_CEM = 1.2; // σ = 12 m sobre la grilla de 10 m
+  /** Tras importar (desde Suelo o desde Vigor + CEM) se vuelve a dibujar la vista en que se está */
+  const redibujar = () => { const v = A.vista === 'vigorcem' ? A.vistas.vigorcem : A.vistas.suelo; v.render($('#view')); };
   const esPorClases = c => c.origen === 'clases' || !!c.porClases;
 
   /* ---------- Datos ---------- */
@@ -112,6 +114,14 @@
     };
   };
 
+  /** Para cada píxel de la grilla base ({epsg, pix}) devuelve el índice del píxel más cercano (≤ 1,2 píxeles) del mapa satelital m, o -1 */
+  A.indicePixeles = async function (base, m) {
+    await Geo.ensureProj4();
+    const mismo = +m.epsg === +base.epsg, pr = mismo ? null : [Geo.projector(base.epsg), Geo.projector(m.epsg)];
+    const key = (x, y) => Math.round(x / m.res) * 1e7 + Math.round(y / m.res), idx = new Map(); m.pix.forEach((p, i) => idx.set(key(p[0], p[1]), i));
+    const buscar = (x, y) => { if (pr) { const [lo, la] = pr[0].inv(x, y); [x, y] = pr[1].fwd(lo, la); } let best = -1, bd = Infinity; for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) { const i = idx.get(key(x + dx * m.res, y + dy * m.res)); if (i == null) continue; const d = (m.pix[i][0] - x) ** 2 + (m.pix[i][1] - y) ** 2; if (d < bd) { bd = d; best = i; } } return bd <= (m.res * 1.2) ** 2 ? best : -1; };
+    return base.pix.map(p => buscar(p[0], p[1]));
+  };
   /* ---------- Zonas de manejo por píxel (CEM + índices), k por silueta ---------- */
   async function zonasManejo(vars) {
     const P = A.P, g = P.cem.grilla, f = A.ultimaFechaMapa(), m = f && P.ndvi.mapas[f];
@@ -123,11 +133,7 @@
     vars.filter(v => v.startsWith('c:')).forEach(v => { const id = v.slice(2), c = capas().find(x => x.id === id); if (g && g.vals[id]) { cols.push(g.vals[id]); nombres.push('CEM ' + c.nombre); } });
     const ivs = vars.filter(v => v.startsWith('i:')).map(v => v.slice(2));
     if (ivs.length && m) {
-      await Geo.ensureProj4();
-      const mismo = +m.epsg === +base.epsg, pr = mismo ? null : [Geo.projector(base.epsg), Geo.projector(m.epsg)];
-      const key = (x, y) => Math.round(x / m.res) * 1e7 + Math.round(y / m.res), idx = new Map(); m.pix.forEach((p, i) => idx.set(key(p[0], p[1]), i));
-      const buscar = (x, y) => { if (pr) { const [lo, la] = pr[0].inv(x, y); [x, y] = pr[1].fwd(lo, la); } let best = -1, bd = Infinity; for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) { const i = idx.get(key(x + dx * m.res, y + dy * m.res)); if (i == null) continue; const d = (m.pix[i][0] - x) ** 2 + (m.pix[i][1] - y) ** 2; if (d < bd) { bd = d; best = i; } } return bd <= (m.res * 1.2) ** 2 ? best : -1; };
-      const mapa = base.pix.map(p => buscar(p[0], p[1]));
+      const mapa = await A.indicePixeles(base, m);
       ivs.forEach(k => { const arr = k === 'ndvi' ? m.pix.map(p => p[2]) : m.ind && m.ind[k]; if (!arr) return; cols.push(mapa.map(i => i >= 0 ? arr[i] : null)); nombres.push(E.INDICES[k].nombre + ' ' + f); });
     }
     if (!cols.length) throw new Error('Elige al menos una variable');
@@ -143,6 +149,7 @@
   A.zonasManejo = zonasManejo;
 
   /* ---------- Importación ---------- */
+  A.cemImportar = { puntos: () => importarPuntos(), kmz: () => importarKMZ(), raster: () => importarRaster() }; // se reutilizan en la pestaña «Vigor + CEM»
   async function importarPuntos() {
     const f = await pedirArchivo('.csv,.txt,.xlsx,.xls'); if (!f) return;
     const t = await IO.readTable(f);
@@ -354,7 +361,7 @@
     if (guardada) ref.url = url; else { A.temp.refUrl = A.temp.refUrl || {}; A.temp.refUrl[id] = url; }
     P.cem.refs.push(ref);
     if (A.bitacora) A.bitacora('suelo', `Agregó imagen de referencia «${nombre}»`);
-    A.cambio(); A.vistas.suelo.render($('#view'));
+    A.cambio(); redibujar();
     if (!silencio) toast(guardada ? `Imagen «${nombre}» agregada al mapa` : `Imagen «${nombre}» agregada solo para esta sesión (pesa más de 2 MB y no se guarda en el proyecto)`, guardada ? '' : 'error');
   }
   let lyRefs = null;
@@ -377,7 +384,7 @@
     await construir();
     A.temp.fuenteMapa = 'cem'; A.temp.cemSel = id; A.temp.verCapa = 'valores';
     if (A.bitacora) A.bitacora('suelo', `Importó capa de CEM «${c.nombre}» (${c.puntos.length} puntos, ${c.origen})`);
-    A.cambio(); A.vistas.suelo.render($('#view'));
+    A.cambio(); redibujar();
     const r = c.resumen || {}; toast(`Capa «${c.nombre}» importada: ${n0(r.dentro != null ? r.dentro : c.puntos.length)} puntos en sectores${r.fuera ? ` (${n0(r.fuera)} fuera)` : ''}`);
     return true;
   }
@@ -448,7 +455,7 @@
     // 3) puntos de referencia
     refs.forEach((g, i) => { if (!cfg.refs[i]) return; const n = A.puntosRefAgregar ? A.puntosRefAgregar(g.nombre, g.pms.map(p => ({ nombre: p.nombre, lon: p.puntos[0][0], lat: p.puntos[0][1], props: p.campos })), g.campoNumeracion) : 0; T.refs = (T.refs || 0) + n; });
     T.total = performance.now() - T.t0;
-    A.cambio(); A.vistas.suelo.render($('#view'));
+    A.cambio(); redibujar();
     toast(`Importado: ${nuevos.length ? nuevos.length + ' sectores nuevos' : ''}${act.length ? ', ' + act.length + ' actualizados' : ''}${T.capasHechas.length ? ' · ' + T.capasHechas.length + ' capas de CEM' : ''}${T.refs ? ' · ' + T.refs + ' puntos de referencia' : ''}`);
   }
   const claveSectorTxt = t => K.claveSector(t);
@@ -476,9 +483,10 @@
       if (!cs.length) o.innerHTML = card('', `<div class="vacio">${ico('suelo', 'xl')}<h3>Sin datos de CEM</h3><p>Importa puntos (CSV o Excel con coordenadas lat/lon o UTM y el valor, o con sector y valor), un mapa KMZ/KML (puntos, polígonos por clases o imagen) o un GeoTIFF ya interpolado. Puedes cargar varias capas, por ejemplo CEa superficial (0–75 cm) y profunda (0–150 cm). Si no tienes CEM, las zonas se forman con los índices satelitales y la variedad.</p></div>`);
       else {
         const g = P.cem.grilla;
-        o.innerHTML = card('Capas de suelo', `<div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Capa</th><th>Origen</th><th>Fecha</th><th>Puntos</th><th>Mín · media · máx</th><th>Segmentos del campo (k · silueta)</th><th></th></tr></thead><tbody>${cs.map(c => { const vs = g && g.vals[c.id] ? g.vals[c.id].filter(v => v != null) : []; const cg = P.cem.campoGr[c.id]; return `<tr><td><b>${esc(c.nombre)}</b> <small class="muted">${esc(c.unidad || '')}</small></td><td>${esc(origenTxt(c))}${c.claseRelativa ? ' <span class="chip sm">clase relativa</span>' : c.porClases ? ' <span class="chip sm">por clases</span>' : ''}${c.valorUnico ? ' <span class="chip sm">valor único</span>' : ''}</td><td>${esc(c.fecha || '–')}</td><td>${n0(c.puntos.length)}</td><td>${vs.length ? `${n0(Math.min(...vs), 1)} · ${n0(E.mean(vs), 1)} · ${n0(Math.max(...vs), 1)}` : '<span class="muted">sin valores en los sectores</span>'}</td><td>${cg ? `k=${cg.k} · S ${n0(cg.silueta, 2)}` : '–'}</td><td><button class="icon-btn" data-cdel="${esc(c.id)}" title="Eliminar capa">${ico('basura')}</button></td></tr>`; }).join('')}</tbody></table></div>
+        o.innerHTML = card('Capas de suelo', `<div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Capa</th><th>Origen</th><th>Fecha</th><th>Puntos</th><th>Mín · media · máx</th><th>Segmentos del campo (k · silueta)</th><th></th></tr></thead><tbody>${cs.map(c => { const vs = g && g.vals[c.id] ? g.vals[c.id].filter(v => v != null) : []; const cg = P.cem.campoGr[c.id]; return `<tr><td><b>${esc(c.nombre)}</b> <small class="muted">${esc(c.unidad || '')}</small></td><td>${esc(origenTxt(c))}${c.claseRelativa ? ' <span class="chip sm">clase relativa</span>' : c.porClases ? ' <span class="chip sm">por clases</span>' : ''}${c.valorUnico ? ' <span class="chip sm">valor único</span>' : ''}</td><td>${esc(c.fecha || '–')}</td><td>${n0(c.puntos.length)}</td><td>${vs.length ? `${n0(Math.min(...vs), 1)} · ${n0(E.mean(vs), 1)} · ${n0(Math.max(...vs), 1)}` : '<span class="muted">sin valores en los sectores</span>'}</td><td>${cg ? `k=${cg.k} · S ${n0(cg.silueta, 2)}` : '–'}</td><td><span class="ed-acc"><button class="icon-btn" data-cedit="${esc(c.id)}" title="Editar capa (nombre, unidad, fecha)" aria-label="Editar capa ${esc(c.nombre)}">${ico('editar')}</button><button class="icon-btn" data-cdel="${esc(c.id)}" title="Eliminar capa" aria-label="Eliminar capa ${esc(c.nombre)}">${ico('basura')}</button></span></td></tr>`; }).join('')}</tbody></table></div>
           <div class="row wrap mt"><button class="btn sm" id="b-cem-rec">Recalcular (si cambiaste sectores)</button><button class="btn sm" id="b-cem-xls">${ico('bajar')} Descargar Excel</button><button class="btn sm" id="b-cem-csv">${ico('bajar')} Grilla 10 m (CSV)</button></div>`);
-        $$('[data-cdel]', o).forEach(b => b.onclick = async () => { const c = cs.find(x => x.id === b.dataset.cdel); if (!await A.confirmar(`¿Eliminar la capa <b>${esc(c.nombre)}</b>?`, 'Eliminar')) return; P.cem.capas = P.cem.capas.filter(x => x !== c); await construir(); if (A.bitacora) A.bitacora('suelo', `Eliminó capa de CEM «${c.nombre}»`); A.cambio(); this.render($('#view')); });
+        $$('[data-cedit]', o).forEach(b => b.onclick = async () => { const c = cs.find(x => x.id === b.dataset.cedit); if (!c) return; const r = await A.pedirCampos(`Editar capa de CEM · ${c.nombre}`, [{ k: 'nombre', label: 'Nombre de la capa', val: c.nombre, max: 40 }, { k: 'unidad', label: 'Unidad', val: c.unidad || '', max: 12 }, { k: 'fecha', label: 'Fecha de la medición', type: 'date', val: c.fecha || '' }, { k: 'profundidad', label: 'Profundidad (texto)', val: c.profundidad || '', max: 20 }]); if (!r) return; const nom = String(r.nombre || '').trim().slice(0, 40); if (!nom) return toast('La capa necesita un nombre', 'error'); if (P.cem.capas.some(x => x !== c && x.nombre === nom)) return toast('Ya hay otra capa con ese nombre', 'error'); const antes = c.nombre; Object.assign(c, { nombre: nom, unidad: String(r.unidad || '').slice(0, 12), fecha: r.fecha || '', profundidad: String(r.profundidad || '').slice(0, 20) }); if (!c.profundidad) delete c.profundidad; if (P.cem.capas[0] === c) { P.cem.campo = c.nombre; P.cem.unidad = c.unidad; } A.temp.vc = null; if (A.bitacora) A.bitacora('suelo', `Editó la capa de CEM «${antes}»${antes !== nom ? ` (ahora «${nom}»)` : ''}`); A.cambio(); this.render($('#view')); toast('Capa actualizada'); });
+        $$('[data-cdel]', o).forEach(b => b.onclick = async () => { const c = cs.find(x => x.id === b.dataset.cdel); if (!c) return; await A.eliminar220({ texto: `¿Eliminar la capa de CEM <b>${esc(c.nombre)}</b>?<br><small>Se recalculan la grilla, los grupos por silueta y las zonas de manejo; también se quitan las zonas por píxel y los puntos de muestreo hechos con esta capa. Podrás deshacerlo unos segundos.</small>`, msg: `Capa «${c.nombre}» eliminada`, bit: `Eliminó capa de CEM «${c.nombre}»`, zona: 'suelo', hacer: async () => { P.cem.capas = P.cem.capas.filter(x => x !== c); if (!P.cem.capas.length) { P.cem.puntos = []; P.cem.grilla = null; } if (A.temp.cemSel === c.id) A.temp.cemSel = null; A.limpiarDerivadosCapa(c); await construir(); }, render: () => this.render($('#view')) }); });
         $('#b-cem-rec').onclick = async () => { await construir(); A.cambio(); this.render($('#view')); toast('Grilla y grupos recalculados'); };
         $('#b-cem-xls').onclick = () => exportarExcel();
         $('#b-cem-csv').onclick = () => exportarCSV();
@@ -504,11 +512,12 @@
     salidasRefs() {
       const P = A.P, o = $('[data-out="refs"]'); if (!o) return;
       const rs = P.cem.refs || []; if (!rs.length) { o.innerHTML = ''; return; }
-      o.innerHTML = card('Imágenes de referencia en el mapa', `<p class="muted small">Imágenes de mapas de CEM (KMZ) mostradas bajo los sectores. No tienen valores: para formar zonas importa puntos o usa una leyenda.</p><div class="tabla-wrap"><table class="tbl compacta"><tbody>${rs.map(r => `<tr><td><label class="chk"><input type="checkbox" data-rver="${esc(r.id)}" ${r.ver ? 'checked' : ''}><span>${esc(r.nombre)}</span></label>${r.guardada ? '' : ' <small class="muted">solo esta sesión (> 2 MB)</small>'}</td><td>Opacidad <input type="range" min="0.1" max="1" step="0.05" value="${r.op}" data-rop="${esc(r.id)}"></td><td><button class="icon-btn" data-rdel="${esc(r.id)}" title="Quitar imagen">${ico('basura')}</button></td></tr>`).join('')}</tbody></table></div>`);
+      o.innerHTML = card('Imágenes de referencia en el mapa', `<p class="muted small">Imágenes de mapas de CEM (KMZ) mostradas bajo los sectores. No tienen valores: para formar zonas importa puntos o usa una leyenda.</p><div class="tabla-wrap"><table class="tbl compacta"><tbody>${rs.map(r => `<tr><td><label class="chk"><input type="checkbox" data-rver="${esc(r.id)}" ${r.ver ? 'checked' : ''}><span>${esc(r.nombre)}</span></label>${r.guardada ? '' : ' <small class="muted">solo esta sesión (> 2 MB)</small>'}</td><td>Opacidad <input type="range" min="0.1" max="1" step="0.05" value="${r.op}" data-rop="${esc(r.id)}"></td><td><span class="ed-acc"><button class="icon-btn" data-redit="${esc(r.id)}" title="Editar nombre de la imagen" aria-label="Editar imagen ${esc(r.nombre)}">${ico('editar')}</button><button class="icon-btn" data-rdel="${esc(r.id)}" title="Quitar imagen" aria-label="Quitar imagen ${esc(r.nombre)}">${ico('basura')}</button></span></td></tr>`).join('')}</tbody></table></div>`);
       $$('[data-rver]', o).forEach(i => i.onchange = () => { rs.find(r => r.id === i.dataset.rver).ver = i.checked; pintarRefs(); A.cambio(); });
       $$('[data-rop]', o).forEach(i => i.oninput = () => { rs.find(r => r.id === i.dataset.rop).op = +i.value; pintarRefs(); });
       $$('[data-rop]', o).forEach(i => i.onchange = () => A.cambio());
-      $$('[data-rdel]', o).forEach(b => b.onclick = () => { P.cem.refs = rs.filter(r => r.id !== b.dataset.rdel); pintarRefs(); A.cambio(); this.salidasRefs(); });
+      $$('[data-redit]', o).forEach(b => b.onclick = async () => { const r = rs.find(x => x.id === b.dataset.redit); if (!r) return; const q = await A.pedirCampos('Editar imagen de referencia', [{ k: 'nombre', label: 'Nombre', val: r.nombre, max: 60 }]); if (!q || !String(q.nombre).trim()) return; r.nombre = String(q.nombre).trim().slice(0, 60); A.cambio(); this.salidasRefs(); toast('Imagen actualizada'); });
+      $$('[data-rdel]', o).forEach(b => b.onclick = () => { const r = rs.find(x => x.id === b.dataset.rdel); if (!r) return; A.eliminar220({ texto: `¿Quitar la imagen de referencia <b>${esc(r.nombre)}</b> del mapa?`, txt: 'Quitar', msg: `Imagen «${r.nombre}» quitada`, bit: `Quitó la imagen de referencia «${r.nombre}»`, zona: 'suelo', hacer: () => { P.cem.refs = rs.filter(x => x !== r); }, render: () => { pintarRefs(); this.salidasRefs(); } }); });
     },
     salidasSector() {
       const P = A.P, o = $('[data-out="sectores"]'); if (!o) return;

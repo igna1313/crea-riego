@@ -89,17 +89,22 @@
         <div class="row wrap mt"><button class="btn primary" id="b-agr-usar">${ico('ok')} Usar estos grupos como grupos de riego</button>${usados ? '<button class="btn" id="b-agr-quitar">Quitar grupos de riego</button>' : ''}<button class="btn" id="b-agr-xls">${ico('bajar')} Descargar Excel</button></div>
         ${usados ? `<p class="muted small">Grupos de riego en uso: ${[...new Set(P.sectores.map(s => s.grupoRiego).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es', { numeric: true })).map(esc).join(', ')}. Se muestran en <a href="#sectores">Sectores de riego</a> y se pueden filtrar en el <a href="#programa">Programa de riego</a> (no cambian los cálculos).</p>` : ''}`);
       if (!r.porVariedad && r.silScores.length) C.chart($('#ch-agrsil', o), { x: r.silScores.map(q => 'k=' + q.k), height: 190, legend: false, series: [{ name: 'Silueta', type: 'bar', color: COL.agua, values: r.silScores.map(q => +q.s.toFixed(3)) }], fmtDec: 3 });
-      $('#b-agr-usar').onclick = () => {
-        P.sectores.forEach(s => { delete s.grupoRiego; }); r.asignacion.forEach(a => { const s = P.sectores.find(x => x.id === a.id); if (s) s.grupoRiego = 'G' + a.grupo; });
-        P.agrupSecUso = { fecha: new Date().toISOString().slice(0, 10), k: r.k, silueta: r.silueta != null ? +r.silueta.toFixed(3) : null };
-        if (A.bitacora) A.bitacora('sectores', `Definió ${r.k} grupos de riego (${r.metodo}, silueta ${r.silueta != null ? n0(r.silueta, 2) : '–'})`);
-        A.cambio(); toast(`${r.k} grupos de riego guardados en los sectores`); this.salidas(el);
-      };
-      const q = $('#b-agr-quitar'); if (q) q.onclick = () => { P.sectores.forEach(s => { delete s.grupoRiego; }); A.temp.grupoProg = ''; A.cambio(); toast('Grupos de riego quitados'); this.salidas(el); };
+      $('#b-agr-usar').onclick = () => { usarGrupos(r); toast(`${r.k} grupos de riego guardados en los sectores`); this.salidas(el); };
+      const q = $('#b-agr-quitar'); if (q) q.onclick = () => { quitarGrupos(); toast('Grupos de riego quitados'); this.salidas(el); };
       $('#b-agr-xls').onclick = () => exportar(r, c);
       dibujarMapa(r, grupoDeSector);
     }
   };
+  /** Guarda el resultado como grupos de riego de los sectores (se reutiliza en la pestaña «Vigor + CEM») */
+  function usarGrupos(r) {
+    const P = A.P;
+    P.sectores.forEach(s => { delete s.grupoRiego; }); r.asignacion.forEach(a => { const s = P.sectores.find(x => x.id === a.id); if (s) s.grupoRiego = 'G' + a.grupo; });
+    P.agrupSecUso = { fecha: new Date().toISOString().slice(0, 10), k: r.k, silueta: r.silueta != null ? +r.silueta.toFixed(3) : null };
+    if (A.bitacora) A.bitacora('sectores', `Definió ${r.k} grupos de riego (${r.metodo}, silueta ${r.silueta != null ? n0(r.silueta, 2) : '–'})`);
+    A.cambio();
+  }
+  function quitarGrupos() { A.P.sectores.forEach(s => { delete s.grupoRiego; }); A.temp.grupoProg = ''; A.cambio(); }
+  A.agruparUsar = usarGrupos; A.agruparQuitar = quitarGrupos;
   async function dibujarMapa(r, gd) {
     const box = $('#agr-mapa'); if (!box) return;
     try {
@@ -117,6 +122,7 @@
       m.fitBounds(grp.getBounds(), { padding: [14, 14], animate: false }); setTimeout(() => { if (A.temp.mapaAgr === m && document.body.contains(box)) m.invalidateSize(); }, 100);
     } catch (e) { console.error(e); box.innerHTML = '<div class="map-load error">No se pudo cargar el mapa.</div>'; }
   }
+  A.agruparMapa = (r, gd) => dibujarMapa(r, gd); A.agruparColor = colorG; A.agruparExportar = (r, c) => exportar(r, c);
   async function exportar(r, c) {
     const P = A.P, cap = capasCEM().find(q => q.id === c.capa), nom = id => (P.sectores.find(s => s.id === id) || {}).nombre || id;
     const gr = [['Grupo', 'Sectores', 'Superficie (ha)', 'Variedad(es)', `${E.INDICES[c.indice].nombre} medio`, `CEM medio${cap ? ' · ' + cap.nombre : ''}`, 'CV medio', 'Kc medio']].concat(r.grupos.map(g => [g.etiqueta, g.nombres.join(', '), g.ha, g.variedades.join(', '), g.vigor ?? '', g.suelo ?? '', g.cv ?? '', g.kc ?? '']));

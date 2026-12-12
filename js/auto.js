@@ -183,6 +183,8 @@
     const c = $('#auto-estado'); if (c) c.textContent = r.t || 'Aún no se ha revisado el catálogo.';
   }
   A.autoUI = ui;
+  /** Activa la actualización automática y revisa el catálogo ahora (botón «Calcular / usar el automático» de Vigor + CEM) */
+  A.autoAhora = function () { const au = memoria(A.P); au.activo = true; A.cambio(); clearTimeout(tReint); T.reint = 0; pasada(); };
   const ETIQ = { ok: ['Calculada', 'verde'], nublada: ['Nublada', 'sol'], error: ['Error de red (se reintenta)', 'coral'], fuera: ['No cubre el campo', ''] };
   async function listaFechas() {
     const P = A.P; if (!P) return; const au = memoria(P);

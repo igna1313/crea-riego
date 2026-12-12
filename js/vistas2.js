@@ -142,11 +142,13 @@
         ${dias.length ? '' : '<div class="aviso sol">Aún no hay datos de clima: la demanda se está calculando con una curva típica del Limarí. Descarga la estación virtual o importa tu estación.</div>'}
         ${card('ETo diaria y grados-día de la temporada', '<div id="ch-eto"></div>')}
         ${card('Resumen mensual', `<div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Mes</th><th>ETo (mm)</th><th>ETo media (mm/d)</th><th>Evap. tranque (mm)</th><th>Precip. (mm)</th><th>T media (°C)</th><th>GDD</th><th>Días reales</th></tr></thead><tbody>${meses.map(m => { const ds = cl.filter(d => E.month(d.fecha) === m); return `<tr><td>${E.MESES[m]}</td><td>${n0(E.sum(ds.map(d => d.eto)))}</td><td>${n0(E.mean(ds.map(d => d.eto)), 2)}</td><td>${n0(E.sum(ds.map(d => d.evap)))}</td><td>${n0(E.sum(ds.map(d => d.pp || 0)), 1)}</td><td>${n0(E.mean(ds.map(d => d.tmed)), 1)}</td><td>${n0(E.sum(ds.map(d => d.gdd || 0)))}</td><td>${ds.filter(d => d.origen.startsWith('real')).length}</td></tr>`; }).join('')}</tbody></table></div>`)}
+        <div id="clima-gestion"></div>
         <div class="row"><button class="btn sm" id="b-climcsv">${ico('bajar')} Descargar clima (CSV)</button>${dias.length ? `<button class="btn sm ghost" id="b-climdel">${ico('basura')} Borrar datos de clima</button>` : ''}</div>`;
       C.chart($('#ch-eto'), { x: cl.map(d => E.fmtCorta(d.fecha)), xFull: cl.map(d => d.fecha + ' · ' + (d.pron ? 'pronóstico' : d.origen)), height: 280, yLabel: 'mm/día', y2Label: 'GDD acumulados',
         series: [{ name: 'ETo real', type: 'bar', color: COL.eto, values: cl.map(d => d.origen.startsWith('real') ? d.eto : NaN) }, { name: 'ETo proyectada (promedio)', type: 'bar', color: COL.etoProy, values: cl.map(d => d.origen.startsWith('real') ? NaN : d.eto) }, { name: 'Lluvia', type: 'bar', color: COL.agua, values: cl.map(d => d.pp || NaN) }, { name: 'GDD acumulados', type: 'line', axis: 'y2', color: COL.riego, values: gddAc }] });
       $('#b-climcsv').onclick = () => IO.download('clima_' + (P.finca.nombre || 'finca') + '.csv', '﻿' + IO.toCSV([['fecha', 'tmax', 'tmin', 'tmed', 'hr', 'rs_MJ', 'u2_ms', 'pp_mm', 'eto_mm', 'origen']].concat(cl.map(d => [d.fecha, d.tmax ?? '', d.tmin ?? '', n0(d.tmed, 1), d.hr ?? '', n0(d.rs, 1), d.u2 ?? '', d.pp ?? '', n0(d.eto, 2), d.pron ? 'pronóstico' : d.origen]))), 'text/csv');
-      const bd = $('#b-climdel'); if (bd) bd.onclick = async () => { if (await confirmar('¿Borrar todos los datos de clima cargados?', 'Borrar')) { P.clima = { fuente: '', dias: [] }; A.cambio(); this.salidas(el); } };
+      const bd = $('#b-climdel'); if (bd) bd.onclick = () => A.eliminar220({ texto: '¿Borrar todos los datos de clima cargados?', txt: 'Borrar', msg: 'Datos de clima borrados', bit: 'Borró todos los datos de clima', zona: 'clima', hacer: () => { P.clima = { fuente: '', dias: [] }; }, render: () => this.salidas(el) });
+      const gc = document.getElementById('clima-gestion'); if (gc) { gc.innerHTML = A.cardClimaGestion(); A.enlazarClimaGestion(gc, () => this.salidas(el)); }
     }
   };
   /* ---- Estaciones automáticas (archivos data/clima generados a diario por GitHub Actions) ---- */
@@ -380,7 +382,7 @@
           <div><h4>Factor de irrigación mensual (Ec. 11)</h4><table class="tbl compacta"><thead><tr><th>Mes</th><th>FI calculado</th><th>Ajuste manual</th></tr></thead><tbody>${M.map(m => `<tr><td>${E.MESES[m]}</td><td>${s.fiCalculado && s.fiCalculado[m] != null ? n0(s.fiCalculado[m], 3) : '<span class="muted">sin datos</span>'}</td><td><input type="number" step="0.01" data-fia="${i}" data-m="${m}" value="${s.fiAjuste && s.fiAjuste[m] != null ? s.fiAjuste[m] : ''}" placeholder="–"></td></tr>`).join('')}</tbody></table>
           ${fr ? `<div class="aviso agua small"><b>Con las líneas de gestión, esta semana:</b> lámina NLL−PR = ${n0(fr.lamina, 1)} mm → riegos de ${hm(fr.horasRiego)} h, cada ${n0(fr.diasEntreRiegos, 1)} días (ETc ${n0(etcDia, 2)} mm/d).</div>` : ''}
           ${sec ? `<p class="small">Para usar el FI en <b>${esc(sec.nombre)}</b>, elige el método "Factor irrigación (sonda)" en Sectores.</p>` : ''}</div></div>
-          <div class="row"><button class="btn sm ghost" data-sdel="${i}">${ico('basura')} Eliminar sonda</button></div>`);
+          <div class="row wrap pc-fila"><label class="fld inline"><span>Quitar lecturas desde</span><input type="date" data-sqd="${i}" value="${esc(s.desde || '')}"></label><label class="fld inline"><span>hasta</span><input type="date" data-sqh="${i}" value="${esc(s.desde || '')}"></label><button class="btn sm" data-sq="${i}">${ico('basura')} Quitar lecturas</button><button class="btn sm ghost" data-sdel="${i}">${ico('basura')} Eliminar sonda</button></div>`);
         A.enlazar(box, s, () => { A.procesarSondas(); A.cambio(); });
         // gráfico perfil (submuestreado)
         const L = s.lecturas || [], paso = Math.max(1, Math.ceil(L.length / 1200));
@@ -394,7 +396,8 @@
       });
       $$('[data-sug]', el).forEach(b => b.onclick = () => { const s = P.sondas[+b.dataset.sug], l = s.lineasSugeridas; s.lineas = { nll: +l.nll.toFixed(1), ccs: +l.ccs.toFixed(1), pr: +l.pr.toFixed(1) }; A.procesarSondas(); A.cambio(); });
       $$('[data-fia]', el).forEach(inp => inp.onchange = () => { const s = P.sondas[+inp.dataset.fia]; s.fiAjuste = s.fiAjuste || {}; if (inp.value === '') delete s.fiAjuste[inp.dataset.m]; else s.fiAjuste[inp.dataset.m] = E.num(inp.value); A.procesarSondas(); A.cambio(); });
-      $$('[data-sdel]', el).forEach(b => b.onclick = async () => { if (!await confirmar('¿Eliminar esta sonda y sus lecturas?', 'Eliminar')) return; P.sondas.splice(+b.dataset.sdel, 1); A.cambio(); this.render(el); A.enlazar(el); });
+      $$('[data-sq]', el).forEach(b => b.onclick = () => A.quitarLecturasSonda(+b.dataset.sq, $(`[data-sqd="${b.dataset.sq}"]`, el).value, $(`[data-sqh="${b.dataset.sq}"]`, el).value, () => { this.render(el); A.enlazar(el); }));
+      $$('[data-sdel]', el).forEach(b => b.onclick = () => { const k = +b.dataset.sdel, s = P.sondas[k]; if (!s) return; A.eliminar220({ texto: `¿Eliminar la sonda <b>${esc(s.nombre)}</b> y sus ${n0(s.nLecturas || (s.lecturas || []).length)} lecturas?`, msg: `Sonda «${s.nombre}» eliminada`, bit: `Eliminó la sonda «${s.nombre}»`, zona: 'sondas', hacer: () => { P.sondas.splice(k, 1); A.procesarSondas && A.procesarSondas(); }, alDeshacer: () => A.procesarSondas && A.procesarSondas(), render: () => { this.render(el); A.enlazar(el); } }); });
     }
   };
 

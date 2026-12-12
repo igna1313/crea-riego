@@ -1,0 +1,14 @@
+/* CREA RIEGO · v2.20 · Vigor + CEM, editar y eliminar siempre disponible */
+.toast-acc { display: flex; align-items: center; gap: 12px; }
+.toast-acc .btn { padding: 2px 10px; }
+.menu-sector { position: fixed; z-index: 3000; min-width: 210px; background: #fff; color: var(--ink, #1D3B33); border: 1px solid #c9d8d1; border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .25); padding: 4px; display: flex; flex-direction: column; }
+.menu-sector .ms-t { font-weight: 700; font-size: .8rem; padding: 6px 10px; color: var(--muted, #6B8479); border-bottom: 1px solid #e3ece8; margin-bottom: 3px; }
+.menu-sector button { text-align: left; background: none; border: 0; padding: 8px 10px; border-radius: 7px; font: inherit; cursor: pointer; }
+.menu-sector button:hover, .menu-sector button:focus-visible { background: #e8f3ee; outline: none; }
+.menu-sector button.peligro { color: #b3392f; }
+.barra-edicion { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: #fff6d6; border: 1px solid #e8c84a; border-radius: 8px; padding: 6px 10px; margin: 6px 0; font-size: .85rem; }
+.vc-peso input[type=range] { width: 220px; }
+.vc-ley { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 6px; }
+.tbl i.sw { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.ed-acc { display: inline-flex; gap: 2px; }
+.ed-acc .icon-btn { padding: 3px; }

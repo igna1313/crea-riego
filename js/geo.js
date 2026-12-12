@@ -107,11 +107,15 @@
         l.bindTooltip(`<b>${esc(s.nombre)}</b><br>${esc(s.variedad || '')} · ${(+s.areaHa || 0).toFixed(2)} ha`, { sticky: true });
         l.on('pm:edit', () => { cb.onEdit && cb.onEdit(s.id, l.toGeoJSON().geometry); });
         l.on('pm:remove', () => { cb.onRemove && cb.onRemove(s.id); });
+        l._sid = s.id; l.on('contextmenu', e => { if (pmActivo()) return; if (root.L && e) L.DomEvent.stop(e); cb.onMenu && cb.onMenu(s.id, e); });
         l.on('click', e => { if (!cb.onClick || pmActivo()) return; if (root.L && e) L.DomEvent.stopPropagation(e); cb.onClick(s.id, e); });
         capas.sectores.addLayer(l);
       });
     });
   }
+  /** v2.20: activa la edición de vértices solo del sector indicado (devuelve cuántas capas se pusieron en edición) */
+  function editarSector(id) { if (!map) return 0; let n = 0; capas.sectores.eachLayer(l => { if (l._sid === id && l.pm) { l.pm.enable({ allowSelfIntersection: false, snappable: true }); n++; } }); return n; }
+  function terminarEdicion() { if (!map) return; capas.sectores.eachLayer(l => { if (l.pm && l.pm.enabled && l.pm.enabled()) l.pm.disable(); }); }
   function encuadrar(sectores) { if (!map) return; const g = capas.sectores; if (g.getLayers().length) map.fitBounds(g.getBounds().pad(0.15)); }
   function irA(lat, lon, z) { if (map) map.setView([lat, lon], z || 16); }
   function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
@@ -468,5 +472,5 @@
     return { fecha: op.fecha, epsg: epsgOut, res: resM, pix, porSector };
   }
 
-  root.Geo = { ordenarEtiquetas, capa: n => capas[n], LIB, STAC, areaHa, anillos, dentro, dentroGeom, bboxGeoms, centroide, ensureProj4, projector, epsgUTM, ensureLeaflet, pmActivo, initMap, dibujarSectores, encuadrar, irA, capaPixeles, capaImagenes, capaLineas, capaPuntos, mostrarCapa, etiquetasSectores, rellenoSectores, buscarLugar, leerPoligonos, buscarEscenas, ndviEscena, indicesEscena, nubesSectorEscena, nubesSectoresEscena, ndviDesdeArchivo, grillaSectores, puntosDesdeRaster, colorVariedad, get map() { return map; } };
+  root.Geo = { ordenarEtiquetas, capa: n => capas[n], LIB, STAC, areaHa, anillos, dentro, dentroGeom, bboxGeoms, centroide, ensureProj4, projector, epsgUTM, ensureLeaflet, pmActivo, initMap, dibujarSectores, editarSector, terminarEdicion, encuadrar, irA, capaPixeles, capaImagenes, capaLineas, capaPuntos, mostrarCapa, etiquetasSectores, rellenoSectores, buscarLugar, leerPoligonos, buscarEscenas, ndviEscena, indicesEscena, nubesSectorEscena, nubesSectoresEscena, ndviDesdeArchivo, grillaSectores, puntosDesdeRaster, colorVariedad, get map() { return map; } };
 })(window);
