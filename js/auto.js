@@ -115,6 +115,7 @@
   const { $, $$, esc, n0, toast, ico } = A;
   const T = A.temp.auto = { corriendo: false, hechas: 0, total: 0, rerun: false, error: null, reint: 0, lleno: false, t0: 0, revisadas: 0 };
   const pausa = ms => new Promise(r => setTimeout(r, ms));
+  let precal = {}, consumidas = [];   // resultados del precálculo en la nube leídos en esta pasada / ya incorporados (se borran de la nube al guardar)
   let tPasada = null, tGeom = null, tReint = null, cadena = Promise.resolve(), intervalo = null;
   /** v2.22: en una finca nueva (sin imágenes ni escenas revisadas) la primera búsqueda se confirma con el usuario */
   const esNueva = (P, au) => au.confirmado === undefined && !Object.keys(au.revisadas || {}).length && !Object.values(P.ndvi.porSector || {}).some(r => (r.serie || []).length);
@@ -132,14 +133,19 @@
     const faltan = sectoresFaltantes(P, esc_.fecha);
     if (!faltan.length) { marcar(P, esc_, 'ok', null); return 'ok'; }
     if (esc_.cubre === false) { marcar(P, esc_, 'fuera', esc_.nubes); return 'fuera'; }
-    let sids, pct;
-    try {
+    let sids, pct, res;
+    const pc = precal[esc_.id];   // v2.32 (C3): ya calculada por GitHub Actions con el mismo algoritmo
+    if (pc && pc.umbral === cfg.umbral && pc.estado === 'nublada') { marcar(P, esc_, 'nublada', pc.pct); consumidas.push(pc); return 'nublada'; }
+    if (pc && pc.estado === 'ok' && pc.res && pc.res.porSector && pc.firmas && (pc.dil == null || pc.dil === dil)) {
+      const ok = faltan.filter(s => pc.res.porSector[s.id] && pc.firmas[s.id] === firmaGeom(s.geom)).map(s => s.id);   // solo sectores cuya geometría no cambió
+      if (ok.length) { const k = new Set(ok); res = pc.res; Object.keys(res.porSector).forEach(id => { if (!k.has(id)) delete res.porSector[id]; }); res.pix = (res.pix || []).filter(p => k.has(p.sid)); pct = pc.pct; consumidas.push(pc); }
+    }
+    if (!res) try {
       const nub = await Geo.nubesSectoresEscena(esc_, faltan, dil);
       if (nub) { const ev = evaluarNubes(nub.porSector, cfg.umbral, MIN_PIX); pct = ev.pct; if (!ev.aceptada) { marcar(P, esc_, 'nublada', pct); return 'nublada'; } sids = new Set(ev.sids); }
       else { pct = esc_.nubes; if (pct > cfg.umbral) { marcar(P, esc_, 'nublada', pct); return 'nublada'; } sids = new Set(faltan.map(s => s.id)); }
     } catch (e) { console.warn('auto SCL', esc_.fecha, e.message); return 'error'; }
-    let res;
-    try { res = await Geo.indicesEscena(esc_, faltan.filter(s => sids.has(s.id)), P.ndvi.indicesSel || E.INDICES_CLAVES, null, A.opcionesCalc()); }
+    if (!res) try { res = await Geo.indicesEscena(esc_, faltan.filter(s => sids.has(s.id)), P.ndvi.indicesSel || E.INDICES_CLAVES, null, A.opcionesCalc()); }
     catch (e) { console.warn('auto índices', esc_.fecha, e.message); return 'error'; }
     return exclusivo(async () => {
       if (A.P !== P) return 'abortada';
@@ -184,6 +190,8 @@
       if (A.P !== P) return;
       const dil = A.opcionesCalc().dilatar;
       let cola = pendientes(escenas, au, cfg.umbral); T.total = cola.length; ui();
+      precal = {}; consumidas = [];
+      if (cola.length && au.precalcular && window.Auth && Auth.leerPrecalculo) precal = await Auth.leerPrecalculo(P.id);   // silencioso: sin reglas nuevas o sin datos devuelve {}
       if (cola.length) { await A.asegurar(['mapas', 'series']); if (A.P !== P) return; } // el cálculo necesita los mapas y series guardados; si no hay nada nuevo, no se cargan
       const correr = async lista => {
         const q = lista.slice(), errores = [];
@@ -207,6 +215,7 @@
       if (errores.length && A.P === P) { await pausa(15000); T.total += errores.length; errores = await correr(errores); } // un segundo intento tras una espera
       hayError = errores.length > 0;
       if (A.P === P) { espacio(P); au.ultimaRevision = new Date().toISOString(); A.guardarLuego(); }
+      if (consumidas.length && window.Auth && Auth.borrarPrecalculo) { const l = consumidas; consumidas = []; setTimeout(() => l.forEach(e => Auth.borrarPrecalculo(P.id, e)), 20000); }   // tras el guardado automático; si falla se limpia en la siguiente corrida
     } catch (e) {
       console.warn('auto', e); T.error = e.message; hayError = true;
     } finally {
@@ -297,6 +306,8 @@
     const P = A.P, au = memoria(P), cfg = config(au, iso()), ed = puedeCalcular(), dis = ed ? '' : 'disabled';
     return `<section class="card" id="auto-card"><div class="card-h"><h3>Actualización automática</h3></div>
       <label class="chk"><input type="checkbox" data-auto="activo" ${cfg.activo ? 'checked' : ''} ${dis}><span>Actualizar automáticamente</span></label>
+      <label class="chk"><input type="checkbox" data-auto="precalcular" ${au.precalcular ? 'checked' : ''} ${dis}><span>Calcular en la nube (precalcular)</span></label>
+      <p class="muted small">Opcional: un proceso diario del servidor (GitHub Actions) calcula las imágenes nuevas con el mismo algoritmo y las deja listas; al abrir la finca se incorporan sin esperar. Requiere que quien administra la plataforma haya configurado el proceso; si no, la app calcula en tu equipo como siempre.</p>
       <p class="muted small">Al abrir la finca (y cada 6 horas, y tras dibujar o modificar un sector) se buscan las imágenes Sentinel-2 de la temporada que faltan, se leen las nubes dentro de los sectores y se calculan solo las despejadas, con los índices marcados abajo. Alimenta los gráficos y el Kc←NDVI sin apretar «Calcular». ${ed ? '' : 'En una finca compartida solo calculan el dueño y los editores.'}</p>
       <div class="fgrid"><label class="fld"><span>Desde (inicio de temporada)</span><div class="inp"><input type="date" data-auto="desde" value="${esc(au.desde || '')}" placeholder="${esc(cfg.desde)}" ${dis}></div><small>Vacío = inicio de la temporada pasada, 1 de julio (${esc(cfg.desde)}): se calculan la temporada pasada y la actual</small></label>
         <label class="fld"><span>Nubes máximas en los sectores</span><div class="inp"><input type="number" min="0" max="100" step="5" data-auto="umbral" value="${cfg.umbral}" ${dis}><em>%</em></div></label></div>
@@ -313,7 +324,8 @@
       else if (k === 'lista') i.onclick = listaFechas;
       else i.onchange = () => {
         const au = memoria(A.P);
-        if (k === 'activo') { au.activo = i.checked; if (i.checked) au.confirmado = true; A.cambio(); if (i.checked) programar(500); }
+        if (k === 'precalcular') { au.precalcular = i.checked; A.cambio(); }
+        else if (k === 'activo') { au.activo = i.checked; if (i.checked) au.confirmado = true; A.cambio(); if (i.checked) programar(500); }
         else if (k === 'desde') { au.desde = i.value || ''; A.cambio(); programar(800); }
         else if (k === 'umbral') { au.umbral = Math.max(0, Math.min(100, +i.value || 0)); A.cambio(); programar(800); }
         ui();

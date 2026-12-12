@@ -162,16 +162,17 @@ service cloud.firestore {
         allow delete: if activo() && rolFinal() in ['dueno', 'editor'];
       }
       // piezas pesadas de la finca (v2.26): mapas por píxel, series antiguas, lecturas de sondas, fotos y CEM.
+      // 'precalculo' (v2.32): resultados calculados por GitHub Actions (cuenta de servicio, que no pasa por estas reglas); la app solo los lee y los borra al usarlos.
       // Cada documento es un trozo (< 900 KB) de una pieza comprimida; los mismos permisos que la finca: dueño y editor escriben, lector lee.
       match /{tipo}/{pid} {
-        allow get, list: if tipo in ['mapas', 'series', 'sondas', 'fotos', 'cem'] && activo() && rolActual() in ['dueno', 'editor', 'lector'];
+        allow get, list: if tipo in ['mapas', 'series', 'sondas', 'fotos', 'cem', 'precalculo'] && activo() && rolActual() in ['dueno', 'editor', 'lector'];
         allow create, update: if tipo in ['mapas', 'series', 'sondas', 'fotos', 'cem'] && activo() && rolFinal() in ['dueno', 'editor']
           && pid.matches('^[A-Za-z0-9_-]{1,60}[.][0-9a-f]{16}[.][0-9]{1,2}$')
           && request.resource.data.keys().hasOnly(['i', 'n', 'z', 'h', 'd'])
           && request.resource.data.i is int && request.resource.data.n is int && request.resource.data.n >= 1 && request.resource.data.n <= 60
           && request.resource.data.i >= 0 && request.resource.data.i < request.resource.data.n
           && request.resource.data.z in [0, 1] && texto(request.resource.data.h, 16) && texto(request.resource.data.d, 900000);
-        allow delete: if tipo in ['mapas', 'series', 'sondas', 'fotos', 'cem'] && activo() && rolFinal() in ['dueno', 'editor'];
+        allow delete: if tipo in ['mapas', 'series', 'sondas', 'fotos', 'cem', 'precalculo'] && activo() && rolFinal() in ['dueno', 'editor'];
       }
       match /bitacora/{e} {
         allow get, list: if activo() && rolActual() in ['dueno', 'editor', 'lector', 'regador'];

@@ -12,7 +12,6 @@ async function verificar(email) { for (let i = 0; i < 20; i++) { const r = JSON.
 let ok = 0, mal = 0; const check = (n, cond, det) => { if (cond) { ok++; console.log('  ✓', n); } else { mal++; console.log('  ✗', n, det !== undefined ? '→ ' + JSON.stringify(det).slice(0, 300) : ''); } };
 (async () => {
   await req('DELETE', `http://127.0.0.1:8080/emulator/v1/projects/${PROJ}/databases/(default)/documents`); await req('DELETE', `http://127.0.0.1:9099/emulator/v1/projects/${PROJ}/accounts`);
-  await poner(__dirname + '/datos/firestore_v20.rules');
   const px = process.env.HTTPS_PROXY || process.env.https_proxy;
   const b = await chromium.launch({ proxy: px ? { server: px, bypass: 'localhost,127.0.0.1' } : undefined });
   const ctx = await b.newContext({ viewport: { width: 1300, height: 900 }, ignoreHTTPSErrors: true, bypassCSP: true, serviceWorkers: 'block' });
@@ -25,6 +24,7 @@ let ok = 0, mal = 0; const check = (n, cond, det) => { if (cond) { ok++; console
   const p = await abrir(); await p.goto(URL); await p.waitForSelector('#lg-google', { timeout: 30000 });
   await p.fill('#lg-nombre', 'Ana Pérez'); await p.fill('#lg-email', 'ana@campo.cl'); await p.fill('#lg-pass', 'Riego2026seguro'); if (await p.$('#lg-acepto')) await p.check('#lg-acepto'); await p.click('#lg-form [data-m="crear"]');
   await p.waitForSelector('#av-ok', { timeout: 20000 }); await verificar('ana@campo.cl'); await p.click('#av-ok'); await p.waitForSelector('#shell', { state: 'visible', timeout: 20000 }); await p.waitForFunction(() => window.APP && APP.P, null, { timeout: 30000 });
+  await poner(__dirname + '/datos/firestore_v20.rules'); // la cuenta ya existe; desde aquí rigen las reglas antiguas (las que hoy están publicadas)
   await p.evaluate(() => location.hash = 'perfil'); await p.waitForSelector('#b-demo2', { timeout: 15000 }); await p.click('#b-demo2'); await p.waitForTimeout(5000);
   const fid = await p.evaluate(() => APP.P.id);
   await p.evaluate(() => { const P = APP.P, sid = P.sectores[0].id; P.ndvi.mapas = { '2026-11-02': { epsg: 32719, res: 10, sids: [sid], pix: Array.from({ length: 8000 }, (_, i) => [300000 + i, 6600000, 0.5, 0, 0]), fuente: 'Sentinel-2' } }; P.fotos = { f1: 'data:image/jpeg;base64,' + 'A'.repeat(4000) }; APP.cambio(); });
@@ -45,7 +45,7 @@ let ok = 0, mal = 0; const check = (n, cond, det) => { if (cond) { ok++; console
   const r = await abrir(); await r.goto(URL); await r.waitForFunction(() => window.APP && APP.P, null, { timeout: 40000 }); await r.waitForTimeout(1500);
   await r.evaluate(() => { APP.P.oferta.acciones = 62; APP.cambio(); }); await r.waitForTimeout(8000);
   const partes2 = (await listar(`fincas/${fid}/partes`)).map(d => d.fields.d.stringValue).join('');
-  check('el documento principal queda liviano (con índice de piezas)', partes2.includes('"_ext"') && !partes2.includes('2026-11-02"'), partes2.length);
+  check('el documento principal queda liviano (con índice de piezas)', partes2.includes('"_ext"') && !partes2.includes('"pix"'), partes2.length);
   check('los mapas y las fotos están en sus subcolecciones', (await listar(`fincas/${fid}/mapas`)).length > 0 && (await listar(`fincas/${fid}/fotos`)).length > 0);
   const s = await abrir(); await s.goto(URL); await s.waitForFunction(() => window.APP && APP.P, null, { timeout: 40000 }); await s.evaluate(() => location.hash = 'satelite');
   await s.waitForFunction(() => Object.keys(APP.P.ndvi.mapas || {}).length === 1 && Object.keys(APP.P.fotos || {}).length >= 0, null, { timeout: 20000 }).catch(() => { });

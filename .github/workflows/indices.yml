@@ -1,0 +1,41 @@
+# CREA RIEGO · precálculo diario de índices Sentinel-2 (v2.32, C3). Corre el mismo algoritmo del navegador (js/geo.js, js/engine.js, js/auto.js)
+# para las fincas que activaron «Calcular en la nube (precalcular)» en Satélite y deja los resultados en fincas/{id}/precalculo/.
+# Se salta solo si falta el secreto FIREBASE_SERVICE_ACCOUNT (cuenta de servicio con rol «Cloud Datastore User») o la variable FIREBASE_PROJECT.
+name: Índices en la nube
+
+on:
+  schedule:
+    - cron: '37 7 * * *'   # todos los días 07:37 UTC (minuto no redondo)
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: indices
+  cancel-in-progress: false
+
+jobs:
+  precalcular:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CUENTA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      PROYECTO: ${{ vars.FIREBASE_PROJECT }}
+    steps:
+      - name: Revisar secretos
+        id: ok
+        run: |
+          if [ -n "$CUENTA" ] && [ -n "$PROYECTO" ]; then echo "listo=si" >> "$GITHUB_OUTPUT"; else echo "listo=no" >> "$GITHUB_OUTPUT"; echo "Falta el secreto FIREBASE_SERVICE_ACCOUNT o la variable FIREBASE_PROJECT: no se precalcula (ver README → Índices en la nube)."; fi
+      - uses: actions/checkout@v4
+        if: steps.ok.outputs.listo == 'si'
+      - uses: actions/setup-node@v4
+        if: steps.ok.outputs.listo == 'si'
+        with: { node-version: 20 }
+      - name: Precalcular
+        if: steps.ok.outputs.listo == 'si'
+        run: |
+          npm install --no-save --no-audit --no-fund firebase-admin@12
+          printf '%s' "$CUENTA" > "$RUNNER_TEMP/cuenta.json"
+          GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/cuenta.json" node scripts/precalcular.js "$PROYECTO"
+          rm -f "$RUNNER_TEMP/cuenta.json"

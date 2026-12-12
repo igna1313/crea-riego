@@ -547,6 +547,24 @@
     if (nube()) { try { const d = await db.doc('usuarios/' + user.uid).get(); if (d.exists && d.data().ultimaFinca) return d.data().ultimaFinca; } catch (e) { } }
     return await lget('meta', 'ultimo:' + dueno());
   }
+  /** v2.32 (C3): resultados de escenas ya calculados en la nube (GitHub Actions). Silencioso: sin reglas nuevas, sin conexión o sin datos devuelve {} y la app calcula en el navegador. */
+  async function leerPrecalculo(fid) {
+    if (!nube() || !fid) return {};
+    try {
+      const q = await refF(fid).collection('precalculo').get(); cuenta(q.size || 1, 0);
+      const g = {}; q.docs.forEach(d => { const m = /^(.+)\.([0-9a-f]{16})\.(\d+)$/.exec(d.id); if (m) ((g[m[1] + '.' + m[2]] = g[m[1] + '.' + m[2]] || []).push(d.data())); });
+      const out = {};
+      for (const k of Object.keys(g)) {
+        const l = g[k].sort((a, b) => a.i - b.i); if (l.length !== l[0].n) continue;
+        try { const json = await Alm.decodificar(l[0].z ? 1 : 0, l.map(x => x.d)); if (Alm.hash(json) !== l[0].h) continue; const e = JSON.parse(json); if (e && e.k && e.v && typeof e.v === 'object') out[e.k] = Object.assign({ _docs: l.length, _pid: k }, e.v); } catch (er) { console.warn('precalculo', er && er.message); }
+      }
+      return out;
+    } catch (e) { return {}; }
+  }
+  /** Borra (sin avisar si falla) los documentos de una escena precalculada ya incorporada a la finca */
+  async function borrarPrecalculo(fid, e) {
+    if (!nube() || !e || !e._pid) return; try { const b = db.batch(); for (let i = 0; i < e._docs; i++) b.delete(refF(fid).collection('precalculo').doc(`${e._pid}.${i}`)); await b.commit(); } catch (er) { /* reglas antiguas o sin permiso: se limpia después */ }
+  }
   async function borrar(id) {
     await borrarCopiaLocal(id);
     if (nube()) { const ref = refF(id); const d = await ref.get(); if (!d.exists) return; await borrarFincaNube(ref); }
@@ -556,7 +574,7 @@
     let marcada = true;
     try { await ref.update({ borrando: true }); } catch (e) { marcada = false; console.warn('Reglas antiguas: se borra sin la bitácora', e.code); }   // sin las reglas nuevas no se puede borrar la bitácora
     const vaciar = async col => { for (;;) { const q = await ref.collection(col).limit(400).get(); if (q.empty) break; const b = db.batch(); q.docs.forEach(x => b.delete(x.ref)); await b.commit(); } };
-    for (const t of Alm.TIPOS) await vaciar(t);
+    for (const t of Alm.TIPOS.concat(['precalculo'])) await vaciar(t).catch(e => { if (t !== 'precalculo') throw e; });
     await vaciar('partes'); await vaciar('anotaciones').catch(() => { }); if (marcada) await vaciar('bitacora');
     await ref.delete();
   }
@@ -696,7 +714,7 @@
     configurado, initFirebase, onUser, google, correo, recuperar, salir, validarClave, validarCorreo, enviarVerificacion, recargarUsuario, agregarClave, cambiarClave,
     asegurarPerfil, esAdmin, reclamarAdmin, leerConfig, listar, invitaciones, aceptar, rechazar, miembros, invitar, cancelarInvitacion, cambiarRol, quitarMiembro, salirDeFinca,
     TERMINOS_VERSION, marcarAceptacion, necesitaAceptar, reintentarAceptacion, aceptarTerminos, misDatos, resumenBorrado, reautenticar, borrarCuenta,
-    enviarUso, guardar, cargar, asegurar, cargadosTodos, adoptar, nueva, ultimo, borrar, bitacoraNube, vaciarBitacora, leerBitacoraNube, logError, erroresLocales, admin, perfilLocal, setUser, borrarLocal, guardarSesion, sesionOffline, asignarSectores, anotar, vaciarAnotaciones, leerPush, guardarPush, quitarPush, cargarMensajeria,
+    enviarUso, guardar, cargar, leerPrecalculo, borrarPrecalculo, asegurar, cargadosTodos, adoptar, nueva, ultimo, borrar, bitacoraNube, vaciarBitacora, leerBitacoraNube, logError, erroresLocales, admin, perfilLocal, setUser, borrarLocal, guardarSesion, sesionOffline, asignarSectores, anotar, vaciarAnotaciones, leerPush, guardarPush, quitarPush, cargarMensajeria,
     get user() { return user; }, get perfil() { return perfil; }, get config() { return config; }, get rol() { return estado.rol; }, get sectores() { return estado.sectores || []; }, get estado() { return estado; }
   };
 })(window);

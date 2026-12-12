@@ -71,7 +71,7 @@ La página se publica en GitHub Pages (`https://igna1313.github.io/crea-riego/`)
 6. Entra a la plataforma **antes que nadie** (quedas como usuario N° 1) → **Mi cuenta → Activar administración**.
 7. Opcional: en Google Cloud → APIs y servicios → Credenciales, restringe la «Browser key» a `https://igna1313.github.io/*`.
 
-Capacidad del plan gratuito (Spark): 1 GiB de datos, 50.000 lecturas y 20.000 escrituras de Firestore al día y 3.000 usuarios activos diarios en Authentication. Una finca ocupa entre 0,1 y 2 MB según las imágenes y capas de CEM guardadas. Si se supera, el plan Blaze cobra solo lo que exceda.
+Capacidad del plan gratuito (Spark): 1 GiB de datos, 50.000 lecturas y 20.000 escrituras de Firestore al día y 3.000 usuarios activos diarios en Authentication. Desde v2.32 el documento principal de la finca es liviano (centenares de KB) y lo pesado (mapas por píxel, series de temporadas anteriores, sondas, fotos y CEM) va en subcolecciones; una finca puede ocupar varios MB en total. El panel de administración muestra el uso estimado frente a estos límites. Si se supera, el plan Blaze cobra solo lo que exceda.
 
 Para publicar las reglas automáticamente al cambiarlas: crea en GitHub el secreto `FIREBASE_SERVICE_ACCOUNT` (JSON de una cuenta de servicio con rol «Firebase Rules Admin») y la variable `FIREBASE_PROJECT`.
 
@@ -191,6 +191,24 @@ El motor (`engine.js`) se puede usar desde Node o portar a Python tal cual: cada
 
 
 ---
+
+## Fincas grandes, almacenamiento y carga (v2.32)
+
+### Finca en piezas (C1)
+El documento principal `fincas/{id}` (sectores, programa, registros, series de la temporada actual) se mantiene liviano. Lo pesado se guarda en subcolecciones `fincas/{id}/(mapas|series|sondas|fotos|cem)/{pieza.hash.n}`: cada pieza se comprime (gzip + base64) y se parte en documentos de menos de 900 KB, y solo se descarga cuando la vista lo necesita (p. ej. Cuaderno y visita cargan fotos; Satélite carga mapas; Inicio, Agua o Programa no cargan nada). Las fincas existentes se migran solas al guardar, sin pérdida. Una pieza sin cambios no se vuelve a escribir. El control de versión `rev` y el aviso de conflicto siguen igual. El modo local (IndexedDB) guarda lo mismo. Tope de fotos: 100.
+**Reglas:** hay que republicar `firestore.rules` (Firebase → Firestore → Reglas). Mientras sigan las reglas antiguas la app guarda y lee en el formato anterior (todo en las partes del documento principal) sin mostrar errores, y reintenta pasarse a piezas a los 10 minutos cuando las reglas lo permitan.
+
+### Fotos en Firebase Storage (C2, preparado y APAGADO)
+Requiere plan Blaze. Para activarlo: crear el bucket, `firebase deploy --only storage` (usa `storage.rules`: solo miembros de la finca leen y escriben `fincas/{id}/fotos/*`) y poner `storage: true` en `window.CREA_CONFIG` de `config.js`. Con `storage` apagado (por defecto) las fotos van en la subcolección `fotos` como en C1; si Storage falla, vuelve a ese camino.
+
+### Índices en la nube (C3, preparado)
+`.github/workflows/indices.yml` corre todos los días (07:37 UTC) `scripts/precalcular.js`, que ejecuta en Node el mismo código del navegador (`js/geo.js`, `js/engine.js`, `js/auto.js`: máscara SCL dilatada, margen interior de 5 m, offset BOA) para las fincas con «Calcular en la nube (precalcular)» activado en Satélite, y guarda los resultados en `fincas/{id}/precalculo`. Al abrir la finca la app los incorpora sin repetir el cálculo y los borra. Para activarlo: secreto `FIREBASE_SERVICE_ACCOUNT` (cuenta de servicio con rol «Cloud Datastore User»), variable `FIREBASE_PROJECT` y republicar las reglas. Sin ellos el trabajo se salta solo. `test/precalcular.test.js` compara Node contra el navegador con una escena real.
+
+### Carga más rápida (C4)
+`node scripts/build.mjs` genera `dist/` (JS y CSS minificados con esbuild, un solo paquete de la aplicación, módulos de administración e histórico cargados al entrar a esas vistas, `sw.js` con el precaché correcto). `.github/workflows/pages.yml` publica `dist/` pero solo si se define la variable de repositorio `PAGES_DIST=1` y en Settings → Pages la fuente es «GitHub Actions»; si no, Pages sigue publicando el repositorio tal cual.
+
+### Indicador de uso (C5)
+En Administración, tarjeta «Uso de Firebase»: lecturas y escrituras estimadas por día (contador del navegador, agregado diario en `plataforma/uso/dias/{día}`), espacio por finca, usuarios activos y barras frente al plan Spark (50 000 lecturas, 20 000 escrituras, 1 GiB) con aviso al 80 %. Son estimaciones; la cifra oficial está en la consola de Firebase.
 
 ## Visita a terreno sin señal (v2.28)
 
