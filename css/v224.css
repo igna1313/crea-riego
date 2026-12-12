@@ -26,3 +26,7 @@
 .av-acc { gap: 10px; align-items: flex-end; }
 .av-acc .fld.inline input { width: 4.5rem; }
 .av-det > summary { cursor: pointer; font-weight: 600; margin: 6px 0; }
+/* plan vs aplicado */
+td.apl { min-width: 11rem; font-size: .85rem; }
+td.apl .pa-bt { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
+td.apl .btn.sm { white-space: normal; text-align: left; line-height: 1.2; }
