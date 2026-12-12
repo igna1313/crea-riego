@@ -34,4 +34,4 @@ jobs:
         run: node scripts/avisos.js
       - name: Sin secreto
         if: env.FIREBASE_SERVICE_ACCOUNT == ''
-        run: echo "Falta el secreto FIREBASE_SERVICE_ACCOUNT: no se envían avisos (ver README, «Avisos push»)."
+        run: echo "Falta el secreto FIREBASE_SERVICE_ACCOUNT, no se envían avisos (ver README, Avisos push)."
