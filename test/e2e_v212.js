@@ -50,9 +50,10 @@ const SS = `/tmp/v212_${TAG}_`, NUEVA = TAG !== 'antes';
     const btn = t => p.click(`.modal-f button:has-text("${t}")`);
     await p.evaluate(() => { location.hash = 'suelo'; }); await p.waitForSelector('#b-cemk'); await p.waitForSelector('.leaflet-container'); await p.waitForTimeout(1500);
     guardar('real_suelo_vacio', await inv(p));
-    const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('#b-cemk')]); await fc.setFiles(REAL);
+    await p.evaluate(() => { APP.P.ndvi.auto = APP.P.ndvi.auto || {}; APP.P.ndvi.auto.confirmado = 'despues'; }); // v2.22: la búsqueda satelital de una finca nueva se confirma; las pruebas la posponen
+  const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('#b-cemk')]); await fc.setFiles(REAL);
     await p.waitForSelector('.modal-b input[data-w="sec"]', { timeout: 90000 }); await btn('Importar lo marcado');
-    for (let i = 0; i < 2; i++) { await p.waitForSelector('.lista-res', { timeout: 90000 }); await btn('Importar capa'); await p.waitForTimeout(300); }
+    { await p.waitForSelector('.lista-res', { timeout: 90000 }); await p.click('.modal-f button.primary'); await p.waitForTimeout(500); } // v2.22: un solo resumen con todas las capas
     await p.waitForFunction(() => APP.temp.kmzTiempos && APP.temp.kmzTiempos.total, null, { timeout: 180000 }); await p.waitForTimeout(3000);
     console.log(TAG, 'KMZ:', await p.evaluate(() => [APP.P.sectores.length, APP.P.cem.capas.length, (APP.P.puntosRef || []).length]));
     await p.screenshot({ path: SS + 'real_suelo.png' });

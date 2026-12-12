@@ -182,4 +182,12 @@
   }
   document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('a[data-zg]'); if (a) ZG.tab = a.dataset.zg; }, true);
   let tz = 0; new MutationObserver(() => { clearTimeout(tz); tz = setTimeout(enlazarZG, 120); }).observe(document.getElementById('view') || document.body, { childList: true, subtree: true });
+  /* ===== P14 · zoom automático a lo importado: espera a que el mapa de la vista esté montado y encuadra los sectores ===== */
+  A.zoomASectores = () => {
+    let n = 0; const t = setInterval(() => {
+      const G = root.Geo, h = document.getElementById('map-holder'), g = G && G.capa && G.capa('sectores');
+      if (++n > 40 || !h) return clearInterval(t);
+      if (G.map && h.contains(G.map.getContainer()) && !h.querySelector('.map-load') && g && g.getLayers && g.getLayers().length) { clearInterval(t); setTimeout(() => { try { G.map.invalidateSize(); G.encuadrar(); } catch (e) { /* mapa liberado */ } }, 250); }
+    }, 250);
+  };
 })(window);

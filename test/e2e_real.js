@@ -15,6 +15,7 @@ const { chromium } = require('playwright');
   await p.evaluate(() => location.hash = 'suelo'); await p.waitForSelector('#b-cemk'); await p.waitForSelector('.leaflet-container'); await p.waitForTimeout(1500);
   const btn = t => p.click(`.modal-f button:has-text("${t}")`);
   const t0 = Date.now();
+  await p.evaluate(() => { APP.P.ndvi.auto = APP.P.ndvi.auto || {}; APP.P.ndvi.auto.confirmado = 'despues'; }); // v2.22: la búsqueda satelital de una finca nueva se confirma; las pruebas la posponen
   const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('#b-cemk')]); await fc.setFiles(REAL);
   await p.waitForSelector('.modal-b input[data-w="sec"]', { timeout: 60000 }); const tLeer = Date.now() - t0;
   const tm = await p.evaluate(() => APP.temp.kmzTiempos); console.log('tiempo hasta mostrar el contenido:', tLeer, 'ms · zip', Math.round(tm.zip), 'parse', Math.round(tm.parse), 'análisis', Math.round(tm.analisis));
@@ -25,7 +26,7 @@ const { chromium } = require('playwright');
   await p.evaluate(() => { const d = document.querySelector('.modal-b details'); if (d) d.open = true; }); await p.waitForTimeout(200); await p.screenshot({ path: SS + '01b_contenido_areas.png' });
   const t1 = Date.now(); await btn('Importar lo marcado');
   const res = [];
-  for (let i = 0; i < 2; i++) { await p.waitForSelector('.lista-res', { timeout: 60000 }); res.push((await p.innerText('.modal-b')).replace(/\s*\n\s*/g, ' | ')); await p.screenshot({ path: SS + `02_resumen_capa${i + 1}.png` }); await btn('Importar capa'); await p.waitForTimeout(300); }
+  { await p.waitForSelector('.lista-res', { timeout: 60000 }); res.push((await p.innerText('.modal-b')).replace(/\s*\n\s*/g, ' | '), ''); await p.screenshot({ path: SS + '02_resumen.png' }); await btn('Importar todo'); await p.waitForTimeout(300); } // v2.22: un solo resumen con todas las capas
   console.log('RESUMEN 1:', res[0].slice(0, 1500)); console.log('RESUMEN 2:', res[1].slice(0, 1500));
   await p.waitForFunction(() => APP.temp.kmzTiempos && APP.temp.kmzTiempos.total, null, { timeout: 120000 });
   const T = await p.evaluate(() => APP.temp.kmzTiempos), tImp = Date.now() - t1; await p.waitForTimeout(2500);

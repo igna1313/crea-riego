@@ -115,6 +115,9 @@
   const T = A.temp.auto = { corriendo: false, hechas: 0, total: 0, rerun: false, error: null, reint: 0, lleno: false, t0: 0, revisadas: 0 };
   const pausa = ms => new Promise(r => setTimeout(r, ms));
   let tPasada = null, tGeom = null, tReint = null, cadena = Promise.resolve(), intervalo = null;
+  /** v2.22: en una finca nueva (sin imágenes ni escenas revisadas) la primera búsqueda se confirma con el usuario */
+  const esNueva = (P, au) => au.confirmado === undefined && !Object.keys(au.revisadas || {}).length && !Object.values(P.ndvi.porSector || {}).some(r => (r.serie || []).length);
+  const confirmarBusqueda = () => { const au = memoria(A.P); if (au.confirmado !== true) { au.confirmado = true; A.cambio(); } };
   const memoria = P => { const au = P.ndvi.auto = P.ndvi.auto || {}; au.revisadas = au.revisadas || {}; au.info = au.info || {}; return au; };
   const puedeCalcular = () => !!(A.P && A.puedeEditar && A.puedeEditar());
   const exclusivo = f => (cadena = cadena.then(f, f));
@@ -163,6 +166,15 @@
     if (!puedeCalcular()) return ui();
     const au = memoria(P), cfg = config(au, iso()), secs = (P.sectores || []).filter(s => s.geom);
     if (!cfg.activo || !secs.length || !Geo || navigator.onLine === false) return ui();
+    if (au.confirmado === 'despues') return ui();
+    if (esNueva(P, au)) {
+      if (T.preguntando) return; if (document.querySelector('.modal-bg')) return programar(2500); // no se pregunta encima de otro diálogo (p. ej. la importación de un KMZ)
+      T.preguntando = true;
+      const v = await A.modal({ titulo: 'Imágenes satelitales', html: '<p><b>¿Buscar imágenes Sentinel-2 de tus sectores ahora?</b></p><p class="muted small">Se descargan las escenas de la temporada pasada y la actual, se miden las nubes dentro de tus sectores y se calculan los índices (NDVI, etc.) de las despejadas. Usa datos de internet y tarda unos minutos; puedes seguir trabajando. Si eliges «Más tarde», lo haces cuando quieras desde Satélite e índices.</p>', botones: [{ txt: 'Más tarde', v: 'null', cls: 'ghost' }, { txt: 'Sí, buscar ahora', v: 'ok', cls: 'primary' }], fijo: true });
+      T.preguntando = false; if (A.P !== P) return;
+      au.confirmado = v === 'ok' ? true : 'despues'; A.cambio();
+      if (v !== 'ok') { toast('Cuando quieras: Satélite e índices → «Revisar ahora».'); return ui(); }
+    }
     T.corriendo = true; T.error = null; T.lleno = false; T.hechas = 0; T.total = 0; T.revisadas = 0; T.t0 = Date.now(); ui();
     let hayError = false;
     try {
@@ -237,7 +249,7 @@
   }
   A.autoUI = ui;
   /** Activa la actualización automática y revisa el catálogo ahora (botón «Calcular / usar el automático» de Vigor + CEM) */
-  A.autoAhora = function () { const au = memoria(A.P); au.activo = true; A.cambio(); clearTimeout(tReint); T.reint = 0; pasada(); };
+  A.autoAhora = function () { const au = memoria(A.P); au.activo = true; au.confirmado = true; A.cambio(); clearTimeout(tReint); T.reint = 0; pasada(); };
   const ETIQ = { ok: ['Calculada', 'verde'], nublada: ['Nublada', 'sol'], error: ['Error de red (se reintenta)', 'coral'], fuera: ['No cubre el campo', ''] };
   async function listaFechas() {
     const P = A.P; if (!P) return; const au = memoria(P);
@@ -245,7 +257,7 @@
     const html = `<p class="muted small">Desde ${esc(cfg.desde)} · se calculan las imágenes con ${n0(cfg.umbral, 0)} % de nubes o menos dentro de los sectores. ${c.ok} calculadas, ${c.nublada} nubladas${c.error ? `, ${c.error} con error` : ''}.${au.ultimaRevision ? ' Última revisión: ' + esc(new Date(au.ultimaRevision).toLocaleString('es-CL')) + '.' : ''}</p>`
       + (filas.length ? `<div class="tabla-wrap alto"><table class="tbl compacta" id="auto-lista"><thead><tr><th>Fecha</th><th>Nubes en sectores</th><th>Estado</th></tr></thead><tbody>${filas.map(x => { const e = ETIQ[x.st] || [x.st, '']; return `<tr><td>${esc(x.f)}</td><td>${x.p != null ? n0(x.p, 0) + ' %' : '–'}</td><td><span class="chip sm ${e[1]}">${e[0]}</span></td></tr>`; }).join('')}</tbody></table></div>` : '<p class="muted">Aún no hay fechas revisadas.</p>');
     const v = await A.modal({ titulo: 'Satélite · fechas revisadas', html, ancho: true, botones: [{ txt: 'Cerrar', v: 'null', cls: 'ghost' }].concat(puedeCalcular() ? [{ txt: 'Revisar ahora', v: 'ahora', cls: 'primary' }] : []) });
-    if (v === 'ahora') { clearTimeout(tReint); T.reint = 0; pasada(); }
+    if (v === 'ahora') { confirmarBusqueda(); clearTimeout(tReint); T.reint = 0; pasada(); }
   }
   A.autoLista = listaFechas;
   document.addEventListener('click', e => { if (e.target.closest('#hdr-sat')) listaFechas(); });
@@ -277,7 +289,7 @@
         i.oninput = i.onchange = f; f();
       } });
     if (v !== 'ok') return; const d = dSel;
-    au.desde = /^\d{4}-\d\d-\d\d$/.test(d) && d >= '2017-01-01' && d <= hoy ? d : d0; au.activo = true; A.cambio(); clearTimeout(tReint); T.reint = 0; toast('Calculando el historial desde ' + au.desde); pasada();
+    au.desde = /^\d{4}-\d\d-\d\d$/.test(d) && d >= '2017-01-01' && d <= hoy ? d : d0; au.activo = true; au.confirmado = true; A.cambio(); clearTimeout(tReint); T.reint = 0; toast('Calculando el historial desde ' + au.desde); pasada();
   }
   A.autoCard = function () {
     const P = A.P, au = memoria(P), cfg = config(au, iso()), ed = puedeCalcular(), dis = ed ? '' : 'disabled';
@@ -295,11 +307,11 @@
     $$('[data-auto]', el).forEach(i => {
       const k = i.dataset.auto;
       if (k === 'historial') i.onclick = historial;
-      else if (k === 'ahora') i.onclick = () => { clearTimeout(tReint); T.reint = 0; pasada(); };
+      else if (k === 'ahora') i.onclick = () => { confirmarBusqueda(); clearTimeout(tReint); T.reint = 0; pasada(); };
       else if (k === 'lista') i.onclick = listaFechas;
       else i.onchange = () => {
         const au = memoria(A.P);
-        if (k === 'activo') { au.activo = i.checked; A.cambio(); if (i.checked) programar(500); }
+        if (k === 'activo') { au.activo = i.checked; if (i.checked) au.confirmado = true; A.cambio(); if (i.checked) programar(500); }
         else if (k === 'desde') { au.desde = i.value || ''; A.cambio(); programar(800); }
         else if (k === 'umbral') { au.umbral = Math.max(0, Math.min(100, +i.value || 0)); A.cambio(); programar(800); }
         ui();

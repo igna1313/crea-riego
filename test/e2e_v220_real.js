@@ -11,10 +11,11 @@ const { chromium } = require('playwright');
   p.on('pageerror', e => errs.push('PAGEERR ' + e.message)); p.on('console', m => { if (m.type() === 'error' && !/ERR_|net::|Failed to load resource|tile/.test(m.text())) errs.push('CONSOLE ' + m.text().slice(0, 300)); });
   await p.goto(URL); await p.waitForSelector('#lg-nombre, #lg-local'); if (await p.$('#lg-local')) { await p.click('#lg-local'); await p.fill('#lg2-n', 'X'); await p.click('.modal-bg button.primary'); } else { await p.fill('#lg-nombre', 'X'); await p.click('#lg-localform button'); } await p.waitForTimeout(1500);
   await p.evaluate(() => location.hash = 'suelo'); await p.waitForSelector('#b-cemk'); await p.waitForSelector('.leaflet-container'); await p.waitForTimeout(1500);
+  await p.evaluate(() => { APP.P.ndvi.auto = APP.P.ndvi.auto || {}; APP.P.ndvi.auto.confirmado = 'despues'; }); // v2.22: la búsqueda satelital de una finca nueva se confirma; las pruebas la posponen
   const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('#b-cemk')]); await fc.setFiles(REAL);
   await p.waitForSelector('.modal-b input[data-w="sec"]', { timeout: 60000 });
   await p.click('.modal-f button:has-text("Importar lo marcado")');
-  for (let i = 0; i < 2; i++) { await p.waitForSelector('.lista-res', { timeout: 60000 }); await p.click('.modal-f button.primary'); await p.waitForTimeout(500); }
+  { await p.waitForSelector('.lista-res', { timeout: 60000 }); await p.click('.modal-f button.primary'); await p.waitForTimeout(500); } // v2.22: un solo resumen con todas las capas
   await p.waitForFunction(() => APP.temp.kmzTiempos && APP.temp.kmzTiempos.total, null, { timeout: 120000 }); await p.waitForTimeout(3000);
   const st = await p.evaluate(() => ({ sec: APP.P.sectores.length, capas: APP.P.cem.capas.map(c => c.nombre) })); console.log('importado:', JSON.stringify(st)); assert(st.sec >= 2 && st.capas.length >= 1);
   // a) sin índice por píxel todavía: la pestaña avisa y ofrece el automático

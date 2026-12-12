@@ -41,9 +41,10 @@ const { chromium } = require('playwright');
     const [p, errs] = await nuevo();
     await p.evaluate(() => location.hash = 'suelo'); await p.waitForSelector('#b-cemk'); await p.waitForSelector('.leaflet-container'); await p.waitForTimeout(1500);
     const btn = t => p.click(`.modal-f button:has-text("${t}")`);
-    const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('#b-cemk')]); await fc.setFiles(REAL);
+    await p.evaluate(() => { APP.P.ndvi.auto = APP.P.ndvi.auto || {}; APP.P.ndvi.auto.confirmado = 'despues'; }); // v2.22: la búsqueda satelital de una finca nueva se confirma; las pruebas la posponen
+  const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('#b-cemk')]); await fc.setFiles(REAL);
     await p.waitForSelector('.modal-b input[data-w="sec"]', { timeout: 60000 }); await btn('Importar lo marcado');
-    for (let i = 0; i < 2; i++) { await p.waitForSelector('.lista-res', { timeout: 60000 }); await btn('Importar capa'); await p.waitForTimeout(300); }
+    { await p.waitForSelector('.lista-res', { timeout: 60000 }); await p.click('.modal-f button.primary'); await p.waitForTimeout(500); } // v2.22: un solo resumen con todas las capas
     await p.waitForFunction(() => APP.temp.kmzTiempos && APP.temp.kmzTiempos.total, null, { timeout: 120000 }); await p.waitForTimeout(3000);
     const tab = await p.evaluate(() => APP.P.sectores.map(s => ({ s: s.nombre, capas: APP.P.cem.capas.map(c => { const x = APP.P.cem.porSector[s.id][c.id], g = x && x.grupos; return [c.nombre, g.k, g.silueta == null ? null : +g.silueta.toFixed(2), g.nClases, g.kMaxUsado, g.clusters.map(q => +q.areaHa.toFixed(2)).join('/')]; }) })));
     tab.forEach(t => console.log('REAL', t.s, JSON.stringify(t.capas))); console.log('campo', JSON.stringify(await p.evaluate(() => Object.values(APP.P.cem.campoGr).map(g => [g.k, g.silueta, g.nClases, g.kMaxUsado]))));
