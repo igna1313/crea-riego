@@ -61,8 +61,8 @@
   function ultimaImagen(P) {
     let u = null; Object.values((P.ndvi && P.ndvi.porSector) || {}).forEach(r => (r.serie || []).forEach(x => { if (/^Sentinel/.test(x.fuente || '') && (!u || x.fecha > u)) u = x.fecha; })); return u;
   }
-  // v2.26: lo pesado (mapas, fotos, CEM, lecturas) vive en documentos aparte; el límite de la nube aplica al documento principal
-  const tamanoBytes = P => { const Al = (typeof Almacen !== 'undefined' && Almacen) || (typeof require === 'function' ? (() => { try { return require('./almacen.js'); } catch (e) { return null; } })() : null); return JSON.stringify(Al ? Al.extraer(P, new Set(Al.TIPOS)).principal : P).length; };
+  // v2.26: lo pesado (mapas, fotos, CEM, lecturas) vive en documentos aparte (las series sí cuentan: la compactación actúa sobre ellas); el límite de la nube aplica al documento principal
+  const tamanoBytes = P => { const Al = (typeof Almacen !== 'undefined' && Almacen) || (typeof require === 'function' ? (() => { try { return require('./almacen.js'); } catch (e) { return null; } })() : null); return JSON.stringify(Al ? Al.extraer(P, new Set(['mapas', 'sondas', 'fotos', 'cem'])).principal : P).length; };
 
   /* ---------- Espacio: temporadas, tamaño y compactación (v2.21) ---------- */
   const LIM_COMPACTAR = 6e6, LIM_NUBE = 8.4e6, LIM_LLENO = 7.9e6; // CHUNK 700 kB × MAX_PARTES 12 (auth.js) = 8,4 MB

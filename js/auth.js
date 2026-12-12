@@ -8,7 +8,7 @@
   const TERMINOS_VERSION = '2026-12', ACEPTA_KEY = 'crea_acepta';
   let fb = null, user = null, db = null, perfil = null, config = null;
   const Alm = root.Almacen;
-  const estado = { rol: 'dueno', rev: null, fid: null, pendBit: [], cargados: new Set(Alm.TIPOS), cargando: {}, P: null, migrar: false, limpiar: null };
+  const estado = { rol: 'dueno', rev: null, fid: null, pendBit: [], cargados: new Set(Alm.TIPOS), cargando: {}, P: null, migrar: false, limpiar: null, sinPiezasHasta: (() => { try { return +root.localStorage.getItem('crea_sin_piezas') || 0; } catch (e) { return 0; } })() };
   const cuenta = (r, w) => { if (root.Uso && root.Uso.sumar) root.Uso.sumar(r, w); };
 
   /* ---------- IndexedDB local (modo sin cuenta y copia de respaldo sin conexión) ---------- */
@@ -409,6 +409,7 @@
     const ref = refF(P.id), nombre = String((P.finca && P.finca.nombre) || 'Finca').slice(0, 120), quien = (user.nombre || user.email || '').slice(0, 80);
     await marcarPendiente(P.id);
     if (typeof navigator !== 'undefined' && navigator.onLine === false) { P._ext = idxFinal; const e = new Error('Sin conexión con la nube. Tus cambios quedaron en este equipo.'); e.code = 'unavailable'; throw e; }
+    const probarPiezas = Date.now() >= estado.sinPiezasHasta;
     const codif = new Map();
     const aStorage = new Set();
     if (storageOn()) for (const p of cambiadas) if (p.tipo === 'fotos') { const ref_ = await subirFoto(P.id, p.id, p.h, JSON.parse(p.json).v); if (ref_) { p.alt = JSON.stringify({ k: p.clave, v: ref_ }); aStorage.add(p.tipo + '/' + p.id); } }
@@ -439,11 +440,27 @@
       });
     };
     const escritas = [];
+    /** Respaldo (reglas antiguas sin subcolecciones): todo el contenido en las partes del documento principal, como antes de v2.31. Se reintenta con piezas en 10 minutos. */
+    const guardarAntiguo = async () => {
+      await asegurar(P, undefined, op.cargaOp); // el formato antiguo lleva todo en un solo documento
+      const completo = JSON.parse(JSON.stringify(P)); delete completo._ext;
+      let existe = estado.rev != null && estado.fid === P.id;
+      const rev = await txPrincipal(completo, 0);
+      estado.rev = rev; estado.fid = P.id; estado.pendienteLocal = false; P._ext = idxLocal;
+      await ldel('meta', 'pendiente:' + P.id); await lput('meta', 'rev:' + P.id, rev);
+      limpiarAnotaciones(P.id, P);
+      db.doc('usuarios/' + user.uid).update({ ultimaFinca: P.id, ultimoIngreso: ts() }).catch(() => { });
+      await vaciarBitacora(P.id);
+      return { donde: 'nube', rev, formato: 'antiguo' };
+    };
+    let enPiezas = false;
     try {
+      if (!probarPiezas && !Object.keys(idxPrev).some(t => Object.keys(idxPrev[t]).some(id => idxPrev[t][id].n))) return await guardarAntiguo();
       // finca que aún no existe en la nube: primero se crea (sin piezas) para que las reglas reconozcan al dueño
       let existe = estado.rev != null && estado.fid === P.id;
       if (!existe && cambiadas.length) { const d = await ref.get(); cuenta(1, 0); existe = d.exists; if (!existe) { estado.rev = await txPrincipal(Object.assign({}, principal, { _ext: {} }), 0); estado.fid = P.id; } }
       // piezas nuevas o cambiadas (el id lleva el hash: nunca pisan la versión que otros están leyendo)
+      enPiezas = cambiadas.length > 0;
       let lote = db.batch(), nOps = 0, bytes = 0;
       const cerrar = async () => { if (nOps) { await lote.commit(); cuenta(0, nOps); } lote = db.batch(); nOps = 0; bytes = 0; };
       for (const p of cambiadas) {
@@ -453,7 +470,7 @@
           const dref = ref.collection(p.tipo).doc(Alm.idDoc(p.id, p.h, i)); lote.set(dref, { i, n: c.trozos.length, z: c.z, h: p.h, d: c.trozos[i] }); escritas.push(dref); nOps++; bytes += c.trozos[i].length;
         }
       }
-      await cerrar();
+      await cerrar(); enPiezas = false;
       const rev = await txPrincipal(principal, tamPieza);
       estado.rev = rev; estado.fid = P.id; P._ext = idxFinal; estado.pendienteLocal = false;
       await guardarLocal().catch(() => { });
@@ -469,6 +486,10 @@
       await vaciarBitacora(P.id);
       return { donde: 'nube', rev };
     } catch (e) {
+      if (enPiezas && e && e.code === 'permission-denied') { // las reglas publicadas aún no incluyen las piezas: se sigue guardando en el formato anterior, sin avisar
+        estado.sinPiezasHasta = Date.now() + 10 * 60000; try { root.localStorage.setItem('crea_sin_piezas', String(estado.sinPiezasHasta)); } catch (x) { } console.info('Reglas sin subcolecciones: se guarda en el formato anterior (se reintentará)');
+        try { return await guardarAntiguo(); } catch (e2) { if (e2.code === 'conflicto') { await ldel('meta', 'pendiente:' + P.id); throw e2; } if (e2.code === 'grande') throw e2; throw traducir(e2); }
+      }
       // la versión no se publicó: se retiran las piezas recién escritas (best effort)
       for (let i = 0; i < escritas.length; i += 300) { const b = db.batch(); escritas.slice(i, i + 300).forEach(r => b.delete(r)); await b.commit().catch(() => { }); }
       if (e.code === 'conflicto') { await ldel('meta', 'pendiente:' + P.id); throw e; }
@@ -628,10 +649,12 @@
   async function erroresLocales() { return (await lget('meta', 'errores')) || []; }
 
   /** Indicador de uso (v2.31): suma lecturas/escrituras del día con incrementos atómicos (plataforma/uso/dias/{AAAA-MM-DD}) */
+  let usoHasta = 0;
   async function enviarUso(dia, r, w) {
-    if (!nube() || !perfil || !(r || w)) return;
+    if (!nube() || !perfil || !(r || w) || Date.now() < usoHasta) return;
     const inc = fb.firestore.FieldValue.increment;
-    await db.doc('plataforma/uso/dias/' + dia).set({ r: inc(r | 0), w: inc((w | 0) + 1), u: { [user.uid]: true }, actualizado: ts() }, { merge: true });
+    try { await db.doc('plataforma/uso/dias/' + dia).set({ r: inc(r | 0), w: inc((w | 0) + 1), u: { [user.uid]: true }, actualizado: ts() }, { merge: true }); }
+    catch (e) { usoHasta = Date.now() + 30 * 60000; if (e.code !== 'permission-denied') throw e; /* reglas antiguas: el indicador espera, sin molestar */ }
   }
   /* ---------- Administración ---------- */
   const admin = {
