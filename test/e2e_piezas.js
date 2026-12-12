@@ -24,7 +24,7 @@ let ok = 0, mal = 0; const check = (n, cond, det) => { if (cond) { ok++; console
 
   console.log('1. Cuenta nueva y finca de ejemplo en la nube');
   const p = await abrir(); await p.goto(URL); await p.waitForSelector('#lg-google', { timeout: 30000 });
-  await p.fill('#lg-nombre', 'Ana Pérez'); await p.fill('#lg-email', 'ana@campo.cl'); await p.fill('#lg-pass', 'Riego2026seguro'); await p.check('#lg-acepto'); await p.click('#lg-form [data-m="crear"]');
+  await p.fill('#lg-nombre', 'Ana Pérez'); await p.fill('#lg-email', 'ana@campo.cl'); await p.fill('#lg-pass', 'Riego2026seguro'); if (await p.$('#lg-acepto')) await p.check('#lg-acepto'); await p.click('#lg-form [data-m="crear"]');
   await p.waitForSelector('#av-ok', { timeout: 20000 }); await verificar('ana@campo.cl'); await p.click('#av-ok'); await p.waitForSelector('#shell', { state: 'visible', timeout: 20000 }); await p.waitForTimeout(2500);
   await p.evaluate(() => location.hash = 'perfil'); await p.waitForSelector('#b-demo2', { timeout: 15000 }); await p.click('#b-demo2'); await p.waitForTimeout(6000);
   check('finca de ejemplo guardada en la nube', /nube/.test(await estado(p)), await estado(p));

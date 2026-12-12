@@ -43,7 +43,7 @@ jobs:
       - name: Indicador de uso (v2.31)
         run: node test/uso.test.js
       - name: Precálculo en la nube igual al navegador (v2.32, necesita red; se omite si no hay)
-        run: node test/precalcular.test.js || echo "precalcular: omitido o con aviso"
+        run: node test/precalcular.test.js || echo "precalcular omitido o con aviso"
       - name: Versión y archivos sin conexión
         run: node test/version.test.js
       - name: Planilla .xlsx y respaldo cifrado (la planilla se omite si no hay archivo)
