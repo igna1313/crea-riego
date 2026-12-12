@@ -1445,10 +1445,10 @@
   function ibeta(x, a, b) { if (x <= 0) return 0; if (x >= 1) return 1; const bt = Math.exp(lgamma(a + b) - lgamma(a) - lgamma(b) + a * Math.log(x) + b * Math.log(1 - x)); return x < (a + 1) / (a + b + 2) ? bt * betacf(a, b, x) / a : 1 - bt * betacf(b, a, 1 - x) / b; }
   function tPareada(a, b) {
     const d = a.map((x, i) => x - b[i]).filter(esNum), n = d.length; if (n < 3) return null;
-    const m = mean(d), s = sd(d); if (s === 0) return { t: Infinity, gl: n - 1, p: 0, mediaDif: m };
+    const m = mean(d), s = sd(d); if (s === 0) return { t: Infinity, gl: n - 1, p: 0, mediaDif: m, sdDif: 0, n, d: m === 0 ? 0 : Math.sign(m) * Infinity };
     const t = m / (s / Math.sqrt(n)), gl = n - 1;
     const p = ibeta(gl / (gl + t * t), gl / 2, 0.5);
-    return { t, gl, p, mediaDif: m };
+    return { t, gl, p, mediaDif: m, sdDif: s, n, d: m / s }; // d = d de Cohen para muestras pareadas (dz = media de las diferencias / DE de las diferencias)
   }
   function compararHistorico(demRef, aplicadoHist, aplicadoProp) {
     let acH = 0, acP = 0;

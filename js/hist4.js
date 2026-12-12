@@ -145,7 +145,7 @@
   const acum = a => { let s = 0; return a.map(v => (s += v)); };
   function tPar(a, b) {
     const d = a.map((v, i) => v - b[i]); if (d.length < 3) return null;
-    if (d.every(v => Math.abs(v) < 1e-12)) return { t: 0, gl: d.length - 1, p: 1, mediaDif: 0 };
+    if (d.every(v => Math.abs(v) < 1e-12)) return { t: 0, gl: d.length - 1, p: 1, mediaDif: 0, sdDif: 0, n: d.length, d: 0 };
     return E.tPareada(a, b);
   }
   function resumirTemporada(r) {
@@ -171,6 +171,25 @@
     const reds = temps.map(r => r.resumen.finca.redPct).filter(esNum);
     const sw = [], sp = []; temps.forEach(r => r.sectores.forEach(s => s.defH.forEach((v, i) => { sw.push(s.mm(v)); sp.push(s.mm(s.defP[i])); })));
     return { porSector, finca: { t: tPar(wH, wP), n: wH.length, mediaH: mean(wH), sdH: sd(wH), mediaP: mean(wP), sdP: sd(wP), redPctMedia: mean(reds), redPctSd: sd(reds) }, sectoresSemanas: { t: tPar(sw, sp), n: sw.length } };
+  }
+
+  /**
+   * Pares semanales para repetir la prueba t en R (u otro programa): una fila por temporada, sector y semana con el déficit semanal (mm)
+   * histórico y propuesto. Es exactamente lo que usa estadistica() (mm por sector, semana a semana). Se agrega la fila «Finca» (déficit de toda la finca en mm).
+   */
+  function pares(temps) {
+    const out = [];
+    temps.forEach(r => {
+      r.sectores.forEach(s => s.defH.forEach((v, i) => out.push({ temporada: r.anio + '-' + (r.anio + 1), sector: s.nombre, semana: r.semanas[i].label, inicio: r.semanas[i].inicio, defHist: s.mm(v), defProp: s.mm(s.defP[i]) })));
+      r.finca.defH.forEach((v, i) => out.push({ temporada: r.anio + '-' + (r.anio + 1), sector: 'Finca', semana: r.semanas[i].label, inicio: r.semanas[i].inicio, defHist: v / r.areaTot / 10, defProp: r.finca.defP[i] / r.areaTot / 10 }));
+    });
+    return out;
+  }
+  /** CSV (coma y punto decimal, UTF-8) de los pares: temporada,sector,semana,inicio,deficit_historico_mm,deficit_propuesto_mm */
+  function paresCSV(temps) {
+    const q = x => { const t = String(x == null ? '' : x); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+    const f = v => isFinite(v) ? (+v).toFixed(9) : '';
+    return ['temporada,sector,semana,inicio,deficit_historico_mm,deficit_propuesto_mm'].concat(pares(temps).map(r => [r.temporada, r.sector, r.semana, r.inicio, f(r.defHist), f(r.defProp)].map(q).join(','))).join('\n') + '\n';
   }
 
   /* ---------------- datos sintéticos de prueba (3 temporadas) ---------------- */
@@ -205,6 +224,6 @@
     return regs;
   }
 
-  const API = { COLUMNAS, PROPUESTAS, temporadaDeFecha, desplazar, fechasTemporada, volumenRegistro, importar, semanalHistorico, temporadasConDatos, ofertaTemporada, correrTemporada, resumirTemporada, estadistica, sintetico, tPar };
+  const API = { COLUMNAS, PROPUESTAS, temporadaDeFecha, desplazar, fechasTemporada, volumenRegistro, importar, semanalHistorico, temporadasConDatos, ofertaTemporada, correrTemporada, resumirTemporada, estadistica, pares, paresCSV, sintetico, tPar };
   if (isNode) module.exports = API; else root.Hist4 = API;
 })(typeof window !== 'undefined' ? window : globalThis);
