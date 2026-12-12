@@ -30,3 +30,10 @@
 td.apl { min-width: 11rem; font-size: .85rem; }
 td.apl .pa-bt { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
 td.apl .btn.sm { white-space: normal; text-align: left; line-height: 1.2; }
+/* xilema */
+.xil-svg { width: 100%; height: auto; max-height: 260px; margin-top: 6px; }
+.xil-ed { display: flex; align-items: center; gap: 4px; }
+.xil-ed input { width: 4.2rem; padding: 4px 6px; text-align: right; }
+.xil-ed.ed input { border-color: var(--sol); background: var(--sol-s); }
+.xil-det > summary { cursor: pointer; font-weight: 600; margin: 10px 0 4px; }
+[data-xil-aviso] ul { margin: 4px 0 4px 1.1rem; padding: 0; }
