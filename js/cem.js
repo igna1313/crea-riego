@@ -530,7 +530,7 @@
         <div class="grid2 mt"><div><h4>Silueta por número de grupos · <span>${esc((P.sectores.find(s => s.id === sSel) || {}).nombre || '')}</span></h4><div id="ch-csil"></div></div><div><h4>Distribución de ${esc(c.nombre)} en el sector</h4><div id="ch-chist"></div></div></div>`);
       $$('[data-scem]', o).forEach(tr => tr.onclick = () => { A.temp.secCem = tr.dataset.scem; this.salidasSector(); });
       const x = sSel && P.cem.porSector[sSel] && P.cem.porSector[sSel][c.id];
-      if (x && x.grupos && x.grupos.silScores.length) C.chart($('#ch-csil'), { x: x.grupos.silScores.map(q => 'k=' + q.k), height: 200, legend: false, series: [{ name: 'Silueta', type: 'bar', color: COL.agua, values: x.grupos.silScores.map(q => q.s) }], fmtDec: 3 });
+      if (x && x.grupos && x.grupos.silScores.length) C.chart($('#ch-csil'), { x: x.grupos.silScores.map(q => 'k=' + q.k), height: 200, legend: false, series: [{ name: 'Silueta', type: 'bar', color: COL.agua, values: x.grupos.silScores.map(q => q.s) }], fmtDec: 3, silInfo: { k: x.grupos.k, s: x.grupos.silueta } });
       else $('#ch-csil').innerHTML = '<p class="muted">Sin datos de silueta.</p>';
       const g = P.cem.grilla, si = g.sids.indexOf(sSel);
       const px = []; g.pix.forEach((p, i) => { if (p[2] === si && g.vals[c.id][i] != null && g.gr[c.id][i] != null) px.push([g.vals[c.id][i], g.gr[c.id][i]]); });
@@ -557,7 +557,7 @@
         try { const z = await zonasManejo(vars); if (A.bitacora) A.bitacora('suelo', `Calculó zonas de manejo: k=${z.k}, silueta ${n0(z.silueta, 2)} (${z.vars.join(' + ')})`); A.cambio(); A.temp.verCapa = 'zonas'; this.render($('#view')); toast(`${z.k} zonas de manejo (silueta ${n0(z.silueta, 2)})`); }
         catch (e) { toast(e.message, 'error'); b.disabled = false; b.textContent = 'Calcular zonas de manejo'; }
       };
-      if (zp && zp.silScores && zp.silScores.length && $('#ch-zsil')) C.chart($('#ch-zsil'), { x: zp.silScores.map(q => 'k=' + q.k), height: 200, legend: false, series: [{ name: 'Silueta', type: 'bar', color: COL.riego, values: zp.silScores.map(q => q.s) }], fmtDec: 3 });
+      if (zp && zp.silScores && zp.silScores.length && $('#ch-zsil')) C.chart($('#ch-zsil'), { x: zp.silScores.map(q => 'k=' + q.k), height: 200, legend: false, series: [{ name: 'Silueta', type: 'bar', color: COL.riego, values: zp.silScores.map(q => q.s) }], fmtDec: 3, silInfo: { k: zp.k, s: zp.silueta } });
     }
   };
 

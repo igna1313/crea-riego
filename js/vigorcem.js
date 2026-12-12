@@ -224,7 +224,7 @@
       $$('[data-vcx]', o).forEach(b => b.onclick = async () => { try { await exportar(R, b.dataset.vcx); } catch (e) { console.error(e); toast('No se pudo exportar: ' + e.message, 'error'); } });
       $$('[data-vcs]', o).forEach(tr => tr.onclick = () => { A.temp.vcSec = tr.dataset.vcs; this.dibujarZonas(el, R); this.muestreo(el, R); });
       const sc = scC && scC.silScores && scC.silScores.length ? scC.silScores : [];
-      if (sc.length) C.chart($('#vc-sil', o), { x: sc.map(q => 'k=' + q.k), height: 200, legend: false, series: [{ name: 'Silueta', type: 'bar', color: COL.agua, values: sc.map(q => +q.s.toFixed(3)) }], fmtDec: 3 }); else $('#vc-sil', o).innerHTML = '<p class="muted small">Sin curva de silueta (sector homogéneo o con pocos píxeles).</p>';
+      if (sc.length) C.chart($('#vc-sil', o), { x: sc.map(q => 'k=' + q.k), height: 200, legend: false, series: [{ name: 'Silueta', type: 'bar', color: COL.agua, values: sc.map(q => +q.s.toFixed(3)) }], fmtDec: 3, silInfo: { k: scC.k, s: scC.silueta } }); else $('#vc-sil', o).innerHTML = '<p class="muted small">Sin curva de silueta (sector homogéneo o con pocos píxeles).</p>';
       const zs = R.filas.filter(f => f.sid === selId);
       $('#vc-zsel', o).innerHTML = zs.length ? zs.map(f => `<div><i class="sw" style="background:${A.colorCluster(f.zona, f.k)}"></i><b>Z${f.zona + 1}</b> · ${n0(f.ha, 2)} ha · ${esc(R.D.nombre)} ${n0(f.vig, 3)} · CEM ${f.cem != null ? n0(f.cem, 1) : '–'}${f.kc != null ? ' · Kc ' + n0(f.kc, 2) : ''}</div>`).join('') : '<p class="muted small">Este sector no tiene zonas.</p>';
       this.mapa(R);

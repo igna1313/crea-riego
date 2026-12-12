@@ -792,7 +792,7 @@
       const s = P.sectores.find(x => x.id === sSel), x = s && ((reg[s.id] || {}).serie || []).find(r => r.fecha === fSel);
       $('#sil-n').textContent = s ? s.nombre + ' · ' + DG.nombre : '';
       const gS = A.grupoDe(x, kGr);
-      if (gS && gS.silScores && gS.silScores.length) C.chart($('#ch-sil'), { x: gS.silScores.map(q => 'k=' + q.k), height: 200, legend: false, series: [{ name: 'Silueta', type: 'bar', color: COL.agua, values: gS.silScores.map(q => q.s) }], fmtDec: 3 });
+      if (gS && gS.silScores && gS.silScores.length) C.chart($('#ch-sil'), { x: gS.silScores.map(q => 'k=' + q.k), height: 200, legend: false, series: [{ name: 'Silueta', type: 'bar', color: COL.agua, values: gS.silScores.map(q => q.s) }], fmtDec: 3, silInfo: { k: gS.k, s: gS.silueta } });
       else $('#ch-sil').innerHTML = '<p class="muted">Sin datos de silueta (promedio importado, muy pocos píxeles o imagen calculada antes de esta función).</p>';
       const m = P.ndvi.mapas && P.ndvi.mapas[fSel], lab = A.gruposMapa(m, kGr);
       if (m && s && lab && gS) {

@@ -95,4 +95,20 @@
   U.envolver('balance', 'salidas', function (el) {
     const ap = A.ui213 && A.ui213.apagar; if (!ap || !$('#v213-apagar', el)) return; ap.pintar(el); if ($('#v219-lp', el) && A.lpUI) A.lpUI.pintar(el);
   });
+  /* ===== P13 · Silueta por k: una frase («3 zonas · silueta 0,46 · estructura débil») y la curva en un plegable ===== */
+  const C0 = root.Charts, chart0 = C0 && C0.chart;
+  if (chart0) C0.chart = function (cont, cfg) {
+    const r = chart0.apply(this, arguments);
+    try { if (cont && cfg && cfg.silInfo && cfg.series && cfg.series[0] && cfg.series[0].name === 'Silueta') silFrase(cont, cfg); } catch (e) { console.error(e); }
+    return r;
+  };
+  function silFrase(cont, cfg) {
+    let det = cont.closest('details.sil-plg');
+    if (!det) {
+      det = document.createElement('details'); det.className = 'plegable222 sil-plg'; const sm = document.createElement('summary'); sm.textContent = 'Ver curva de silueta'; det.appendChild(sm);
+      const fr = document.createElement('p'); fr.className = 'sil-frase'; cont.parentNode.insertBefore(fr, cont); cont.parentNode.insertBefore(det, cont); det.appendChild(cont);
+    }
+    const g = cfg.silInfo, fr = det.previousElementSibling, c = A.califSil ? A.califSil(g.s) : { txt: '', cls: '' };
+    if (fr && fr.classList.contains('sil-frase')) fr.innerHTML = g.k > 1 ? `<b>${g.k} zonas</b> · silueta <b>${A.n0(g.s, 2)}</b> · <span class="chip ${c.cls} sm">${esc(c.txt)}</span>` : '<b>1 zona</b> · sector homogéneo (ninguna partición cumple la superficie mínima)';
+  }
 })(window);
