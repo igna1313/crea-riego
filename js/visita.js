@@ -82,7 +82,7 @@
     pintarPanel(); pintarMapa();
   }
   function pintarPanel() {
-    const P = A.P, s = P.sectores.find(x => x.id === V.sid), set = V.set, pt = V.pt, ed = A.puedeEditar ? A.puedeEditar() : true;
+    const P = A.P, s = P.sectores.find(x => x.id === V.sid), set = V.set, pt = V.pt, ed = A.puedeAnotar ? A.puedeAnotar(V.sid) && (A.puedeEditar() || A.esRegador()) : true, reg = A.esRegador && A.esRegador();
     const q = V.bg.querySelector('.vt-pan');
     const selSet = V.sets.length > 1 ? `<label class="fld inline"><span>Conjunto de puntos</span><select data-vt-set>${V.sets.map(x => `<option value="${esc(x.id)}" ${x.id === V.setId ? 'selected' : ''}>${esc(x.etiqueta || 'Puntos')} · ${x.puntos.length}</option>`).join('')}</select></label>` : '';
     const cab = set ? `<div class="vt-pts">${set.puntos.map(p => `<button type="button" class="vt-pt ${p.n === V.pn ? 'on' : ''}" data-vt-pt="${p.n}">${p.n}</button>`).join('')}</div>
@@ -91,8 +91,8 @@
         <label class="fld"><span>Largo de brote</span><div class="inp"><input type="text" inputmode="decimal" data-vt-f="brote" placeholder="ej. 62"><em>cm</em></div></label>
         <label class="fld"><span>Ψ xilema (mediodía)</span><div class="inp"><input type="text" inputmode="decimal" data-vt-f="xilema" placeholder="ej. -1,1"><em>MPa</em></div></label></div>
         <label class="fld"><span>Observación</span><textarea data-vt-f="obs" rows="2" maxlength="300" placeholder="Estado de la planta, suelo, plagas…"></textarea></label>
-        <label class="fld"><span>Foto (opcional, se guarda si pesa menos de 500 KB)</span><input type="file" accept="image/*" capture="environment" data-vt-f="foto"></label>
-        <div class="row wrap"><button class="btn primary" type="submit">Guardar en el cuaderno</button><span class="muted small" data-vt-msg></span></div></form>` : '<div class="aviso agua small">Tienes acceso de solo lectura en esta finca.</div>';
+        ${reg ? '<input type="hidden" data-vt-f="foto">' : '<label class="fld"><span>Foto (opcional, se guarda si pesa menos de 500 KB)</span><input type="file" accept="image/*" capture="environment" data-vt-f="foto"></label>'}
+        <div class="row wrap"><button class="btn primary" type="submit">Guardar en el cuaderno</button><span class="muted small" data-vt-msg></span></div></form>` : `<div class="aviso agua small">${reg ? 'Este sector no está asignado a ti: puedes verlo, pero no anotar.' : 'Tienes acceso de solo lectura en esta finca.'}</div>`;
     const rec = recientes(V.sid);
     q.innerHTML = `${selSet}${cab}${form}<h4>Anotaciones recientes de ${esc(s.nombre)}</h4>${rec ? `<ul class="vt-rec">${rec}</ul>` : '<p class="muted small">Aún no hay anotaciones de terreno en este sector.</p>'}${sinSenalHtml(s)}<p><a href="#cuaderno" data-vt="cuaderno">Ver todo en el Cuaderno de campo</a></p>`;
     const ss = $('[data-vt-set]', q); if (ss) ss.onchange = () => { V.setId = ss.value; V.pn = null; pintarSector(); };
@@ -135,7 +135,7 @@
   }
   async function guardar(fm) {
     const P = A.P, s = P.sectores.find(x => x.id === V.sid), msg = $('[data-vt-msg]', fm), g = k => fm.querySelector(`[data-vt-f="${k}"]`);
-    const file = g('foto').files && g('foto').files[0];
+    const file = g('foto').files && g('foto').files[0]; // regador: campo oculto, sin archivos
     const f = { sectorId: V.sid, fecha: hoyISO(), brote: g('brote').value, xilema: g('xilema').value, obs: g('obs').value, conFoto: !!file };
     const lista = registrosDe(f, V.set, V.pt);
     if (!lista.length) { msg.textContent = 'Escribe al menos una medición, una observación o agrega una foto.'; return; }
@@ -159,7 +159,7 @@
     if (V) cerrar();
     huerfanas();
     const bg = document.createElement('div'); bg.className = 'vt-bg'; bg.id = 'vt-bg';
-    bg.innerHTML = `<div class="vt" role="dialog" aria-label="Visita a terreno"><div class="vt-h"><div class="grow"><b>Visita a terreno</b><label class="fld inline vt-sec"><span class="sr">Sector</span><select data-vt-sector>${P.sectores.map(s => `<option value="${esc(s.id)}" ${s.id === sid ? 'selected' : ''}>${esc(s.nombre)}</option>`).join('')}</select></label></div><button class="icon-btn" data-vt="x" title="Cerrar" aria-label="Cerrar">${ico('x')}</button></div><div class="vt-mapa" id="vt-mapa"></div><div class="vt-pan"></div></div>`;
+    bg.innerHTML = `<div class="vt" role="dialog" aria-label="Visita a terreno"><div class="vt-h"><div class="grow"><b>Visita a terreno</b><label class="fld inline vt-sec"><span class="sr">Sector</span><select data-vt-sector>${P.sectores.filter(s => !A.esRegador || !A.esRegador() || A.puedeAnotar(s.id)).map(s => `<option value="${esc(s.id)}" ${s.id === sid ? 'selected' : ''}>${esc(s.nombre)}</option>`).join('')}</select></label></div><button class="icon-btn" data-vt="x" title="Cerrar" aria-label="Cerrar">${ico('x')}</button></div><div class="vt-mapa" id="vt-mapa"></div><div class="vt-pan"></div></div>`;
     document.body.appendChild(bg);
     V = { bg, sid, tecla: e => { if (e.key === 'Escape' && !document.querySelector('.modal-bg') && !document.getElementById('nav-bg')) cerrar(); } };
     document.addEventListener('keydown', V.tecla);

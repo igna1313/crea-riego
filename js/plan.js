@@ -71,7 +71,7 @@
   A.planCelda = function (s, i) {
     const P = A.P, R = A.R, w = R.semanas[i], v = valorPlan(P, R, s.id, i), hoy = hoyISO();
     const apl = E.aplicadoRiego(P, [s.id], R.semanas).m3[i];
-    const ed = A.puedeEditar ? A.puedeEditar() : true;
+    const ed = A.puedeAnotar ? A.puedeAnotar(s.id) : true;
     const dato = apl > 0 ? `<div class="pa-ap"><b>${n(apl)} m³</b> aplicados <small class="muted">(${n(v.m3 > 0 ? apl / v.m3 * 100 : 0)} % del plan)</small></div>` : '<div class="pa-ap muted small">Sin riego anotado</div>';
     if (w.inicio > hoy) return `<td class="apl">${dato}<span class="muted small">La semana aún no empieza</span></td>`;
     if (!ed) return `<td class="apl">${dato}</td>`;

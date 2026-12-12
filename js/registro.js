@@ -109,13 +109,15 @@
   }
   const resumenReg = (r, P) => { const ss = r.sectores.map(id => (P.sectores.find(s => s.id === id) || {}).nombre).filter(Boolean).join(', '); const T = TIPOS[r.tipo]; let d = ''; if (r.tipo === 'riego') d = `${r.horas != null ? n0(r.horas, 1) + ' h' : ''} ${r.mm != null ? n0(r.mm, 1) + ' mm' : ''} ${r.m3 != null ? n0(r.m3) + ' m³' : ''}`; else if (r.producto) d = `${r.producto} ${r.dosis != null ? n0(r.dosis, 2) + ' ' + (r.unidad || '') : ''}`; else if (r.labor) d = r.labor; else if (r.variable) d = `${r.variable}: ${n0(r.valor, 2)} ${r.unidad || ''}`; else if (r.kg != null) d = n0(r.kg) + ' kg'; return `${T ? T.n : r.tipo} ${r.fecha} · ${ss} · ${d.trim()}`; };
 
+  /** El regador solo anota riegos, mediciones y visitas (observaciones) */
+  const tiposPermitidos = k => !A.esRegador() || ['riego', 'lectura', 'observacion'].includes(k);
   async function formulario(prev) {
     const P = A.P;
-    const r = Object.assign({ tipo: 'riego', fecha: hoyISO(), sectores: [], severidad: 'baja' }, prev ? JSON.parse(JSON.stringify(prev)) : {});
+    const r = Object.assign({ tipo: 'riego', fecha: hoyISO(), sectores: A.esRegador() && A.sectoresPermitidos().length === 1 ? A.sectoresPermitidos().slice() : [], severidad: 'baja' }, prev ? JSON.parse(JSON.stringify(prev)) : {});
     const html = () => {
       const T = TIPOS[r.tipo], c = T.campos, inp = (k, et, o) => { o = o || {}; return `<label class="fld"><span>${et}</span><div class="inp"><input data-rf="${k}" type="${o.type || 'number'}" ${o.type === 'text' ? `maxlength="${o.max || 80}"` : 'step="any" min="0"'} value="${esc(r[k] ?? '')}" ${o.list ? `list="${o.list}"` : ''} ${o.ph ? `placeholder="${esc(o.ph)}"` : ''}>${o.u ? `<em>${o.u}</em>` : ''}</div>${o.small ? `<small>${o.small}</small>` : ''}</label>`; };
-      return `<div class="fgrid"><label class="fld"><span>Tipo</span><select data-rf="tipo">${Object.entries(TIPOS).map(([k, t]) => `<option value="${k}" ${k === r.tipo ? 'selected' : ''}>${t.n}</option>`).join('')}</select></label><label class="fld"><span>Fecha</span><div class="inp"><input type="date" data-rf="fecha" max="${hoyISO()}" value="${esc(r.fecha)}"></div></label></div>
-        <div class="fld"><span>Sectores</span><div class="chips">${P.sectores.map(s => `<label class="chip-chk"><input type="checkbox" data-rs="${esc(s.id)}" ${r.sectores.includes(s.id) ? 'checked' : ''}><span>${esc(s.nombre)}</span></label>`).join('')}</div><button type="button" class="link small" data-todos>Marcar todos</button></div>
+      return `<div class="fgrid"><label class="fld"><span>Tipo</span><select data-rf="tipo">${Object.entries(TIPOS).filter(([k]) => tiposPermitidos(k)).map(([k, t]) => `<option value="${k}" ${k === r.tipo ? 'selected' : ''}>${t.n}</option>`).join('')}</select></label><label class="fld"><span>Fecha</span><div class="inp"><input type="date" data-rf="fecha" max="${hoyISO()}" value="${esc(r.fecha)}"></div></label></div>
+        <div class="fld"><span>Sectores</span><div class="chips">${P.sectores.filter(s => A.puedeAnotar(s.id)).map(s => `<label class="chip-chk"><input type="checkbox" data-rs="${esc(s.id)}" ${r.sectores.includes(s.id) ? 'checked' : ''}><span>${esc(s.nombre)}</span></label>`).join('')}</div><button type="button" class="link small" data-todos>Marcar todos</button></div>
         <div class="fgrid">${c.includes('horas') ? inp('horas', 'Horas de riego', { u: 'h', small: 'Con las horas se calcula la lámina según la precipitación del sistema.' }) + inp('mm', 'Lámina', { u: 'mm' }) + inp('m3', 'Volumen', { u: 'm³' }) : ''}
         ${c.includes('producto') ? inp('producto', 'Producto', { type: 'text' }) + inp('dosis', 'Dosis') + inp('unidad', 'Unidad', { type: 'text', max: 20, ph: 'kg/ha, L/ha, unid. N' }) : ''}
         ${c.includes('via') ? `<label class="fld"><span>Vía</span><select data-rf="via">${['Fertirriego', 'Al suelo', 'Foliar'].map(v => `<option ${r.via === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label>` : ''}
@@ -148,8 +150,8 @@
     render(el) {
       const P = A.P; P.registros = P.registros || [];
       const F = A.temp.fReg = A.temp.fReg || { tipo: '', sector: '', desde: P.finca.inicio || '', hasta: '' };
-      const lst = filtrar(P), ed = puedeEditar();
-      el.innerHTML = cab('Cuaderno de campo', 'Registra lo que se hace en cada sector: riegos aplicados, fertilizaciones, aplicaciones, labores, mediciones y observaciones. Cada registro guarda quién lo hizo y cuándo.', ed ? `<button class="btn primary" id="b-reg">${ico('mas')} Nuevo registro</button>` : '<span class="chip sol">Solo lectura</span>') +
+      const lst = filtrar(P), ed = puedeEditar(), anota = ed || A.esRegador();
+      el.innerHTML = cab('Cuaderno de campo', 'Registra lo que se hace en cada sector: riegos aplicados, fertilizaciones, aplicaciones, labores, mediciones y observaciones. Cada registro guarda quién lo hizo y cuándo.', anota ? `<button class="btn primary" id="b-reg">${ico('mas')} Nuevo registro</button>${ed ? '' : '<span class="chip sol">Regador: anotas riegos, mediciones y visitas en tus sectores</span>'}` : '<span class="chip sol">Solo lectura</span>') +
         `<div class="card"><div class="row wrap"><label class="fld inline"><span>Tipo</span><select data-f="tipo"><option value="">Todos</option>${Object.entries(TIPOS).map(([k, t]) => `<option value="${k}" ${F.tipo === k ? 'selected' : ''}>${t.n}</option>`).join('')}</select></label><label class="fld inline"><span>Sector</span><select data-f="sector"><option value="">Todos</option>${P.sectores.map(s => `<option value="${s.id}" ${F.sector === s.id ? 'selected' : ''}>${esc(s.nombre)}</option>`).join('')}</select></label><label class="fld inline"><span>Desde</span><input type="date" data-f="desde" value="${esc(F.desde)}"></label><label class="fld inline"><span>Hasta</span><input type="date" data-f="hasta" value="${esc(F.hasta)}"></label><button class="btn sm" id="b-reg-xls">${ico('bajar')} Excel</button></div>
         ${lst.length ? `<div class="tabla-wrap alto"><table class="tbl compacta"><thead><tr><th>Fecha</th><th>Tipo</th><th>Sectores</th><th>Detalle</th><th>Nota</th><th>Registró</th>${ed ? '<th></th>' : ''}</tr></thead><tbody>${lst.map(r => `<tr><td>${esc(r.fecha)}</td><td><span class="chip sm ${r.tipo === 'riego' ? 'verde' : r.tipo === 'observacion' && r.severidad === 'alta' ? 'coral' : ''}">${TIPOS[r.tipo] ? TIPOS[r.tipo].n : esc(r.tipo)}</span></td><td>${r.sectores.map(id => esc((P.sectores.find(s => s.id === id) || {}).nombre || '?')).join(', ')}</td><td>${detalle(r)}</td><td class="small">${esc(r.nota || '')}</td><td class="small muted">${esc(r.u || '')}<br>${esc((r.creado || '').slice(0, 16).replace('T', ' '))}</td>${ed ? `<td><button class="icon-btn" data-redit="${esc(r.id)}" title="Editar">✎</button><button class="icon-btn" data-rdel="${esc(r.id)}" title="Eliminar">${ico('basura')}</button></td>` : ''}</tr>`).join('')}</tbody></table></div>` : `<div class="vacio">${ico('cuaderno', 'xl')}<h3>Sin registros${(P.registros || []).length ? ' con estos filtros' : ''}</h3><p>Anota cada riego aplicado para comparar lo regado con lo programado, y cada labor o aplicación para tener la trazabilidad del campo.</p></div>`}</div>
         <div data-out="resreg"></div>`;
@@ -184,6 +186,13 @@
   }
   function agregar(r) {
     const P = A.P; P.registros = P.registros || [];
+    if (A.esRegador()) { // F4: el regador no guarda la finca; su anotación va a la subcolección «anotaciones» (con cola sin conexión) y se ve de inmediato aquí
+      if (!['riego', 'lectura', 'observacion'].includes(r.tipo)) throw new Error('Como regador solo puedes anotar riegos, mediciones y visitas.');
+      if (!(r.sectores || []).length || r.sectores.some(sid => !A.puedeAnotar(sid))) throw new Error('Solo puedes anotar en los sectores que te asignó el dueño.');
+      Object.assign(r, { creado: new Date().toISOString() }, (({ u, uid }) => ({ u, uid }))(quien()));
+      Auth.anotar(P.id, r, Auth.sectores).then(n => { if (n > 0) toast('Sin conexión: tu anotación quedó en este equipo y se sube sola al volver internet.'); }).catch(e => toast('No se pudo anotar: ' + e.message, 'error'));
+      r.porRegador = true; P.registros.push(r); if (A.vista) A.cambio(); return;
+    }
     Object.assign(r, { creado: new Date().toISOString() }, (({ u, uid }) => ({ u, uid }))(quien()));
     P.registros.push(r); if (P.registros.length > MAX_REGISTROS) P.registros.splice(0, P.registros.length - MAX_REGISTROS);
     A.bitacora('Cuaderno', 'Registró: ' + resumenReg(r, P)); A.cambio();

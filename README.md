@@ -37,6 +37,7 @@ Cruza la **oferta hídrica** (acciones de agua, prorrata o desmarque, eficiencia
 | Comparar | En Balance: dos fincas tuyas o dos temporadas de una finca lado a lado (oferta, demanda total y por método, aplicado, déficit, NDVI medio, rendimiento, productividad del agua kg/m³), con diferencias en %, gráfico y una frase de lectura. |
 | Visita sin señal | En Visita a terreno: «Descargar el sector para usar sin internet» guarda en el equipo los mosaicos del mapa (zoom 15 a 19, menos de 30 MB), la ficha y los puntos; funciona en modo avión con GPS, y lo anotado sin conexión se sube al volver internet sin pisar cambios ajenos. |
 | Avisos push | Aviso «Esta semana» con la app cerrada (Firebase Cloud Messaging): permiso explícito, token en tu perfil y envío semanal por GitHub Actions. Preparado: requiere clave VAPID y un secreto (ver «Avisos push»). |
+| Regador | Rol nuevo por sector: el dueño lo invita desde Compartir y marca en qué sectores puede anotar riegos, mediciones y visitas. Solo ve Inicio, Mapa, Programa y Cuaderno; no modifica nada más. Requiere republicar `firestore.rules` (ver «Rol regador»). |
 | Histórico | Compara los riegos reales con la propuesta: déficit acumulado, reducción en mm y % y prueba t pareada. |
 
 ---
@@ -210,3 +211,9 @@ Pasos (una sola vez, los hace quien administra el proyecto):
 2. **Reglas**: el perfil `usuarios/{uid}` ahora admite el campo `push` (token y fincas). Publica `firestore.rules` (se publican solas si existe el secreto `FIREBASE_SERVICE_ACCOUNT`; ver «Activar las cuentas»).
 3. **Envío semanal**: crea el secreto de GitHub `FIREBASE_SERVICE_ACCOUNT` (JSON de una cuenta de servicio con los roles «Cloud Datastore Viewer» y «Firebase Cloud Messaging Admin»; puede ser el mismo JSON de las reglas si le agregas esos roles). Sin el secreto el workflow se salta sin error. Prueba con *Actions → Avisos semanales (push) → Run workflow* con `seco = 1` (calcula y muestra sin enviar).
 4. Cada usuario entra a Inicio → **Avisos con la app cerrada** → Activar (el navegador pide permiso). En iPhone, primero instala la app en la pantalla de inicio.
+
+## Rol regador (v2.30)
+
+Un regador no edita la finca: sus anotaciones (riego, medición, visita) viajan como documentos aparte en `fincas/{id}/anotaciones/{n}`, que las reglas solo dejan **crear** si el sector está asignado a esa persona (`miembrosSectores` en la finca) y el contenido tiene el formato esperado; no puede modificarlas ni borrarlas. Sin internet quedan en una cola de su equipo y se suben solas. Cuando el dueño o un editor abre la finca, esas anotaciones se incorporan al Cuaderno y se limpian de la subcolección. Fotos y cambios de plan no están disponibles para el regador.
+
+Pasos: (1) **publicar `firestore.rules`** (se publican solas si existe el secreto `FIREBASE_SERVICE_ACCOUNT`); (2) Mi cuenta y fincas → Compartir → invitar con permiso «Regador»; (3) cuando la persona acepte, botón **Sectores…** para asignarle los sectores. Pruebas: `test/reglas.test.mjs` (emulador) y `test/e2e_v230_regador.js` (navegador).

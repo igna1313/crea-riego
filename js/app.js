@@ -172,7 +172,7 @@
       if (Auth.logError) Auth.logError({ msg: 'Guardar: ' + e.message, stack: e.stack, v: A.VERSION, vista: A.vista });
     }
   }
-  window.addEventListener('online', () => { if (A.temp.pendienteNube) guardarYa(); });
+  window.addEventListener('online', () => { if (A.temp.pendienteNube) guardarYa(); if (A.P && A.esRegador()) Auth.vaciarAnotaciones(A.P.id).catch(() => { }); });
   async function resolverConflicto(e) {
     setEstadoGuardado('error');
     const cuando = e.cuando ? e.cuando.toLocaleString('es-CL') : 'hace poco';
@@ -180,8 +180,12 @@
     if (v === 'mia') { A.bitacora && A.bitacora('Finca', `Sobrescribió cambios de ${e.por || 'otro usuario'}`); return guardarYa({ sobrescribir: true }); }
     const N = await Auth.cargar(A.P.id); if (N) await abrirProyecto(N, false);
   }
-  function puedeEditar() { return Auth.rol !== 'lector'; }
+  function puedeEditar() { return Auth.rol !== 'lector' && Auth.rol !== 'regador'; }
   A.puedeEditar = puedeEditar;
+  /** Rol «regador» (F4): ve la finca y su programa, pero solo anota riegos, mediciones y visitas en los sectores que el dueño le asignó */
+  A.esRegador = () => Auth.rol === 'regador';
+  A.sectoresPermitidos = () => A.esRegador() ? Auth.sectores : (A.P ? A.P.sectores.map(s => s.id) : []);
+  A.puedeAnotar = sid => A.esRegador() ? Auth.sectores.includes(sid) : Auth.rol !== 'lector';
   function setEstadoGuardado(s) { const e = $('#save-state'); if (!e) return; e.className = 'save ' + s; e.textContent = { ok: Auth.user && Auth.user.nube ? 'Guardado en la nube' : 'Guardado en este equipo', error: 'Error al guardar', lectura: 'Solo lectura', local: 'Guardado en este equipo · pendiente nube' }[s] || 'Guardando…'; }
   Object.assign(A, { recalc, cambio, guardarLuego, guardarYa });
   A.renderNav = () => renderNav();
@@ -189,15 +193,20 @@
   /* ---------- Navegación ---------- */
   /** «Mapa del campo» reúne tres vistas (pestañas): campo = Polígonos, satelite, suelo. La entrada de menú queda activa en cualquiera de ellas. */
   const navActivo = (k, v) => { const entre = v === 'vigorcem' && A.zonasGrupos && A.zonasGrupos.tab === 'entre'; if (k === 'agrupar') return k === v || entre; if (k === 'mapa') return !entre && ['campo', 'satelite', 'suelo', 'vigorcem'].includes(v); return k === v; };
+  /* F4: el regador solo ve lo que necesita en terreno */
+  const VISTAS_REGADOR = ['inicio', 'mapa', 'campo', 'programa', 'cuaderno', 'ayuda', 'perfil'];
+  const permitida = k => !A.esRegador() || VISTAS_REGADOR.includes(k);
+  A.vistaPermitida = permitida;
   function renderNav() {
-    const grupos = NAV.concat(Auth.esAdmin && Auth.esAdmin() ? [{ g: 'Plataforma', items: [['admin', 'Administración']] }] : []);
+    let grupos = NAV.concat(Auth.esAdmin && Auth.esAdmin() ? [{ g: 'Plataforma', items: [['admin', 'Administración']] }] : []);
+    if (A.esRegador()) grupos = grupos.map(g => ({ g: g.g, items: g.items.filter(([k]) => permitida(k)) })).filter(g => g.items.length);
     $('#nav').innerHTML = grupos.map(g => `<div class="nav-g"><div class="nav-gt">${g.g}</div>${g.items.map(([k, t, ic]) => `<a href="#${k}" data-k="${k}" class="${navActivo(k, A.vista) ? 'on' : ''}">${ico(ic || k)}<span>${t}</span></a>`).join('')}</div>`).join('');
   }
   function ir(v) {
     const pedido = v;
     if (v === 'agrupar' && A.zonasGrupos) { A.zonasGrupos.tab = 'entre'; A.zonasGrupos.seg = 'agrupar'; v = 'vigorcem'; } // «Agrupar sectores» es la sub-pestaña «Entre sectores» de Zonas y grupos
     if (v === 'mapa' || v === 'poligonos') v = v === 'mapa' && A.mapaCampo ? A.mapaCampo.ultima() : 'campo'; // alias de la sección unificada
-    if (!A.vistas[v]) v = 'inicio';
+    if (!A.vistas[v] || (A.esRegador() && v !== 'campo' && !permitida(v))) v = 'inicio';
     if (pedido !== v && location.hash.slice(1) === pedido) history.replaceState(null, '', '#' + v);
     const previo = A.vista;
     if (pedido === 'mapa' && v === previo) { if (location.hash.slice(1) === pedido) history.replaceState(null, '', '#' + v); return; } // ya estás en esa pestaña
@@ -255,6 +264,7 @@
     if (!Auth.estado || Auth.estado.fid !== P.id) Auth.nueva(P);
     A.P = normalizar(P);
     document.body.classList.toggle('solo-lectura', !puedeEditar());
+    document.body.classList.toggle('rol-regador', A.esRegador());
     procesarSondas();
     recalc();
     A.temp.snapBit = null; A.temp.snapBitId = null; if (A.registrarCambios) A.registrarCambios();
@@ -376,7 +386,8 @@
     if (!P) { const lst = await Auth.listar().catch(() => []); if (lst.length) P = await Auth.cargar(lst[0].id); }
     if (!P) { P = S.proyectoVacio('Mi viñedo'); P.usuario = { nombre: u.nombre, rol: u.rol || 'Agricultor', empresa: '' }; Auth.nueva(P); }
     if (!P.usuario || !P.usuario.nombre) P.usuario = Object.assign(P.usuario || {}, { nombre: u.nombre });
-    await abrirProyecto(P, Auth.rol !== 'lector');
+    await abrirProyecto(P, puedeEditar());
+    if (A.esRegador() && Auth.vaciarAnotaciones) Auth.vaciarAnotaciones(P.id).catch(() => { });
     if (Auth.estado && Auth.estado.fusionados) toast(`Se subieron ${Auth.estado.fusionados} anotación(es) hechas sin conexión, junto con los cambios de otra persona.`);
     if (u.nube) Auth.invitaciones().then(inv => { A.temp.invitaciones = inv; if (inv.length) toast(`Tienes ${inv.length} invitación(es) a fincas compartidas: revísalas en «Mi cuenta y fincas».`); renderNav(); }).catch(() => { });
   }
@@ -390,7 +401,7 @@
 
   /* ---------- Arranque ---------- */
   A.enlacesMapa = el => { if (!el || el.querySelector('#b-a-vigorcem')) return; const pp = el.querySelector('.vh p'); if (pp && !pp.querySelector('a[href="#agrupar"]')) pp.insertAdjacentHTML('beforeend', ' <a href="#agrupar">Agrupar sectores por suelo y vigor</a>.'); const vh = el.querySelector('.vh'), lk = '<a class="btn primary" id="b-a-vigorcem" href="#vigorcem">Combinar con vigor/CEM →</a>'; if (vh) { const ac = vh.querySelector('.vh-acc'); if (ac) ac.insertAdjacentHTML('beforeend', lk); else vh.insertAdjacentHTML('beforeend', '<div class="vh-acc">' + lk + '</div>'); } };
-  A.VERSION = '2.29.0';
+  A.VERSION = '2.30.0';
   window.addEventListener('error', e => { if (Auth.logError && e.message && !/ResizeObserver|Script error/.test(e.message)) Auth.logError({ msg: e.message, stack: e.error && e.error.stack, v: A.VERSION, vista: A.vista }); });
   window.addEventListener('unhandledrejection', e => { const r = e.reason || {}; if (Auth.logError && !/abort|cancel/i.test(String(r.message || r))) Auth.logError({ msg: 'Promesa: ' + (r.message || String(r)), stack: r.stack, v: A.VERSION, vista: A.vista }); });
   /* ---------- Versión nueva y aplicación sin conexión ---------- */
