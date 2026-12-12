@@ -77,4 +77,67 @@
     A.guiaMetodos.pintar(el);
   }
   U.envolver && U.envolver('demanda', 'salidas', function (el) { repintarDecision(el); });
+
+  /* ---------- 5) Programa: tiempo y frecuencia de riego por método (algoritmo de la planilla) ---------- */
+  const prog = () => { const p = A.P.programa = A.P.programa || {}; return p; };
+  const enfocado = box => document.activeElement && box.contains(document.activeElement) && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName);
+  const fFrec = x => x == null ? '<span class="muted">sin riego</span>' : 'cada ' + n0(x, 1) + ' d';
+  function tablaTF() {
+    const ev = evaluar(); if (!ev || !ev.an) return null;
+    const Q = S.paraMotor(A.P); return { ev, T: D.tablaTiempoFrecuencia(Q, ev.an, { criterio: prog().criterio233 || 'planilla', ventana: prog().ventana233 || 'resto' }) };
+  }
+  function tfHtml() {
+    const r = tablaTF(); if (!r) return '';
+    const { ev, T } = r, R = A.R, P = A.P; if (!A.temp.tf233 || !T.sectores.some(x => x.id === A.temp.tf233)) A.temp.tf233 = T.sectores[0].id;
+    const sec = T.sectores.find(x => x.id === A.temp.tf233), us = ev.sectores.find(x => x.id === sec.id), rec = us ? us.metodo : 'tabla', hoy = ev.semana;
+    const ms = ['tabla', 'ndvi', 'iaf', 'fi'], dat = us ? us.datos : { tabla: true };
+    const th = ms.map(m => `<th class="${m === rec ? 'tf-rec' : ''}">${NOM[m]}${m === rec ? '<br><span class="chip verde sm">recomendado</span>' : ''}${dat[m] ? '' : '<br><small class="tf-sup">supuesto de la planilla</small>'}<br><small class="muted">frecuencia · tiempo</small></th>`).join('');
+    const filas = R.semanas.map((w, i) => `<tr class="${i === hoy ? 'tf-hoy' : ''}"><td>${w.label}<small>${esc(E.fmtCorta(w.inicio))}${i === hoy ? ' · hoy' : ''}</small></td>${ms.map(m => { const x = sec.metodos[m] && sec.metodos[m].semanas.find(q => q.sem === i + 1); return `<td class="${m === rec ? 'tf-rec' : ''}">${x ? `${fFrec(x.frecuencia)}<small>${x.tiempo == null ? '–' : hm(x.tiempo) + ' h por riego'}</small>` : '–'}</td>`; }).join('')}</tr>`).join('');
+    const crit = prog().criterio233 || 'planilla';
+    return `<div class="tf233" data-tf233>
+      <div class="row wrap" style="gap:14px"><label class="fld inline"><span>Sector</span><select data-tf-sec>${T.sectores.map(x => `<option value="${esc(x.id)}" ${x.id === sec.id ? 'selected' : ''}>${esc(x.nombre)} · ${esc(x.variedad)}</option>`).join('')}</select></label>
+        ${A.fld('Criterio de riego', 'programa.criterio233', { options: [['planilla', 'Planilla (reponer al superar la ETc máx. diaria)'], ['mad', 'Agotamiento permitido (MAD, actual)']], help: 'Planilla: se riega cuando el agua gastada supera la ETc máxima diaria de la semana (hoja por sector de TESIS_EXCEL). MAD: se riega al agotar la fracción permitida del agua útil (el criterio del plan actual).' })}
+        ${crit === 'planilla' ? A.fld('ETc máxima de referencia', 'programa.ventana233', { options: [['resto', 'Como la planilla (resto de la semana)'], ['semana', 'Semana completa']], help: 'La planilla toma la ETc máxima de los días de la semana desde el día anterior (así están escritos sus rangos). «Semana completa» usa el máximo de los 7 días.' }) : ''}
+        <button class="btn" id="b-tf-xls">${ico('bajar')} Descargar Excel</button></div>
+      <p class="small">Equipo: <b>${n0(sec.pp, 2)} mm/h</b> · Ea ${n0(sec.ea, 2)} · CU ${n0(sec.cu, 2)} · Es ${n0(sec.es, 2)} · agua en el perfil a capacidad de campo ${n0(sec.cc, 1)} mm.</p>
+      <div class="tabla-wrap"><table class="tbl compacta tf-tab"><thead><tr><th>Semana</th>${th}</tr></thead><tbody>${filas}</tbody></table></div>
+      <p class="muted small">${crit === 'planilla' ? '<b>Algoritmo de la planilla</b> (diario): ETc = Kc·ETo; el agua del perfil Hw parte en CC y baja cada día en la ETc; si (CC − Hw) ≥ ETc máxima diaria de la semana, se riega y Hw vuelve a CC. <b>Frecuencia</b> = días de la semana / días con riego; <b>tiempo</b> = ETc máxima diaria de la semana / (PP·Ea·CU·Es) (la planilla divide la ETc, no la demanda bruta).' : '<b>Criterio MAD</b>: se riega al bajar del nivel de agotamiento permitido; tiempo = umbral de riego / (PP·Ea·CU·Es).'} Los métodos «supuesto» usan valores por defecto de la planilla (largo de brote por etapa, FI por etapa) porque el sector no tiene datos propios. Esta tabla no cambia el plan de la semana de arriba: es la referencia de la planilla por método.</p></div>`;
+  }
+  function tfEnlazar(box) {
+    A.enlazar(box, null, () => { A.cambio(); });
+    const s = $('[data-tf-sec]', box); if (s) s.onchange = () => { A.temp.tf233 = s.value; pintarProg(); };
+    const x = $('#b-tf-xls', box); if (x) x.onclick = () => {
+      const r = tablaTF(); if (!r) return; const sec = r.T.sectores.find(q => q.id === A.temp.tf233), ms = ['tabla', 'ndvi', 'iaf', 'fi'];
+      const fil = [['Semana', 'Inicio'].concat(...ms.map(m => [NOM[m] + ' frecuencia (días)', NOM[m] + ' tiempo por riego (h)']))];
+      A.R.semanas.forEach((w, i) => fil.push([w.label, w.inicio].concat(...ms.map(m => { const q = sec.metodos[m] && sec.metodos[m].semanas.find(z => z.sem === i + 1); return [q && q.frecuencia != null ? +q.frecuencia.toFixed(2) : '', q && q.tiempo != null ? +q.tiempo.toFixed(3) : '']; }))));
+      root.IO.exportXLSX(`Tiempo_frecuencia_${sec.nombre.replace(/\W+/g, '_')}.xlsx`, { 'Tiempo y frecuencia': fil });
+    };
+  }
+
+  /* ---------- 6) Fuente de los riegos ---------- */
+  function fuenteHtml() {
+    const R = A.R, P = A.P; if (!R || !P.sectores.length) return '';
+    const sectores = R.prog.map(x => P.sectores.find(q => q.id === x.id) || { id: x.id }), hist = D.histSemanal(P, sectores, R.semanas), aj = prog().ajustes || {};
+    const filas = R.prog.map((s, k) => {
+      const f = D.fuenteDe(P, s.id), nH = hist.H[k].filter(v => v != null).length, nA = Object.keys(aj).filter(q => q.startsWith(s.id + '|')).length;
+      const usa = f === 'plataforma' ? `Plan de la plataforma (clima, NDVI y sondas): ${R.semanas.length} semanas` : f === 'historico' ? (nH ? `Promedio de ${hist.n[k]} temporada${hist.n[k] === 1 ? '' : 's'} anterior${hist.n[k] === 1 ? '' : 'es'} (${hist.temps.join(', ')}): ${nH} semanas; el resto usa el plan` : '<span class="din-falta">Sin riegos históricos de este sector: se usa el plan de la plataforma</span>') : `Tus tiempos y frecuencias: ${nA} semana${nA === 1 ? '' : 's'} ajustada${nA === 1 ? '' : 's'}; el resto usa el plan`;
+      return `<tr><td><b>${esc(s.nombre)}</b></td><td><select data-fte="${esc(s.id)}">${Object.entries(D.FUENTES).map(([v, t]) => `<option value="${v}" ${v === f ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></td><td class="small"><span class="fte-act">Activo: ${esc(({ plataforma: 'Plataforma', historico: 'Histórico', manual: 'Ingresado por el usuario' })[f])}</span><br>${usa}</td></tr>`;
+    }).join('');
+    return `<div class="fte233" data-fte233><div class="row wrap"><label class="fld inline"><span>Aplicar a todos los sectores</span><select data-fte-todos><option value="">— elegir —</option>${Object.entries(D.FUENTES).map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join('')}</select></label></div>
+      <div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Sector</th><th>Origen de los riegos (temporada ${esc(P.finca.inicio.slice(0, 4))}–${esc(P.finca.fin.slice(0, 4))})</th><th>Qué riegos usa el balance</th></tr></thead><tbody>${filas}</tbody></table></div>
+      <p class="muted small">El balance («Tu programa ajustado»), el plan vs aplicado y los avisos usan los riegos del origen activo de cada sector. <b>Plataforma:</b> el plan que calcula la app. <b>Histórico:</b> riegos registrados de temporadas anteriores (Histórico → registros). <b>Ingresado por el usuario:</b> el ajuste manual de «riegos × h:mm» de cada semana en el plan de arriba.</p></div>`;
+  }
+  function fuenteEnlazar(box) {
+    const set = (sid, v) => { const f = prog().fuente233 = prog().fuente233 || {}; f.porSector = f.porSector || {}; f.porSector[sid] = v; };
+    $$('[data-fte]', box).forEach(s => s.onchange = () => { set(s.dataset.fte, s.value); A.cambio(); });
+    const t = $('[data-fte-todos]', box); if (t) t.onchange = () => { if (!t.value) return; A.P.sectores.forEach(x => set(x.id, t.value)); A.cambio(); };
+  }
+  function pintarProg(el) {
+    el = el || $('#view'); if (!el || A.vista !== 'programa' || !A.R || !A.P.sectores.length) return;
+    let a = $('#tf233', el), b = $('#fte233', el);
+    if (!a) { const ref = $('[data-out="semana"]', el); if (!ref) return; ref.insertAdjacentHTML('afterend', `<section class="card" id="tf233"></section><section class="card" id="fte233"></section>`); a = $('#tf233', el); b = $('#fte233', el); }
+    if (!enfocado(a)) { try { a.innerHTML = `<div class="card-h"><h3>Tiempo y frecuencia de riego por método</h3></div>` + tfHtml(); tfEnlazar(a); } catch (e) { console.error(e); a.innerHTML = ''; } }
+    if (!enfocado(b)) { try { b.innerHTML = `<div class="card-h"><h3>Fuente de los riegos</h3></div>` + fuenteHtml(); fuenteEnlazar(b); } catch (e) { console.error(e); b.innerHTML = ''; } }
+  }
+  ['render', 'salidas'].forEach(m => U.envolver && U.envolver('programa', m, function (el) { pintarProg(el); }));
 })(window);

@@ -37,10 +37,10 @@
 .din233 .din-ok { color: var(--ok-t); }
 .din233 input[type=number] { max-width: 92px; }
 .campo233 { border: 2px solid var(--coral); border-radius: 12px; padding: 8px 10px; background: var(--coral-s); }
-.campo233.listo { border-color: var(--ok-b); background: var(--ok-s); }
+.campo233:has(input:not(:placeholder-shown)) { border-color: var(--ok-b); background: var(--ok-s); }
 .campo233 > span:first-child { font-weight: 800; }
 .campo233 .req { color: var(--coral); font-weight: 800; }
-.campo233.listo .req { color: var(--ok-t); }
+.campo233:has(input:not(:placeholder-shown)) .req { color: var(--ok-t); }
 input.campo233-in:placeholder-shown, .campo233 input:placeholder-shown { border-color: var(--coral); }
 .camposec233 { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin: 10px 0; }
 .camposec233-t td input { max-width: 86px; }

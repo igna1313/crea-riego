@@ -16,9 +16,11 @@
   /** Lo que dice el plan para un sector y semana (con el ajuste del productor, si lo hay) */
   function valorPlan(P, R, sid, i) {
     const k = R.prog.findIndex(s => s.id === sid); if (k < 0) return null;
-    const s = R.prog[k], x = s.semanas[i], a = ((P.programa || {}).ajustes || {})[sid + '|' + i];
-    const riegos = a ? (+a.riegos || 0) : x.riegos, tRiego = a ? (+a.tRiego || 0) : x.tRiego, horas = riegos * tRiego;
-    const m3 = a ? horas * s.pp * s.area * 10 : x.m3;
+    const s = R.prog[k], x = s.semanas[i], fte = E.riego233 ? E.riego233.fuenteDe(P, sid) : 'manual'; // v2.33: la fuente de los riegos del sector (plataforma | histórico | ingresado)
+    const a = fte === 'manual' ? ((P.programa || {}).ajustes || {})[sid + '|' + i] : null;
+    let hv = null; if (fte === 'historico') { const sec = R.prog.map(q => (P.sectores || []).find(z => z.id === q.id) || { id: q.id }); hv = E.riego233.histSemanal(P, sec, R.semanas).H[k][i]; }
+    const riegos = a ? (+a.riegos || 0) : x.riegos, tRiego = a ? (+a.tRiego || 0) : (hv != null && x.riegos > 0 && s.pp > 0 && s.area > 0 ? hv / (s.area * 10) / s.pp / x.riegos : x.tRiego), horas = riegos * tRiego;
+    const m3 = a ? horas * s.pp * s.area * 10 : hv != null ? hv : x.m3;
     return { riegos, tRiego, horas, m3, mm: s.area > 0 ? m3 / (s.area * 10) : 0, ajustado: !!a, pp: s.pp, area: s.area };
   }
   /** Tabla plan vs aplicado por sector y semana, con diferencia (aplicado − plan) y acumulados. Las semanas futuras no cuentan para la diferencia acumulada. */

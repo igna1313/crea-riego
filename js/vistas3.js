@@ -7,6 +7,7 @@
 
   /** m³ efectivos por sector y semana, considerando ajustes manuales del productor */
   function efectivo(R, P) {
+    if (E.riego233) return E.riego233.efectivoPorFuente(R, P); // v2.33: cada sector usa su fuente de riegos (plataforma, histórico o ingresado); sin elección es igual que antes
     const aj = (P.programa && P.programa.ajustes) || {};
     return R.prog.map(s => s.semanas.map((w, i) => { const a = aj[s.id + '|' + i]; if (!a) return w.m3; const mm = (+a.riegos || 0) * (+a.tRiego || 0) * s.pp; return mm * s.area * 10; }));
   }

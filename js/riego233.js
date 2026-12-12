@@ -206,7 +206,13 @@
     const aj = (P.programa || {}).ajustes || {}; return Object.keys(aj).some(k => k.startsWith(sid + '|')) ? 'manual' : 'plataforma';
   }
   /** Riego histórico (m³ por sector y semana): promedio de las temporadas anteriores con registros, alineadas por semana de la temporada */
+  const memoH = { regs: null, key: '', val: null };
   function histSemanal(P, sectores, semanas) {
+    const regs0 = (P.hist4 && P.hist4.regs) || [], key = sectores.map(s => s.id + ':' + (+s.areaHa || 0)).join(',') + '|' + semanas.length + '|' + (semanas[0] ? semanas[0].inicio : '') + '|' + regs0.length;
+    if (memoH.regs === regs0 && memoH.key === key) return memoH.val;
+    const val = histSemanal0(P, sectores, semanas); memoH.regs = regs0; memoH.key = key; memoH.val = val; return val;
+  }
+  function histSemanal0(P, sectores, semanas) {
     const H4 = isNode ? require('./hist4.js') : root.Hist4, regs = (P.hist4 && P.hist4.regs) || [], cur = +P.finca.inicio.slice(0, 4);
     const temps = [...new Set(regs.map(r => r.temp))].filter(t => esNum(t) && t < cur).sort((a, b) => a - b);
     if (!temps.length || !H4) return { temps: [], H: sectores.map(() => semanas.map(() => null)), n: sectores.map(() => 0) };
