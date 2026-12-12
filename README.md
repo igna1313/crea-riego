@@ -33,6 +33,7 @@ Cruza la **oferta hídrica** (acciones de agua, prorrata o desmarque, eficiencia
 | Ψ xilema | Mediciones de cámara de presión en el cuaderno, banda buscada editable por variedad y etapa (con fuentes), semáforo, gráfico y aviso junto a la estrategia vigente. No cambia cálculos. |
 | Reporte de temporada | Página imprimible/PDF en Balance → Reportes con finca, sectores, oferta, demanda, plan vs aplicado, déficit, histórico y zonas. |
 | Visita a terreno | Modo celular con mapa del sector, puntos de muestreo, «Ir al punto» y formulario rápido (brote, Ψ xilema, observación, foto < 500 KB) al cuaderno. |
+| Pronóstico en el programa | Pronóstico de 7 días (Open‑Meteo) en Programa: ETo pronosticada vs promedio, lluvia y lluvia efectiva, aviso «viene lluvia de X mm el día Y: considera postergar o reducir el riego del Sector N» y «Ajustar plan con el pronóstico» (solo semana en curso y siguiente; el plan original queda guardado y se puede volver). |
 | Histórico | Compara los riegos reales con la propuesta: déficit acumulado, reducción en mm y % y prueba t pareada. |
 
 ---

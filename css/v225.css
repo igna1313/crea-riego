@@ -1,0 +1,5 @@
+/* CREA RIEGO v2.25 · pronóstico en el programa, comparar, visita sin señal, avisos push y roles por sector. Solo usa variables del tema. */
+.pr-kpis { margin: 8px 0; }
+.pr-tab td, .pr-tab th { white-space: nowrap; }
+#card-pronostico .aviso { margin: 8px 0; }
+#card-pronostico .aviso svg.ico { width: 1.1em; height: 1.1em; vertical-align: -0.15em; }
