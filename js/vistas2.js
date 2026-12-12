@@ -428,7 +428,7 @@
       const P = A.P, o = P.oferta, M = mesesTemp();
       P._aguaRevisada = true;
       el.innerHTML = cab('Agua disponible (oferta)', 'Oferta neta = canal (acciones × l/s × desmarque × eficiencia de conducción × horas de turno) + pozo − evaporación del tranque. Usa los botones + / − o los valores rápidos; todo se recalcula al instante.') +
-        `${avisoOferta(o)}<div data-out="kpis" class="kpis"></div>
+        `<div data-aviso-oferta>${avisoOferta(o)}</div><div data-out="kpis" class="kpis"></div>
         <div class="grid2">
         ${card(`${ico('agua')} Canal · acciones de agua`, `
           <div class="seg">${[['turnos', 'Desmarque y turnos'], ['ls', 'Caudal continuo + prorrata'], ['m3', 'Volumen por acción (m³)']].map(([k, t]) => `<label class="${(o.modoCanal || 'turnos') === k ? 'on' : ''}"><input type="radio" name="modo" value="${k}" ${(o.modoCanal || 'turnos') === k ? 'checked' : ''}>${t}</label>`).join('')}</div>
@@ -468,6 +468,7 @@
       const P = A.P, R = A.R, o = P.oferta, sim = R.sim;
       const canal = E.sum(R.of.map(w => w.canal)), pozoPot = E.sum(R.of.map(w => w.pozo));
       const ef = (o.efConduccion ?? 60) / 100;
+      const av = $('[data-aviso-oferta]', el); if (av && !o.ejemplo) av.innerHTML = avisoOferta(o);
       const k = $('[data-out="kpis"]', el);
       if (k) k.innerHTML = `
         <div class="kpi agua">${ico('agua')}<div><small>Entregado en bocatoma</small><b>${n0(canal / ef)} m³</b><span>${n0(o.acciones)} acciones${(o.modoCanal || 'turnos') === 'turnos' ? ' · desmarque ' + n0(o.desmarque, 1) + '%' : ''}</span></div></div>
