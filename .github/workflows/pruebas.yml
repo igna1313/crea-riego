@@ -38,6 +38,8 @@ jobs:
         run: node test/sinsenal.test.js
       - name: Avisos push semanales (v2.28)
         run: node test/avisos.test.js
+      - name: Finca en piezas (separar y unir sin pérdida, documentos < 900 KB) (v2.31)
+        run: node test/almacen.test.js
       - name: Versión y archivos sin conexión
         run: node test/version.test.js
       - name: Planilla .xlsx y respaldo cifrado (la planilla se omite si no hay archivo)
@@ -60,3 +62,22 @@ jobs:
         run: npm install --no-save --legacy-peer-deps firebase-tools@13 @firebase/rules-unit-testing@3 firebase@10
       - name: Reglas de seguridad en el emulador
         run: npx firebase emulators:exec --only firestore --project demo-crea "node test/reglas.test.mjs"
+
+  finca-en-piezas:
+    # Guardado y carga en la nube con el emulador (carga diferida, migración, conflicto, finca grande). Usa Chromium: no bloquea si falla por el entorno.
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: |
+          npm install --no-save --no-audit --no-fund --legacy-peer-deps firebase-tools@13 playwright@1
+          npx playwright install --with-deps chromium
+          nohup python3 -m http.server 8766 > /dev/null 2>&1 &
+          sleep 2
+      - name: e2e de la finca en piezas con el emulador de Firestore y Auth
+        run: npx firebase emulators:exec --only auth,firestore --project demo-crea "node test/e2e_piezas.js"
