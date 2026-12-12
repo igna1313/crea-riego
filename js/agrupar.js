@@ -18,7 +18,7 @@
     if (c.fecha === 'temporada') ent = ent.filter(x => x.fecha >= P.finca.inicio && x.fecha <= P.finca.fin);
     else if (c.fecha === 'ultima') ent = ent.slice(-1); else ent = ent.filter(x => x.fecha === c.fecha);
     const k = c.indice, v = ent.map(x => {
-      if (c.valor === 'dom') { if (k === 'ndvi') return x.ndviDom; const g = A.grupoDe(x, k); return g ? g.domMedia : null; }
+      if (c.valor === 'dom') { if (k === 'ndvi') return x.ndviDom; return A.domMediaIndice(x, k); }
       return k === 'ndvi' ? (x.ndviMedio ?? x.ndviDom) : (x.ind && x.ind[k] ? x.ind[k].media : null);
     }).filter(q => q != null && isFinite(q));
     return v.length ? E.mean(v) : null;

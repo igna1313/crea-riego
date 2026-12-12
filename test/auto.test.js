@@ -6,7 +6,7 @@ assert.strictEqual(Au.inicioTemporada('2026-12-07'), '2026-07-01');
 assert.strictEqual(Au.inicioTemporada('2027-03-15'), '2026-07-01');
 assert.strictEqual(Au.inicioTemporada('2026-07-01'), '2026-07-01');
 assert.strictEqual(Au.inicioTemporada('2026-06-30'), '2025-07-01');
-let c = Au.config({}, '2026-12-07'); assert.deepStrictEqual(c, { activo: true, desde: '2026-07-01', umbral: 20 });
+let c = Au.config({}, '2026-12-07'); assert.deepStrictEqual(c, { activo: true, desde: '2025-07-01', umbral: 20 }); // v2.21: desde la temporada pasada
 c = Au.config({ activo: false, desde: '2026-09-01', umbral: 35 }, '2026-12-07'); assert.deepStrictEqual(c, { activo: false, desde: '2026-09-01', umbral: 35 });
 assert.strictEqual(Au.config({ umbral: '' }).umbral, 20); assert.strictEqual(Au.config({ umbral: 500 }).umbral, 100); assert.strictEqual(Au.config({ umbral: 0 }).umbral, 0);
 

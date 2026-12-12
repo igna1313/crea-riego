@@ -90,6 +90,8 @@
     return { of, mesesReales: meses.size };
   }
 
+  /** ¿Hay serie NDVI utilizable (≥ 3 fechas sin nubes) dentro de la temporada f = {inicio, fin}? */
+  function ndviEnTemporada(Qk, f) { return (Qk.sectores || []).some(s => (s.ndviSerie || []).filter(p => p.fecha >= f.inicio && p.fecha <= f.fin && isFinite(p.ndvi)).length >= 3); }
   /* ---------------- una temporada ---------------- */
   /**
    * Ejecuta la plataforma para la temporada `anio` y la compara con lo regado.
@@ -98,6 +100,8 @@
   function correrTemporada(P, anio, o) {
     o = Object.assign({ metodo: 'tabla', ref: 'completo', propuesta: 'plataforma', cfg: {}, lp: {} }, o || {});
     const f = fechasTemporada(P.finca, anio), Pk = Object.assign({}, P, { finca: Object.assign({}, P.finca, f) }), Qk = S.paraMotor(Pk);
+    // v2.21 · método «auto»: NDVI de Sentinel-2 en las temporadas que lo tienen (≥ 3 fechas en la temporada) y tabulado en el resto
+    o.metodoPedido = o.metodo; if (o.metodo === 'auto') o.metodo = ndviEnTemporada(Qk, f) ? 'ndvi' : 'tabla';
     const clima = E.serieTemporada(Pk.clima.dias, f.inicio, f.fin, +Pk.finca.lat || -30.71, +Pk.finca.elev || 200, Pk.oferta && Pk.oferta.lluviasAtipicas, Pk.demanda && Pk.demanda.gdd);
     const { of, mesesReales } = ofertaTemporada(P, Qk, clima), ref = o.ref === 'actual' ? (Qk.demanda.estrategia || 'completo') : o.ref;
     const dem = (est) => E.demanda(Qk, clima, est, { metodoForzado: o.metodo }), Dref = dem(ref), D100 = ref === 'completo' ? Dref : dem('completo');
@@ -133,7 +137,7 @@
     const fracKc = (() => { const n = Dref.sectores.map(s => { const act = s.dias.filter(d => d.kcFuente !== 'reposo'); const fuentes = { tabla: ['tabla'], iaf: ['IAF'], ndvi: ['NDVI'], fi: ['FI sonda', 'FI por etapa'] }[o.metodo]; return act.length ? act.filter(d => fuentes.includes(d.kcFuente)).length / act.length : 0; }); return mean(n); })();
     const res = { anio, inicio: f.inicio, fin: f.fin, semanas, T, sectores: sectoresR, ids, areaTot, area,
       finca: { dem: fincaDem, hist: fincaHist, prop: fincaProp, defH: fincaDefH, defP: fincaDefP, oferta: ofSem, ofertaSector: sectoresR.map(s => ofSem.map(v => v * s.area / areaTot)) },
-      nRegs: regs.length, fuera: hh.fuera, mesesReales, metodoFraccion: fracKc, ref, propuesta: o.propuesta, metodo: o.metodo, extra };
+      nRegs: regs.length, fuera: hh.fuera, mesesReales, metodoFraccion: fracKc, ref, propuesta: o.propuesta, metodo: o.metodo, metodoPedido: o.metodoPedido, extra };
     res.resumen = resumirTemporada(res); return res;
   }
 

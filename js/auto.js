@@ -15,10 +15,12 @@
     mmdd = mmdd || INICIO_MMDD; const y = +hoy.slice(0, 4), m = +hoy.slice(5, 7), mi = +mmdd.slice(0, 2);
     return `${m >= mi ? y : y - 1}-${mmdd}`;
   }
-  /** Configuración efectiva (con valores por defecto) a partir de P.ndvi.auto */
+  /** Inicio de la temporada anterior a la que contiene `hoy` (v2.21: el cálculo automático cubre por defecto desde ahí) */
+  function inicioTempAnterior(hoy, mmdd) { const i = inicioTemporada(hoy, mmdd); return `${+i.slice(0, 4) - 1}${i.slice(4)}`; }
+  /** Configuración efectiva (con valores por defecto) a partir de P.ndvi.auto. Sin «desde» manual: inicio de la temporada anterior */
   function config(au, hoy) {
     au = au || {}; const u = au.umbral === '' || au.umbral == null ? NaN : +au.umbral;
-    return { activo: au.activo !== false, desde: /^\d{4}-\d\d-\d\d$/.test(au.desde || '') ? au.desde : inicioTemporada(hoy || iso()), umbral: isFinite(u) ? Math.max(0, Math.min(100, u)) : UMBRAL_DEF };
+    return { activo: au.activo !== false, desde: /^\d{4}-\d\d-\d\d$/.test(au.desde || '') ? au.desde : inicioTempAnterior(hoy || iso()), umbral: isFinite(u) ? Math.max(0, Math.min(100, u)) : UMBRAL_DEF };
   }
   /** Decide si una escena sirve: % de nubes agrupado de los sectores ≤ umbral, y solo cuentan los sectores con ≥ minPix píxeles válidos.
    *  porSector: {sid:{total, nubes}} (píxeles de 10 m dentro del sector y cuántos son nube/sombra según SCL) */
@@ -60,16 +62,57 @@
     let u = null; Object.values((P.ndvi && P.ndvi.porSector) || {}).forEach(r => (r.serie || []).forEach(x => { if (/^Sentinel/.test(x.fuente || '') && (!u || x.fecha > u)) u = x.fecha; })); return u;
   }
   const tamanoBytes = P => JSON.stringify(P).length;
+
+  /* ---------- Espacio: temporadas, tamaño y compactación (v2.21) ---------- */
+  const LIM_COMPACTAR = 6e6, LIM_NUBE = 8.4e6, LIM_LLENO = 7.9e6; // CHUNK 700 kB × MAX_PARTES 12 (auth.js) = 8,4 MB
+  const r3 = v => typeof v === 'number' && isFinite(v) ? Math.round(v * 1000) / 1000 : v;
+  const etiquetaTemporada = ini => `${ini.slice(0, 4)}–${String(+ini.slice(0, 4) + 1).slice(2)}`;
+  /** Entrada de serie compacta: NDVI completo (media, dominante, k, silueta, medias por zona) y de los demás índices solo media y dominante, a 3 decimales.
+   *  Marca c:1. Es idempotente y no toca lo que usan gráficos, Kc←NDVI, evolución, objetivo 4 ni comparar con histórico. */
+  function compactarEntrada(x) {
+    if (!x || x.c) return x;
+    const o = { fecha: x.fecha, fuente: x.fuente, n: x.n, nubesPct: x.nubesPct != null ? Math.round(x.nubesPct * 10) / 10 : undefined, nubosa: x.nubosa, ndviMedio: r3(x.ndviMedio), ndviDom: r3(x.ndviDom),
+      k: x.k, silueta: r3(x.silueta), kAuto: x.kAuto, homogeneo: x.homogeneo, manual: x.manual, dominante: x.dominante, silScores: [],
+      clusters: (x.clusters || []).map(c => ({ id: c.id, n: c.n, areaHa: r3(c.areaHa), media: r3(c.media), min: r3(c.min), max: r3(c.max), sd: r3(c.sd) })), c: 1 };
+    if (x.ind) { o.ind = {}; Object.keys(x.ind).forEach(k => { const m = x.ind[k] && x.ind[k].media; if (m != null) o.ind[k] = { media: r3(m) }; }); }
+    if (x.gr) { o.gr = {}; Object.keys(x.gr).forEach(k => { const g = x.gr[k]; if (g && g.domMedia != null) o.gr[k] = { domMedia: r3(g.domMedia), dominante: g.dominante, k: g.k }; }); }
+    Object.keys(o).forEach(k => { if (o[k] === undefined) delete o[k]; });
+    return o;
+  }
+  /** Compacta las series de las temporadas anteriores a la que contiene `hoy`. Devuelve cuántas entradas compactó */
+  function compactarAnteriores(P, hoy) {
+    const ini = inicioTemporada(hoy || iso()); let n = 0;
+    Object.values((P.ndvi && P.ndvi.porSector) || {}).forEach(r => { if (!r.serie) return; r.serie = r.serie.map(x => { if (x.c || x.fecha >= ini) return x; n++; return compactarEntrada(x); }); });
+    return n;
+  }
+  /** Si el proyecto pasa de ~6 MB, compacta las temporadas anteriores. Devuelve {antes, despues, compactadas} */
+  function compactarSiHaceFalta(P, hoy, limite) {
+    const antes = tamanoBytes(P); if (antes <= (limite || LIM_COMPACTAR)) return { antes, despues: antes, compactadas: 0 };
+    const compactadas = compactarAnteriores(P, hoy); return { antes, despues: compactadas ? tamanoBytes(P) : antes, compactadas };
+  }
+  /** Fechas y bytes de la serie por temporada agrícola (más reciente primero) */
+  function resumenTemporadas(P, hoy) {
+    const act = inicioTemporada(hoy || iso()), mp = new Map();
+    Object.values((P.ndvi && P.ndvi.porSector) || {}).forEach(r => (r.serie || []).forEach(x => {
+      const ini = inicioTemporada(x.fecha), q = mp.get(ini) || { ini, fechas: new Set(), bytes: 0, compactas: 0 }; q.fechas.add(x.fecha); q.bytes += JSON.stringify(x).length + 1; if (x.c) q.compactas++; mp.set(ini, q);
+    }));
+    return [...mp.values()].sort((a, b) => b.ini.localeCompare(a.ini)).map(q => ({ ini: q.ini, etiqueta: etiquetaTemporada(q.ini), actual: q.ini === act, fechas: q.fechas.size, bytes: q.bytes, compactas: q.compactas }));
+  }
+  /** Estimación para «Calcular historial completo»: fechas con imagen despejada, minutos y MB. kb = bytes compactos por fecha; seg = segundos por escena */
+  function estimarHistorial(desde, hoy, o) {
+    o = o || {}; const dias = Math.max(0, (Date.parse(hoy) - Date.parse(desde)) / 864e5), escenas = Math.round(dias / 5 * 0.9), fechas = Math.round(escenas * (o.fracOk == null ? 0.45 : o.fracOk));
+    return { escenas, fechas, minutos: Math.round(escenas * (o.seg || 8) / 60), mb: +(fechas * (o.bytesFecha || 6000) / 1e6).toFixed(1) };
+  }
   const conteo = au => { const c = { ok: 0, nublada: 0, error: 0, fuera: 0 }; Object.values((au && au.revisadas) || {}).forEach(v => { if (c[v] != null) c[v]++; }); return c; };
 
-  const API = { inicioTemporada, config, evaluarNubes, pendientes, firmaGeom, sectoresFaltantes, aplicarGeometrias, ultimaImagen, tamanoBytes, conteo, UMBRAL_DEF, MIN_PIX };
+  const API = { inicioTemporada, inicioTempAnterior, compactarEntrada, compactarAnteriores, compactarSiHaceFalta, resumenTemporadas, estimarHistorial, etiquetaTemporada, LIM_COMPACTAR, LIM_NUBE, LIM_LLENO, config, evaluarNubes, pendientes, firmaGeom, sectoresFaltantes, aplicarGeometrias, ultimaImagen, tamanoBytes, conteo, UMBRAL_DEF, MIN_PIX };
   if (typeof module !== 'undefined' && module.exports) { module.exports = API; return; }
   root.Auto = API;
 
   /* ---------- Orquestador (navegador) ---------- */
   const A = root.APP, E = root.Engine, Geo = root.Geo;
   const { $, $$, esc, n0, toast, ico } = A;
-  const T = A.temp.auto = { corriendo: false, hechas: 0, total: 0, rerun: false, error: null, reint: 0 };
+  const T = A.temp.auto = { corriendo: false, hechas: 0, total: 0, rerun: false, error: null, reint: 0, lleno: false, t0: 0, revisadas: 0 };
   const pausa = ms => new Promise(r => setTimeout(r, ms));
   let tPasada = null, tGeom = null, tReint = null, cadena = Promise.resolve(), intervalo = null;
   const memoria = P => { const au = P.ndvi.auto = P.ndvi.auto || {}; au.revisadas = au.revisadas || {}; au.info = au.info || {}; return au; };
@@ -107,6 +150,12 @@
     });
   }
 
+  /** v2.21: vigila el espacio. Pasados ~6 MB compacta las temporadas anteriores; si aun así se acerca al límite de la nube (8,4 MB) detiene el cálculo y avisa */
+  function espacio(P) {
+    const r = compactarSiHaceFalta(P, iso()); if (r.compactadas) { A.guardarLuego(); console.info('auto: compactadas', r.compactadas, 'entradas', (r.antes / 1e6).toFixed(2), '→', (r.despues / 1e6).toFixed(2), 'MB'); }
+    if (r.despues > LIM_LLENO && !T.lleno) { T.lleno = true; T.error = 'espacio'; toast('El proyecto está cerca del límite de la nube: se detuvo el cálculo de fechas antiguas.', 'error'); }
+    return r;
+  }
   /** Una pasada completa: buscar escenas desde el inicio de temporada y revisar las pendientes (2 a la vez) */
   async function pasada() {
     const P = A.P; if (!P) return;
@@ -114,7 +163,7 @@
     if (!puedeCalcular()) return ui();
     const au = memoria(P), cfg = config(au, iso()), secs = (P.sectores || []).filter(s => s.geom);
     if (!cfg.activo || !secs.length || !Geo || navigator.onLine === false) return ui();
-    T.corriendo = true; T.error = null; T.hechas = 0; T.total = 0; ui();
+    T.corriendo = true; T.error = null; T.lleno = false; T.hechas = 0; T.total = 0; T.revisadas = 0; T.t0 = Date.now(); ui();
     let hayError = false;
     try {
       if (aplicarGeometrias(P).length) A.guardarLuego();
@@ -132,16 +181,18 @@
             if (r === 'error') { errores.push(e); marcar(P, e, 'error', null); }
             T.hechas++; ui();
             if (r === 'ok') { A.cambio(); } else A.guardarLuego();
+            if (++T.revisadas % 6 === 0 || r === 'ok' && !q.length) { espacio(P); if (T.lleno) { q.length = 0; return; } }
             await pausa(40);
           }
         };
         await Promise.all([obrero(), obrero()]);
         return errores;
       };
+      espacio(P); if (T.lleno) cola = [];
       let errores = await correr(cola);
       if (errores.length && A.P === P) { await pausa(15000); T.total += errores.length; errores = await correr(errores); } // un segundo intento tras una espera
       hayError = errores.length > 0;
-      if (A.P === P) { au.ultimaRevision = new Date().toISOString(); A.guardarLuego(); }
+      if (A.P === P) { espacio(P); au.ultimaRevision = new Date().toISOString(); A.guardarLuego(); }
     } catch (e) {
       console.warn('auto', e); T.error = e.message; hayError = true;
     } finally {
@@ -173,6 +224,7 @@
     if (T.corriendo) return { t: T.total ? `Satélite: actualizando ${Math.min(T.hechas + 1, T.total)} de ${T.total} fechas…` : 'Satélite: buscando imágenes nuevas…', cls: 'agua' };
     if (!puedeCalcular()) return { t: ult ? `Satélite · última imagen ${ult}` : '', cls: '' };
     if (!cfg.activo) return { t: ult ? `Satélite (manual) · última imagen ${ult}` : '', cls: '' };
+    if (T.lleno) return { t: 'Satélite: proyecto casi lleno, cálculo detenido', cls: 'coral' };
     if (T.error || conteo(au).error) return { t: 'Satélite: sin conexión con el catálogo, se reintentará', cls: 'sol' };
     if (!au.ultimaRevision) return { t: '', cls: '' };
     return ult ? { t: `Satélite al día · última imagen ${ult}`, cls: 'verde' } : { t: 'Sin imágenes nuevas despejadas', cls: 'sol' };
@@ -181,6 +233,7 @@
     const b = $('#hdr-sat'), r = textoEstado();
     if (b) { b.style.display = r.t ? '' : 'none'; b.textContent = r.t; b.className = 'chip sm sat-chip ' + r.cls; b.title = 'Actualización automática de Sentinel-2: toca para ver las fechas revisadas'; }
     const c = $('#auto-estado'); if (c) c.textContent = r.t || 'Aún no se ha revisado el catálogo.';
+    const tt = $('#auto-temps'); if (tt) tt.innerHTML = tablaTemporadas();
   }
   A.autoUI = ui;
   /** Activa la actualización automática y revisa el catálogo ahora (botón «Calcular / usar el automático» de Vigor + CEM) */
@@ -198,21 +251,51 @@
   document.addEventListener('click', e => { if (e.target.closest('#hdr-sat')) listaFechas(); });
 
   /* ---------- Tarjeta en la vista Satélite ---------- */
+  /** Fechas por temporada y tamaño aproximado del proyecto (se recalcula como mucho cada 3 s mientras corre el cálculo) */
+  let cacheT = { t: 0, html: '' };
+  function tablaTemporadas(forzar) {
+    const P = A.P; if (!P) return ''; if (!forzar && Date.now() - cacheT.t < 3000 && cacheT.html) return cacheT.html;
+    const rs = resumenTemporadas(P, iso()), tam = tamanoBytes(P), pct = Math.min(100, tam / LIM_NUBE * 100);
+    cacheT = { t: Date.now(), html: `<div class="tabla-wrap"><table class="tbl compacta" id="auto-temps-t"><thead><tr><th>Temporada</th><th>Fechas calculadas</th><th>Tamaño aprox.</th></tr></thead><tbody>${rs.length ? rs.map(q => `<tr><td>${q.etiqueta}${q.actual ? ' (actual)' : ''}</td><td>${q.fechas}</td><td>${n0(q.bytes / 1e3, 0)} kB${q.compactas ? ' · compacta' : ''}</td></tr>`).join('') : '<tr><td colspan="3" class="muted">Aún sin fechas.</td></tr>'}</tbody></table></div>
+      <p class="muted small" id="auto-tam">Tamaño aproximado del proyecto: <b>${n0(tam / 1e6, 2)} MB</b> de ${n0(LIM_NUBE / 1e6, 1)} MB posibles en la nube (${n0(pct, 0)} %). Pasados 6 MB, las temporadas anteriores se guardan compactas (NDVI completo; los demás índices, media y dominante).</p>` };
+    return cacheT.html;
+  }
+  A.autoTemporadas = tablaTemporadas;
+  /** Botón manual: calcular hacia atrás hasta una fecha elegida, con aviso de tiempo y espacio */
+  async function historial() {
+    const P = A.P; if (!P || !puedeCalcular()) return; const au = memoria(P), hoy = iso(), cfg = config(au, hoy);
+    const rs = resumenTemporadas(P, hoy), nF = rs.reduce((a, q) => a + q.fechas, 0), bF = nF ? rs.reduce((a, q) => a + q.bytes, 0) / nF : 0;
+    const seg = T.revisadas > 3 && T.t0 ? Math.max(2, (Date.now() - T.t0) / 1000 / T.revisadas) : 8;
+    let dSel = '2018-07-01'; const calc = d => estimarHistorial(d, hoy, { seg, bytesFecha: Math.min(bF || 6000, 6000) * 0.75 });
+    const d0 = '2018-07-01', e0 = calc(d0);
+    const v = await A.modal({ titulo: 'Calcular historial completo', ancho: true, html: `<p>Calcula las imágenes Sentinel-2 hacia atrás desde la fecha que elijas (Earth Search tiene Sentinel-2 L2A desde 2017 aprox.). No es automático: solo corre cuando lo pides.</p>
+      <label class="fld"><span>Desde</span><div class="inp"><input type="date" id="hist-desde" min="2017-01-01" max="${esc(hoy)}" value="${d0}"></div></label>
+      <p class="aviso sol small" id="hist-aviso"></p>
+      <p class="muted small">Se calcula de la fecha más reciente hacia atrás y sin repetir lo ya revisado. Mantén la pestaña abierta. Las temporadas anteriores a la pasada se guardan compactas y, si el proyecto se acerca al límite de la nube (${n0(LIM_NUBE / 1e6, 1)} MB), el cálculo se detiene solo.</p>`,
+      botones: [{ txt: 'Cancelar', v: 'null', cls: 'ghost' }, { txt: 'Calcular historial', v: 'ok', cls: 'primary' }] , onOpen: () => {
+        const i = $('#hist-desde'), av = $('#hist-aviso'), f = () => { dSel = i.value || d0; const e = calc(dSel); av.innerHTML = `Aprox. <b>${n0(e.escenas)}</b> escenas a revisar (≈ ${n0(e.fechas)} fechas despejadas): <b>${e.minutos < 90 ? '~' + n0(e.minutos) + ' min' : '~' + n0(e.minutos / 60, 1) + ' h'}</b> de cálculo y <b>+${n0(e.mb, 1)} MB</b> en el proyecto (ya compactado).`; };
+        i.oninput = i.onchange = f; f();
+      } });
+    if (v !== 'ok') return; const d = dSel;
+    au.desde = /^\d{4}-\d\d-\d\d$/.test(d) && d >= '2017-01-01' && d <= hoy ? d : d0; au.activo = true; A.cambio(); clearTimeout(tReint); T.reint = 0; toast('Calculando el historial desde ' + au.desde); pasada();
+  }
   A.autoCard = function () {
     const P = A.P, au = memoria(P), cfg = config(au, iso()), ed = puedeCalcular(), dis = ed ? '' : 'disabled';
     return `<section class="card" id="auto-card"><div class="card-h"><h3>Actualización automática</h3></div>
       <label class="chk"><input type="checkbox" data-auto="activo" ${cfg.activo ? 'checked' : ''} ${dis}><span>Actualizar automáticamente</span></label>
       <p class="muted small">Al abrir la finca (y cada 6 horas, y tras dibujar o modificar un sector) se buscan las imágenes Sentinel-2 de la temporada que faltan, se leen las nubes dentro de los sectores y se calculan solo las despejadas, con los índices marcados abajo. Alimenta los gráficos y el Kc←NDVI sin apretar «Calcular». ${ed ? '' : 'En una finca compartida solo calculan el dueño y los editores.'}</p>
-      <div class="fgrid"><label class="fld"><span>Desde (inicio de temporada)</span><div class="inp"><input type="date" data-auto="desde" value="${esc(au.desde || '')}" placeholder="${esc(cfg.desde)}" ${dis}></div><small>Vacío = 1 de julio del año agrícola (${esc(cfg.desde)})</small></label>
+      <div class="fgrid"><label class="fld"><span>Desde (inicio de temporada)</span><div class="inp"><input type="date" data-auto="desde" value="${esc(au.desde || '')}" placeholder="${esc(cfg.desde)}" ${dis}></div><small>Vacío = inicio de la temporada pasada, 1 de julio (${esc(cfg.desde)}): se calculan la temporada pasada y la actual</small></label>
         <label class="fld"><span>Nubes máximas en los sectores</span><div class="inp"><input type="number" min="0" max="100" step="5" data-auto="umbral" value="${cfg.umbral}" ${dis}><em>%</em></div></label></div>
       <p class="small"><b id="auto-estado"></b></p>
-      <div class="row wrap"><button class="btn sm" data-auto="ahora" ${dis}>Revisar ahora</button><button class="btn sm" data-auto="lista">Ver fechas revisadas</button></div></section>`;
+      <div id="auto-temps">${tablaTemporadas()}</div>
+      <div class="row wrap"><button class="btn sm" data-auto="ahora" ${dis}>Revisar ahora</button><button class="btn sm" data-auto="lista">Ver fechas revisadas</button><button class="btn sm" data-auto="historial" ${dis} title="Manual: calcula hacia atrás hasta la fecha que elijas">Calcular historial completo…</button></div></section>`;
   };
   A.autoEnlazar = function (el) {
     ui();
     $$('[data-auto]', el).forEach(i => {
       const k = i.dataset.auto;
-      if (k === 'ahora') i.onclick = () => { clearTimeout(tReint); T.reint = 0; pasada(); };
+      if (k === 'historial') i.onclick = historial;
+      else if (k === 'ahora') i.onclick = () => { clearTimeout(tReint); T.reint = 0; pasada(); };
       else if (k === 'lista') i.onclick = listaFechas;
       else i.onchange = () => {
         const au = memoria(A.P);

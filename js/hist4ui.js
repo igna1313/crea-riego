@@ -10,6 +10,8 @@
   const pTxt = t => !t ? '–' : t.p < 0.001 ? '< 0,001' : n0(t.p, 3);
 
   const h4 = () => { const P = A.P; P.hist4 = P.hist4 || {}; if (!Array.isArray(P.hist4.regs)) P.hist4.regs = []; P.hist4.cfg = P.hist4.cfg || {}; Object.entries({ metodo: 'tabla', ref: 'completo', propuesta: 'lp' }).forEach(([k, v]) => { if (P.hist4.cfg[k] === undefined) P.hist4.cfg[k] = v; }); return P.hist4; };
+  /** v2.21: salvo que la persona haya elegido un método, se usa «auto» (NDVI de la temporada si existe, si no el tabulado) */
+  const metodoEf = H => H.cfg.metodoElegido || (H.cfg.metodo && H.cfg.metodo !== 'tabla') ? H.cfg.metodo : 'auto';
   const est = () => (A.temp.h4 = A.temp.h4 || { anio: 'todas', sector: 'finca', unidad: 'mm' });
   const ap = () => A.P.demanda.apagar213 || {};
   const lpCfg = () => Object.assign({ piso: 'min', minApagado: 1, modo: 'valor', usarPozo: true, usarHoras: true }, A.P.demanda.lp219 || {});
@@ -45,13 +47,13 @@
   }
 
   /* ---------------- cálculo ---------------- */
-  const clave = () => { const H = h4(); return JSON.stringify([H.cfg, H.regs.length, E.sum(H.regs.map(r => (r.m3 || 0) + (r.horas || 0) * (r.riegos || 1))), A.P.finca, A.P.sectores.map(s => [s.id, s.rend213, s.prioridad, s.areaHa, s.metodoKc]), ap().precio, ap().ky, ap().piso, lpCfg(), A.P.oferta, A.P.demanda.estrategia, A.P.clima.dias.length]); };
+  const clave = () => { const H = h4(); return JSON.stringify([H.cfg, H.regs.length, E.sum(H.regs.map(r => (r.m3 || 0) + (r.horas || 0) * (r.riegos || 1))), A.P.finca, A.P.sectores.map(s => [s.id, s.rend213, s.prioridad, s.areaHa, s.metodoKc]), ap().precio, ap().ky, ap().piso, lpCfg(), A.P.oferta, A.P.demanda.estrategia, A.P.clima.dias.length, Object.values((A.P.ndvi || {}).porSector || {}).reduce((n, r) => n + ((r.serie || []).length), 0)]); };
   function calcularTodo() {
     const H = h4(), a = ap(), anios = H4.temporadasConDatos(A.P, H.regs), cfg = { precio: a.precio, ky: a.ky, pesos: a.pesos, valor: a.valor, piso: a.piso };
-    const temps = anios.map(y => H4.correrTemporada(A.P, y, { metodo: H.cfg.metodo, ref: H.cfg.ref, propuesta: H.cfg.propuesta, cfg, lp: lpCfg() }));
+    const temps = anios.map(y => H4.correrTemporada(A.P, y, { metodo: metodoEf(H), ref: H.cfg.ref, propuesta: H.cfg.propuesta, cfg, lp: lpCfg() }));
     return { temps, est: H4.estadistica(temps) };
   }
-  const NOM = { tabla: 'Tabulado', iaf: 'IAF', ndvi: 'NDVI', fi: 'Factor de irrigación' }, REF = { completo: '100 % ETc', rdc: 'RDC por variedad', rds: 'RDS', actual: 'estrategia seleccionada' };
+  const NOM = { auto: 'Automático (NDVI si hay imágenes de esa temporada, si no tabulado)', tabla: 'Tabulado', iaf: 'IAF', ndvi: 'NDVI', fi: 'Factor de irrigación' }, REF = { completo: '100 % ETc', rdc: 'RDC por variedad', rds: 'RDS', actual: 'estrategia seleccionada' };
 
   /* ---------------- salidas ---------------- */
   function tablaTemporada(r, filas) {
@@ -63,7 +65,7 @@
     const area = ver == null || ver < 0 ? r.areaTot : r.sectores[ver].area, k = v => mm ? v / area / 10 : v, ss = ver == null || ver < 0 ? r.finca : r.sectores[ver];
     const of = ver == null || ver < 0 ? r.finca.oferta : r.finca.ofertaSector[ver];
     return `<h4>Temporada ${r.anio}–${r.anio + 1} · ${ver == null || ver < 0 ? 'toda la finca' : esc(r.sectores[ver].nombre)}</h4>
-      <p class="muted small">Oferta ${r.mesesReales ? 'con ' + r.mesesReales + ' mes(es) reales de «Agua disponible» y el resto proyectada' : 'proyectada con los derechos configurados (derechos × prorrata)'} · clima de esa temporada · Kc ${esc(NOM[r.metodo])}${r.metodo !== 'tabla' && r.metodoFraccion < 0.5 ? ` (sin datos de ${esc(NOM[r.metodo])} esa temporada: ${n0((1 - r.metodoFraccion) * 100)} % de los días usa el Kc tabulado)` : ''} · ${r.nRegs} registros${r.fuera ? ` (${r.fuera} fuera de la temporada)` : ''}.</p>
+      <p class="muted small">Oferta ${r.mesesReales ? 'con ' + r.mesesReales + ' mes(es) reales de «Agua disponible» y el resto proyectada' : 'proyectada con los derechos configurados (derechos × prorrata)'} · clima de esa temporada · Kc ${esc(NOM[r.metodo])}${r.metodoPedido === 'auto' ? ' (automático: ' + (r.metodo === 'ndvi' ? 'hay NDVI Sentinel-2 en esa temporada' : 'sin NDVI en esa temporada') + ')' : ''}${r.metodo !== 'tabla' && r.metodoFraccion < 0.5 ? ` (sin datos de ${esc(NOM[r.metodo])} esa temporada: ${n0((1 - r.metodoFraccion) * 100)} % de los días usa el Kc tabulado)` : ''} · ${r.nRegs} registros${r.fuera ? ` (${r.fuera} fuera de la temporada)` : ''}.</p>
       <div class="grid2"><div><div id="h4-c1-${idx}"></div></div><div><div id="h4-c2-${idx}"></div></div></div>`;
   }
   function pintarGraficos(box, temps, e) {
@@ -86,7 +88,7 @@
     temps.forEach(r => r.sectores.concat([{ nombre: 'Finca', area: r.areaTot, dem: r.finca.dem, hist: r.finca.hist, prop: r.finca.prop, defH: r.finca.defH, defP: r.finca.defP, _f: true }]).forEach((s, k) => { const sr = s._f ? r.resumen.finca : r.resumen.sectores[k], of = s._f ? r.finca.oferta : r.finca.ofertaSector[k]; r.semanas.forEach((w, i) => sem.push([r.anio + '-' + (r.anio + 1), w.label, w.inicio, s.nombre, Math.round(of[i]), Math.round(s.dem[i]), Math.round(s.hist[i]), Math.round(s.prop[i]), Math.round(s.defH[i]), Math.round(s.defP[i]), +sr.acH[i].toFixed(3), +sr.acP[i].toFixed(3)])); }));
     const st = [['Estadística (todas las temporadas, semana a semana)', '', '', '', '', '', '', ''], ['Sector', 'n semanas', 'Déficit semanal histórico medio mm', 'DE', 'Déficit semanal propuesto medio mm', 'DE', 't pareada', 'p', 'Reducción media % (entre temporadas)', 'DE']];
     es.porSector.concat([Object.assign({ nombre: 'Finca' }, es.finca)]).forEach(s => st.push([s.nombre, s.n, +s.mediaH.toFixed(3), +s.sdH.toFixed(3), +s.mediaP.toFixed(3), +s.sdP.toFixed(3), s.t ? +s.t.t.toFixed(3) : '', s.t ? +s.t.p.toFixed(6) : '', isFinite(s.redPctMedia) ? +s.redPctMedia.toFixed(2) : '', isFinite(s.redPctSd) ? +s.redPctSd.toFixed(2) : '']));
-    const sup = [['Supuestos'], ['Método de Kc', NOM[H.cfg.metodo]], ['Demanda de referencia del déficit', REF[H.cfg.ref]], ['Distribución propuesta', H4.PROPUESTAS[H.cfg.propuesta]], ['Déficit semanal', 'máx(0, demanda − agua aplicada) por sector'], ['Prueba', 't de Student pareada sobre el déficit semanal histórico vs propuesto (p < 0,05)'], ['Oferta', 'registros reales de «Agua disponible» donde existen; si no, derechos × prorrata configurados'], ['Registros históricos', H.regs.length + ' (' + (H.regs.some(r => r.sintetico) ? 'incluye ejemplo sintético' : 'cargados por el usuario') + ')']];
+    const sup = [['Supuestos'], ['Método de Kc', NOM[metodoEf(H)]], ['Demanda de referencia del déficit', REF[H.cfg.ref]], ['Distribución propuesta', H4.PROPUESTAS[H.cfg.propuesta]], ['Déficit semanal', 'máx(0, demanda − agua aplicada) por sector'], ['Prueba', 't de Student pareada sobre el déficit semanal histórico vs propuesto (p < 0,05)'], ['Oferta', 'registros reales de «Agua disponible» donde existen; si no, derechos × prorrata configurados'], ['Registros históricos', H.regs.length + ' (' + (H.regs.some(r => r.sintetico) ? 'incluye ejemplo sintético' : 'cargados por el usuario') + ')']];
     IO.exportXLSX(`objetivo4_${nombre}.xlsx`, { 'Resumen': rs, 'Semanal': sem, 'Estadistica': st, 'Supuestos': sup });
   }
 
@@ -124,14 +126,14 @@
     if (!anios.length) { res.innerHTML = ''; return; }
     if (e.anio !== 'todas' && !anios.includes(+e.anio)) e.anio = 'todas';
     res.innerHTML = `<h4>2. Comparación</h4><div class="h4-filtros">
-      <label class="fld inline"><span>Método de Kc</span><select id="h4-metodo">${Object.entries(NOM).map(([k, t]) => opt(k, t, H.cfg.metodo)).join('')}</select></label>
+      <label class="fld inline"><span>Método de Kc</span><select id="h4-metodo">${Object.entries(NOM).map(([k, t]) => opt(k, t, metodoEf(H))).join('')}</select></label>
       <label class="fld inline"><span>Demanda de referencia del déficit</span><select id="h4-ref">${Object.entries(REF).map(([k, t]) => opt(k, t, H.cfg.ref)).join('')}</select></label>
       <label class="fld inline"><span>Distribución propuesta</span><select id="h4-prop">${Object.entries(H4.PROPUESTAS).map(([k, t]) => opt(k, t, H.cfg.propuesta)).join('')}</select></label>
       <label class="fld inline"><span>Temporada</span><select id="h4-anio">${opt('todas', 'Todas', e.anio)}${anios.map(y => opt(y, y + '–' + (y + 1), e.anio)).join('')}</select></label>
       <label class="fld inline"><span>Sector</span><select id="h4-sector">${opt('finca', 'Toda la finca', e.sector)}${P.sectores.map(s => opt(s.id, esc(s.nombre) + ' · ' + esc(s.variedad), e.sector)).join('')}</select></label>
       <label class="fld inline"><span>Unidad de los gráficos</span><select id="h4-unidad">${opt('mm', 'mm (lámina)', e.unidad)}${opt('m3', 'm³', e.unidad)}</select></label></div>
       <div id="h4-out"><p class="muted small">Calculando las temporadas…</p></div>`;
-    const cambioCfg = (k, v) => { H.cfg[k] = v; A.cambio(); pintar(el); };
+    const cambioCfg = (k, v) => { H.cfg[k] = v; if (k === 'metodo') H.cfg.metodoElegido = true; A.cambio(); pintar(el); };
     $('#h4-metodo', raiz).onchange = ev => cambioCfg('metodo', ev.target.value); $('#h4-ref', raiz).onchange = ev => cambioCfg('ref', ev.target.value); $('#h4-prop', raiz).onchange = ev => cambioCfg('propuesta', ev.target.value);
     $('#h4-anio', raiz).onchange = ev => { e.anio = ev.target.value; pintar(el); }; $('#h4-sector', raiz).onchange = ev => { e.sector = ev.target.value; pintar(el); }; $('#h4-unidad', raiz).onchange = ev => { e.unidad = ev.target.value; pintar(el); };
     const out = $('#h4-out', raiz), k = clave();

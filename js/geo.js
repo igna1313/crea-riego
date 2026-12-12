@@ -226,6 +226,14 @@
     if (!r.ok) { delete body.sortby; r = await fetch(S.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
     if (!r.ok) throw new Error('El catálogo Sentinel-2 respondió ' + r.status);
     const js = await r.json();
+    // v2.21: un historial largo trae más de `limit` escenas: se siguen las páginas del catálogo (enlace «next»), hasta 15
+    for (let pag = 0; pag < 15 && (js.features || []).length && js.features.length >= 200 * (pag + 1); pag++) {
+      const nx = (js.links || []).find(l => l.rel === 'next'); if (!nx) break;
+      try {
+        const r2 = nx.method === 'POST' ? await fetch(nx.href || S.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(nx.merge ? Object.assign({}, body, nx.body) : (nx.body || body)) }) : await fetch(nx.href);
+        if (!r2.ok) break; const j2 = await r2.json(); js.features = js.features.concat(j2.features || []); js.links = j2.links; if (!(j2.features || []).length) break;
+      } catch (e) { break; }
+    }
     const bb = bboxGeoms([area]);
     const porFecha = new Map();
     (js.features || []).forEach(f => {
