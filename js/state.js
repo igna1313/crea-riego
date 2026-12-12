@@ -255,6 +255,8 @@
     if (N.cem && N.cem.refs != null) N.cem.refs = Array.isArray(N.cem.refs) ? N.cem.refs.filter(r => esObj(r) && Array.isArray(r.bounds) && r.bounds.length === 4 && r.bounds.every(x => isFinite(+x)) && (r.url == null || /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+\/=]+$/.test(r.url))).slice(0, 10).map(r => ({ id: txt(r.id, 20), nombre: txt(r.nombre, 40), bounds: r.bounds.map(Number), op: Math.min(1, Math.max(0.1, +r.op || 0.7)), ver: r.ver !== false, archivo: txt(r.archivo, 80), guardada: !!r.url, url: r.url || undefined })) : [];
     // Puntos de referencia (calicatas) y puntos de muestreo guardados (v2.6)
     const num = (x, d) => isFinite(+x) ? +x : (d == null ? null : d);
+    // v2.24 (visita a terreno): fotos de los registros del cuaderno, solo JPEG en data URL de menos de 700 000 caracteres y con identificador simple
+    if (N.fotos != null) { const f = esObj(N.fotos) ? N.fotos : {}; N.fotos = {}; Object.keys(f).slice(0, 50).forEach(k => { if (/^[A-Za-z0-9_-]{1,40}$/.test(k) && typeof f[k] === 'string' && f[k].length < 700000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(f[k])) N.fotos[k] = f[k]; }); }
     if (N.puntosRef != null) N.puntosRef = Array.isArray(N.puntosRef) ? N.puntosRef.filter(r => esObj(r) && isFinite(+r.lat) && isFinite(+r.lon) && Math.abs(+r.lat) <= 90 && Math.abs(+r.lon) <= 180).slice(0, 3000).map(r => ({ id: txt(r.id, 20), grupo: txt(r.grupo, 60), n: num(r.n), nombre: txt(r.nombre, 60), lat: +r.lat, lon: +r.lon, props: esObj(r.props) ? Object.fromEntries(Object.entries(r.props).slice(0, 12).map(([k, v]) => [txt(k, 40), txt(v, 80)])) : {} })) : [];
     if (N.puntosRefVer != null && !esObj(N.puntosRefVer)) N.puntosRefVer = {};
     if (N.muestreo != null) {
