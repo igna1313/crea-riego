@@ -382,6 +382,7 @@
     try { const pf = await Auth.asegurarPerfil(); u = Object.assign({}, u, { numero: pf.numero, nombre: pf.nombre || u.nombre }); }
     catch (e) { console.warn(e); if (!(await abrirSinConexion(e))) return pantallaAviso(u, e); return; }
     // Ley 21.719: antes de usar la plataforma hay que aceptar la versión vigente de la política y los términos (queda guardada en el perfil)
+    try { await Auth.reintentarAceptacion(); } catch (e) { }
     if (Auth.necesitaAceptar() && !await pedirAceptacion()) return;
     Auth.guardarSesion(u).catch(() => { });
     await iniciarSesion(u);
@@ -418,7 +419,7 @@
 
   /* ---------- Arranque ---------- */
   A.enlacesMapa = el => { if (!el || el.querySelector('#b-a-vigorcem')) return; const pp = el.querySelector('.vh p'); if (pp && !pp.querySelector('a[href="#agrupar"]')) pp.insertAdjacentHTML('beforeend', ' <a href="#agrupar">Agrupar sectores por suelo y vigor</a>.'); const vh = el.querySelector('.vh'), lk = '<a class="btn primary" id="b-a-vigorcem" href="#vigorcem">Combinar con vigor/CEM →</a>'; if (vh) { const ac = vh.querySelector('.vh-acc'); if (ac) ac.insertAdjacentHTML('beforeend', lk); else vh.insertAdjacentHTML('beforeend', '<div class="vh-acc">' + lk + '</div>'); } };
-  A.VERSION = '2.31.0';
+  A.VERSION = '2.31.1';
   window.addEventListener('error', e => { if (Auth.logError && e.message && !/ResizeObserver|Script error/.test(e.message)) Auth.logError({ msg: e.message, stack: e.error && e.error.stack, v: A.VERSION, vista: A.vista }); });
   window.addEventListener('unhandledrejection', e => { const r = e.reason || {}; if (Auth.logError && !/abort|cancel/i.test(String(r.message || r))) Auth.logError({ msg: 'Promesa: ' + (r.message || String(r)), stack: r.stack, v: A.VERSION, vista: A.vista }); });
   /* ---------- Versión nueva y aplicación sin conexión ---------- */

@@ -182,11 +182,28 @@
   function marcarAceptacion(si) { try { if (si) sessionStorage.setItem(ACEPTA_KEY, TERMINOS_VERSION); else sessionStorage.removeItem(ACEPTA_KEY); } catch (e) { } }
   function aceptacionMarcada() { try { return sessionStorage.getItem(ACEPTA_KEY) === TERMINOS_VERSION; } catch (e) { return false; } }
   /** true si el perfil aún no aceptó la versión vigente (cuenta antigua o textos actualizados) */
-  const necesitaAceptar = () => !!(nube() && perfil && perfil.terminosVersion !== TERMINOS_VERSION);
+  // Respaldo local de la aceptación: si Firestore aún no permite guardarla (reglas sin publicar o sin conexión),
+  // la aceptación queda registrada en este navegador y se reintenta subirla en el próximo ingreso. No bloquea al usuario.
+  const aceptaLocalKey = () => 'crea_acepta_' + (user && user.uid) + '_' + TERMINOS_VERSION;
+  const aceptaLocal = () => { try { return !!localStorage.getItem(aceptaLocalKey()); } catch (e) { return false; } };
+  const necesitaAceptar = () => !!(nube() && perfil && perfil.terminosVersion !== TERMINOS_VERSION && !aceptaLocal());
+  async function subirAceptacion(fechaISO) {
+    await db.doc('usuarios/' + user.uid).update({ terminosVersion: TERMINOS_VERSION, terminosFecha: ts() }); // fecha del servidor (las reglas exigen request.time)
+  }
   async function aceptarTerminos() {
     if (!nube()) return;
-    await db.doc('usuarios/' + user.uid).update({ terminosVersion: TERMINOS_VERSION, terminosFecha: ts() });
-    perfil = Object.assign({}, perfil, { terminosVersion: TERMINOS_VERSION, terminosFecha: new Date() }); marcarAceptacion(false);
+    const ahora = new Date();
+    try { localStorage.setItem(aceptaLocalKey(), ahora.toISOString()); } catch (e) { }
+    try { await subirAceptacion(); try { localStorage.removeItem(aceptaLocalKey()); } catch (e) { } }
+    catch (e) { console.warn('Aceptación guardada solo en este navegador; se reintentará al ingresar.', e); }
+    perfil = Object.assign({}, perfil, { terminosVersion: TERMINOS_VERSION, terminosFecha: ahora }); marcarAceptacion(false);
+  }
+  /** Reintenta subir una aceptación que quedó solo en este navegador */
+  async function reintentarAceptacion() {
+    if (!nube() || !perfil || perfil.terminosVersion === TERMINOS_VERSION) return;
+    let f = null; try { f = localStorage.getItem(aceptaLocalKey()); } catch (e) { }
+    if (!f) return;
+    try { await subirAceptacion(f); localStorage.removeItem(aceptaLocalKey()); perfil = Object.assign({}, perfil, { terminosVersion: TERMINOS_VERSION }); } catch (e) { /* las reglas aún no lo permiten: se intentará la próxima vez */ }
   }
   const esAdmin = () => !!(nube() && config && Array.isArray(config.admins) && config.admins.includes(user.email));
   /** El usuario N° 1 puede reclamar la administración una sola vez (si aún no hay configuración) */
@@ -625,7 +642,7 @@
   root.Auth = {
     configurado, initFirebase, onUser, google, correo, recuperar, salir, validarClave, validarCorreo, enviarVerificacion, recargarUsuario, agregarClave, cambiarClave,
     asegurarPerfil, esAdmin, reclamarAdmin, leerConfig, listar, invitaciones, aceptar, rechazar, miembros, invitar, cancelarInvitacion, cambiarRol, quitarMiembro, salirDeFinca,
-    TERMINOS_VERSION, marcarAceptacion, necesitaAceptar, aceptarTerminos, misDatos, resumenBorrado, reautenticar, borrarCuenta,
+    TERMINOS_VERSION, marcarAceptacion, necesitaAceptar, reintentarAceptacion, aceptarTerminos, misDatos, resumenBorrado, reautenticar, borrarCuenta,
     guardar, cargar, asegurar, cargadosTodos, adoptar, nueva, ultimo, borrar, bitacoraNube, vaciarBitacora, leerBitacoraNube, logError, erroresLocales, admin, perfilLocal, setUser, borrarLocal, guardarSesion, sesionOffline, asignarSectores, anotar, vaciarAnotaciones, leerPush, guardarPush, quitarPush, cargarMensajeria,
     get user() { return user; }, get perfil() { return perfil; }, get config() { return config; }, get rol() { return estado.rol; }, get sectores() { return estado.sectores || []; }, get estado() { return estado; }
   };
