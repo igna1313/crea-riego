@@ -134,14 +134,26 @@
   };
 
   /* ================= HISTÓRICO ================= */
+  const nRegs4 = () => ((A.P.hist4 && A.P.hist4.regs) || []).length;
+  /** Aviso de estado según los registros realmente cargados */
+  function avisoHistorico() {
+    const P = A.P, a = (P.historico || []).length, b = nRegs4();
+    if (!a && !b) return 'Aún no hay riegos históricos cargados. Usa «Importar riegos históricos»: puedes cargar hasta 3 temporadas con la plantilla Excel; no necesitas duplicar la finca.';
+    return `Hay <b>${(a + b).toLocaleString('es-CL')} registros</b> de riego histórico cargados${b ? ` (${b.toLocaleString('es-CL')} por temporada, objetivo 4${a ? '; ' + a.toLocaleString('es-CL') + ' en la comparación simple' : ''})` : ' (comparación simple de una temporada)'}. Los registros con fechas de otras temporadas se trasladan por año a la temporada actual en la comparación simple.`;
+  }
   A.vistas.historico = {
     render(el) {
       const P = A.P;
       el.innerHTML = cab('Comparar con el riego histórico', 'Carga los riegos reales de una temporada (volúmenes, horas o láminas por sector) y compáralos con la distribución que propone la plataforma, con la misma oferta y clima.', `<button class="btn primary" id="b-hist">${ico('subir')} Importar riegos históricos</button>`) +
-        `<div class="aviso agua small">Para evaluar una temporada pasada, duplica la finca en "Mi cuenta", cambia las fechas de la temporada y carga su clima y su oferta. Los registros con fechas de otras temporadas se trasladan por año a la temporada actual.</div>` +
+        `<div class="aviso agua small" data-aviso-hist>${avisoHistorico()}</div>` +
         `<div data-out="res"></div>`;
-      $('#b-hist').onclick = () => this.importar();
+      $('#b-hist').onclick = () => this.elegirImportacion();
       this.salidas(el);
+    },
+    /** Un solo botón de importación: pregunta qué tipo de archivo se va a cargar (v2.22) */
+    async elegirImportacion() {
+      const v = await modal({ titulo: 'Importar riegos históricos', html: `<p>¿Qué tipo de archivo vas a cargar?</p><p class="small"><b>Hasta 3 temporadas por sector (recomendado):</b> volumen, o riegos × horas por riego, por sector y fecha. Alimenta la comparación completa del objetivo 4 (déficit, prueba t, curvas); incluye plantilla Excel.</p><p class="small"><b>Una temporada simple:</b> fecha, sector y cantidad en m³, horas de riego o mm. Alimenta la comparación semanal simple.</p>`, botones: [{ txt: 'Cancelar', v: 'null', cls: 'ghost' }, { txt: 'Una temporada simple', v: 'simple' }, { txt: 'Hasta 3 temporadas', v: 'h4', cls: 'primary' }] });
+      if (v === 'h4') { if (A.hist4UI && A.hist4UI.importar) A.hist4UI.importar(); } else if (v === 'simple') this.importar();
     },
     async importar() {
       const P = A.P, f = await pedirArchivo('.csv,.txt,.xlsx,.xls'); if (!f) return;
@@ -168,6 +180,8 @@
     },
     salidas(el) {
       const P = A.P, R = A.R, o = $('[data-out="res"]', el); if (!o) return;
+      const da = $('[data-aviso-hist]', el); if (da) da.innerHTML = avisoHistorico();
+      if ((!P.historico || !P.historico.length) && nRegs4() > 0) { o.innerHTML = ''; return; } // hay registros por temporada: el detalle está en la sección del objetivo 4
       if (!P.historico || !P.historico.length) { o.innerHTML = card('', `<div class="vacio">${ico('historico', 'xl')}<h3>Sin registros históricos</h3><p>Formato sugerido: <code>fecha;sector;m3</code> (una fila por riego). También se aceptan horas o mm.</p></div>`); return; }
       const ini = P.finca.inicio, fin = P.finca.fin, y0 = +ini.slice(0, 4);
       const mover = f => { for (let d = -6; d <= 6; d++) { const g = (+f.slice(0, 4) + d) + f.slice(4); if (g >= ini && g <= fin) return g; } return null; };

@@ -42,7 +42,7 @@ const URL = process.env.URL || 'http://localhost:8769/';
   const y0 = await p.evaluate(() => +APP.P.finca.inicio.slice(0, 4)), csv = ['temporada;sector;fecha;semana;volumen_m3;riegos;horas_por_riego'];
   for (let i = 0; i < 20; i++) { csv.push(`${y0 - 1};Sector 1;${y0}-${String(8 + Math.floor(i / 4)).padStart(2, '0')}-${String(3 + (i % 4) * 7).padStart(2, '0')};;${i % 2 ? '' : 400};${i % 2 ? 3 : ''};${i % 2 ? 5 : ''}`); }
   fs.writeFileSync('/tmp/v219_riegos.csv', csv.join('\n'));
-  const [fc] = await Promise.all([p.waitForEvent('filechooser'), p.click('#h4-importar')]); await fc.setFiles('/tmp/v219_riegos.csv');
+  const [fc] = await Promise.all([p.waitForEvent('filechooser'), (async () => { await p.click('#b-hist'); await p.click('.modal-f [data-v=h4]'); })()]); await fc.setFiles('/tmp/v219_riegos.csv');
   await p.waitForSelector('.modal-bg .map-grid'); await p.screenshot({ path: '/tmp/v219_hist_importar.png' }); await p.click('.modal-bg button.primary'); await p.waitForSelector('#h4-sec table', { timeout: 20000 }); await p.waitForTimeout(2500);
   const nImp = await p.evaluate(() => APP.P.hist4.regs.length); assert.strictEqual(nImp, 20, 'registros importados ' + nImp);
   // ejemplo sintético de 3 temporadas
