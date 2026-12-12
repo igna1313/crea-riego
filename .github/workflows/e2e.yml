@@ -45,3 +45,21 @@ jobs:
           sleep 2
       - name: e2e v2.24 (asistente, aviso, plan, xilema, temporada, visita) con reintentos
         run: for i in 1 2 3; do node test/e2e_v224.js && exit 0; echo "intento $i falló"; sleep 5; done; exit 1
+
+  e2e-dist:
+    # La versión compilada (minificada, un solo paquete, carga diferida por vista) debe pasar el mismo recorrido que el código fuente.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Compilar (esbuild) e instalar Playwright y Chromium
+        run: |
+          npm install --no-save --no-audit --no-fund esbuild playwright@1
+          node scripts/build.mjs
+          npx playwright install --with-deps chromium
+      - name: Servidor estático de /dist
+        run: nohup python3 -m http.server 8769 --directory dist > /dev/null 2>&1 &
+      - name: Recorrido, inventario de controles y cuenta sobre /dist
+        run: sleep 2 && node test/e2e_ci.js

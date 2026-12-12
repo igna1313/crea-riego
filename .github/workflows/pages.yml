@@ -1,0 +1,41 @@
+# CREA RIEGO · publica la versión compilada (/dist: minificada, un solo paquete, carga diferida) en GitHub Pages.
+# Está APAGADO hasta que lo actives: en Settings → Pages cambia «Source» a «GitHub Actions» y crea la variable de repositorio PAGES_DIST = 1.
+# Mientras tanto Pages sigue publicando la carpeta raíz de la rama main, igual que siempre.
+name: Publicar compilada en Pages
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['test/**', '**/*.md', 'servidor/**', 'data/clima/**']
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  publicar:
+    if: ${{ vars.PAGES_DIST == '1' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.despliegue.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Compilar
+        run: |
+          npm install --no-save --no-audit --no-fund esbuild
+          node scripts/build.mjs
+          node -e "const a=require('fs').readFileSync('dist/js/app.min.js','utf8');if(!/CREA_LAZY/.test(a))process.exit(1)"
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: dist }
+      - id: despliegue
+        uses: actions/deploy-pages@v4

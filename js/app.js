@@ -202,8 +202,16 @@
     if (A.esRegador()) grupos = grupos.map(g => ({ g: g.g, items: g.items.filter(([k]) => permitida(k)) })).filter(g => g.items.length);
     $('#nav').innerHTML = grupos.map(g => `<div class="nav-g"><div class="nav-gt">${g.g}</div>${g.items.map(([k, t, ic]) => `<a href="#${k}" data-k="${k}" class="${navActivo(k, A.vista) ? 'on' : ''}">${ico(ic || k)}<span>${t}</span></a>`).join('')}</div>`).join('');
   }
+  /** Carga diferida por vista (C4): en la versión compilada (dist) algunos módulos salen del paquete inicial y se piden al abrir su vista (CREA_LAZY lo define scripts/build.mjs). Sin compilar no hace nada. */
+  const lazyPend = v => { const L = window.CREA_LAZY; return L && L[v] && !L[v].listo ? L[v] : null; };
+  function cargarLazy(v) {
+    const L = window.CREA_LAZY, urls = lazyPend(v); if (!urls) return null;
+    return Promise.all(urls.map(u => IO.loadScript(u))).then(() => { L[v].listo = true; });
+  }
+  A.cargarLazy = cargarLazy;
   function ir(v) {
     const pedido = v;
+    { const pr = cargarLazy(v); if (pr) { $('#view').innerHTML = '<div class="card"><p class="muted" role="status">Cargando la sección…</p></div>'; pr.then(() => ir(pedido), e => { console.error(e); toast('No se pudo cargar esta sección: ' + e.message, 'error'); }); return; } }
     if (v === 'agrupar' && A.zonasGrupos) { A.zonasGrupos.tab = 'entre'; A.zonasGrupos.seg = 'agrupar'; v = 'vigorcem'; } // «Agrupar sectores» es la sub-pestaña «Entre sectores» de Zonas y grupos
     if (v === 'mapa' || v === 'poligonos') v = v === 'mapa' && A.mapaCampo ? A.mapaCampo.ultima() : 'campo'; // alias de la sección unificada
     if (!A.vistas[v] || (A.esRegador() && v !== 'campo' && !permitida(v))) v = 'inicio';
