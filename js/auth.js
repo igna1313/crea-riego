@@ -315,6 +315,20 @@
     try { const b = db.batch(); lst.forEach(id => b.delete(refF(fid).collection('anotaciones').doc(id))); await b.commit(); estado.anotIds = estado.anotIds.filter(id => !lst.includes(id)); } catch (e) { console.warn('limpiar anotaciones', e); }
   }
 
+  /* ---------- Fotos en Firebase Storage (C2, apagado): solo si window.CREA_CONFIG.storage === true (requiere el plan Blaze) ---------- */
+  const storageOn = () => !!(root.CREA_CONFIG && root.CREA_CONFIG.storage === true && nube());
+  const RUTA_FOTO = fid => new RegExp('^fincas/' + fid.replace(/[^A-Za-z0-9_-]/g, '') + '/fotos/[A-Za-z0-9_.-]{1,80}\\.jpg$');
+  async function storageRef(ruta) { if (!fb.storage) await IO.loadScript(FB + 'firebase-storage-compat.js'); return fb.storage().ref(ruta); }
+  /** Sube la foto (data URL JPEG) y devuelve 'storage:ruta'; si algo falla devuelve null y la foto queda en los documentos de Firestore */
+  async function subirFoto(fid, id, h, dataUrl) {
+    try { const ruta = `fincas/${fid}/fotos/${id}.${h.slice(0, 8)}.jpg`; await (await storageRef(ruta)).putString(dataUrl, 'data_url', { contentType: 'image/jpeg' }); cuenta(0, 1); return 'storage:' + ruta; }
+    catch (e) { console.warn('Storage no disponible; la foto se guarda en Firestore', e && e.code); return null; }
+  }
+  async function bajarFoto(fid, valor) {
+    const ruta = String(valor).slice(8); if (!RUTA_FOTO(fid).test(ruta)) throw new Error('Ruta de foto no válida');
+    const buf = await (await storageRef(ruta)).getBytes(900000), u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+    cuenta(1, 0); return 'data:image/jpeg;base64,' + btoa(s);
+  }
   /** Guarda: siempre en este equipo; en la nube con control de versión (si otra persona guardó antes, avisa) */
   /* ---------- Piezas pesadas (v2.26): documentos propios bajo fincas/{fid}/(mapas|series|sondas|fotos|cem) ---------- */
   const claveLocal = (fid, t, id) => fid + '|' + t + '|' + id;
@@ -330,21 +344,26 @@
       cuenta(n, 0);
       if (docs.some(d => !d.exists)) throw new Error('Faltan datos de la finca en la nube (' + t + '). Vuelve a abrirla o pide a quien la guardó que la guarde de nuevo.');
       const dd = docs.map(d => d.data()), json = await Alm.decodificar(dd[0].z ? 1 : 0, dd.map(x => x.d));
-      if (Alm.hash(json) !== e.h) throw new Error('Los datos de la finca (' + t + ') llegaron incompletos. Inténtalo de nuevo.');
+      if (!e.s && Alm.hash(json) !== e.h) throw new Error('Los datos de la finca (' + t + ') llegaron incompletos. Inténtalo de nuevo.');
       await lput('ext', key, { h: e.h, j: json });
       return json;
     }
     throw new Error('Esta información (' + t + ') no está guardada en este equipo y no hay conexión.');
   }
   async function cargarTipo(P, t, op) {
-    const idx = (P._ext || {})[t] || {};
+    const idx = (P._ext || {})[t] || {}, pend = [];
     const json = await Promise.all(Object.entries(idx).map(([id, e]) => leerPieza(P.id, t, id, e)));
     if (!(op && op.libre) && estado.P !== P) return; // se cambió de finca mientras cargaba
-    json.forEach(j => {
-      const env = JSON.parse(j), k = env && env.k;
+    const instalarEn = (env, k) => {
       if (typeof k !== 'string' || k.length > 120 || /[<>"]|^(__proto__|constructor|prototype)$/.test(k)) return;
       const lim = (op && op.limpiar) || estado.limpiar; Alm.instalar(P, t, k, lim ? lim(env.v) : env.v);
+    };
+    json.forEach(j => {
+      const env = JSON.parse(j), k = env && env.k;
+      if (env && typeof env.v === 'string' && env.v.startsWith('storage:')) { pend.push(bajarFoto(P.id, env.v).then(v => { env.v = v; instalarEn(env, k); }).catch(x => console.warn('foto', x && x.message))); return; } // la foto está en Firebase Storage
+      instalarEn(env, k);
     });
+    await Promise.all(pend);
   }
   /** Finca abierta solo para consultar (comparar): se completan series y sondas (lo que usan los cálculos) sin tocar la finca activa */
   async function hidratarLibre(P) {
@@ -391,9 +410,11 @@
     await marcarPendiente(P.id);
     if (typeof navigator !== 'undefined' && navigator.onLine === false) { P._ext = idxFinal; const e = new Error('Sin conexión con la nube. Tus cambios quedaron en este equipo.'); e.code = 'unavailable'; throw e; }
     const codif = new Map();
-    for (const p of cambiadas) codif.set(p.tipo + '/' + p.id, await Alm.codificar(p.json));
+    const aStorage = new Set();
+    if (storageOn()) for (const p of cambiadas) if (p.tipo === 'fotos') { const ref_ = await subirFoto(P.id, p.id, p.h, JSON.parse(p.json).v); if (ref_) { p.alt = JSON.stringify({ k: p.clave, v: ref_ }); aStorage.add(p.tipo + '/' + p.id); } }
+    for (const p of cambiadas) codif.set(p.tipo + '/' + p.id, await Alm.codificar(p.alt || p.json));
     idxFinal = Alm.indiceNuevo(idxPrev, piezas, estado.cargados, codif);
-    piezas.forEach(p => { if (sinCambio(p)) idxFinal[p.tipo][p.id] = idxPrev[p.tipo][p.id]; });
+    piezas.forEach(p => { if (sinCambio(p)) idxFinal[p.tipo][p.id] = idxPrev[p.tipo][p.id]; else if (aStorage.has(p.tipo + '/' + p.id)) idxFinal[p.tipo][p.id].s = 1; });
     principal._ext = idxFinal;
     const tamPieza = Alm.tamIndice(idxFinal);
     const txPrincipal = async (obj, tamExt) => {
@@ -442,6 +463,7 @@
       const huerfanas = [];
       for (const t of Alm.TIPOS) { if (!estado.cargados.has(t)) continue; const vivos = idxFinal[t] || {}; Object.entries(idxPrev[t] || {}).forEach(([id, e]) => { const v = vivos[id]; if (e.n && (!v || v.h !== e.h)) for (let i = 0; i < e.n; i++) huerfanas.push(ref.collection(t).doc(Alm.idDoc(id, e.h, i))); }); }
       for (let i = 0; i < huerfanas.length; i += 300) { const b = db.batch(); huerfanas.slice(i, i + 300).forEach(r => b.delete(r)); await b.commit().then(() => cuenta(0, Math.min(300, huerfanas.length - i))).catch(e => console.warn('limpieza', e)); }
+      if (storageOn()) for (const [id, e] of Object.entries(idxPrev.fotos || {})) { const v = (idxFinal.fotos || {})[id]; if (e.s && (!v || v.h !== e.h)) storageRef(`fincas/${P.id}/fotos/${id}.${e.h.slice(0, 8)}.jpg`).then(r => r.delete()).catch(() => { }); }
       await limpiarLocal();
       db.doc('usuarios/' + user.uid).update({ ultimaFinca: P.id, ultimoIngreso: ts() }).catch(() => { });
       await vaciarBitacora(P.id);

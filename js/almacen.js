@@ -134,7 +134,7 @@
       if (!esObj(x[t])) return;
       Object.keys(x[t]).slice(0, 400).forEach(id => {
         const e = x[t][id]; if (!ID_OK.test(id) || !esObj(e) || !/^[0-9a-f]{16}$/.test(e.h || '')) return;
-        (out[t] = out[t] || {})[id] = { k: String(e.k == null ? id : e.k).slice(0, 120), h: e.h, n: Math.min(60, Math.max(1, e.n | 0 || 1)), z: e.z ? 1 : 0, b: Math.max(0, +e.b || 0) };
+        (out[t] = out[t] || {})[id] = { k: String(e.k == null ? id : e.k).slice(0, 120), h: e.h, n: Math.min(60, Math.max(1, e.n | 0 || 1)), z: e.z ? 1 : 0, b: Math.max(0, +e.b || 0), s: e.s ? 1 : undefined };
       });
     });
     return out;

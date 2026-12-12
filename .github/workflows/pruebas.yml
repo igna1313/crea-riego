@@ -64,6 +64,8 @@ jobs:
         run: npm install --no-save --legacy-peer-deps firebase-tools@13 @firebase/rules-unit-testing@3 firebase@10
       - name: Reglas de seguridad en el emulador
         run: npx firebase emulators:exec --only firestore --project demo-crea "node test/reglas.test.mjs"
+      - name: Reglas de Firebase Storage en el emulador (C2, preparado)
+        run: npx firebase emulators:exec --only firestore,storage --project demo-crea "node test/storage.test.mjs"
 
   finca-en-piezas:
     # Guardado y carga en la nube con el emulador (carga diferida, migración, conflicto, finca grande). Usa Chromium: no bloquea si falla por el entorno.

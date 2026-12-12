@@ -1,0 +1,18 @@
+rules_version = '2';
+// CREA RIEGO · Reglas de Firebase Storage (C2, preparado y apagado: se activan con window.CREA_CONFIG.storage = true, requiere el plan Blaze)
+// Solo las fotos de las fincas: fincas/{fid}/fotos/{archivo}.jpg. Leen los miembros de la finca; escriben dueño y editor (menos de 700 KB, solo JPEG).
+service firebase.storage {
+  match /b/{bucket}/o {
+    function rolEn(fid) { return firestore.get(/databases/(default)/documents/fincas/$(fid)).data.miembros.get(request.auth.uid, ''); }
+    function miembro(fid) { return request.auth != null && request.auth.token.email_verified == true && rolEn(fid) in ['dueno', 'editor', 'lector', 'regador']; }
+    function editor(fid) { return request.auth != null && request.auth.token.email_verified == true && rolEn(fid) in ['dueno', 'editor']; }
+
+    match /fincas/{fid}/fotos/{archivo} {
+      allow read: if miembro(fid);
+      allow create, update: if editor(fid) && archivo.matches('^[A-Za-z0-9_.-]{1,80}[.]jpg$')
+        && request.resource.size < 700 * 1024 && request.resource.contentType == 'image/jpeg';
+      allow delete: if editor(fid);
+    }
+    match /{otros=**} { allow read, write: if false; }
+  }
+}
