@@ -803,10 +803,10 @@
   ];
   /** Origen de los datos de un método en un sector (texto corto) */
   function origenMetodo(m, s) {
-    if (m === 'iaf') return (s.iafMediciones || []).some(x => x.lbp && x.lbp.length) ? 'mediciones de brotes' : 'LBP por etapa (planilla)';
-    if (m === 'ndvi') return (s.ndviSerie || []).length ? 'serie NDVI Sentinel-2' : 'sin serie NDVI';
-    if (m === 'fi') return s.fiMensual && Object.values(s.fiMensual).some(v => +v > 0) ? 'sonda de suelo' : 'FI por etapa (provisorio)';
-    return 'curva Kc vs GDD';
+    if (m === 'iaf') return (s.iafMediciones || []).some(x => x.lbp && x.lbp.length) ? 'Mediciones de brotes' : 'LBP por etapa (planilla)';
+    if (m === 'ndvi') return (s.ndviSerie || []).length ? 'Serie NDVI Sentinel-2' : 'Sin serie NDVI';
+    if (m === 'fi') return s.fiMensual && Object.values(s.fiMensual).some(v => +v > 0) ? 'Sonda de suelo' : 'FI por etapa (provisorio)';
+    return 'Curva Kc vs GDD';
   }
   /** v2.18 · Método de riego del sector y eficiencia de aplicación (Ea) por defecto. Valores de referencia de sistemas bien diseñados y manejados:
    *  FAO (Brouwer et al., 1989, Irrigation Water Management: Irrigation Scheduling, Training Manual 4, Tabla 8): superficie 60 %, aspersión 75 %, goteo 90 %.
@@ -1152,9 +1152,9 @@
   const NOTA_FRECUENCIA = 'La planilla calcula la frecuencia como promedio (días de la semana ÷ riegos), por eso puede dar 1,8 días. En el campo se riega en días enteros: se muestran los riegos de la semana, el intervalo entero entre ellos y los días en que se riega.';
   /** HTML de la frecuencia entera para tablas y tarjetas. opt.sinN: sin «N riegos ·» (cuando el N.º ya tiene su columna); opt.sinProm: sin el promedio */
   function frecuenciaHtml(f, opt) {
-    opt = opt || {}; if (!f || !f.riegos) return '<span class="muted">sin riego</span>';
-    return `<span class="frec-box"><span class="frec-ent">${opt.sinN ? '' : `<b>${f.riegos} riego${f.riegos === 1 ? '' : 's'}</b> · `}cada <b>${f.principal} ${f.principal === 1 ? 'día' : 'días'}</b>${f.exTxt ? ` <small class="frec-exc">(${f.exTxt})</small>` : ''}</span>` +
-      (f.diasTxt ? `<small class="frec-dias">${f.diasTxt}</small>` : '') + (opt.sinProm ? '' : `<small class="frec-prom" title="Promedio de la planilla: días de la semana ÷ riegos">promedio ${fnum1(f.promedio)} d</small>`) + '</span>';
+    opt = opt || {}; if (!f || !f.riegos) return '<span class="muted">Sin riego</span>';
+    return `<span class="frec-box"><span class="frec-ent">${opt.sinN ? '' : `<b>${f.riegos} riego${f.riegos === 1 ? '' : 's'}</b> · `}${opt.sinN ? 'Cada' : 'cada'} <b>${f.principal} ${f.principal === 1 ? 'día' : 'días'}</b>${f.exTxt ? ` <small class="frec-exc">(${f.exTxt})</small>` : ''}</span>` +
+      (f.diasTxt ? `<small class="frec-dias">${f.diasTxt.charAt(0).toUpperCase() + f.diasTxt.slice(1)}</small>` : '') + (opt.sinProm ? '' : `<small class="frec-prom" title="Promedio de la planilla: días de la semana ÷ riegos">Promedio ${fnum1(f.promedio)} d</small>`) + '</span>';
   }
   /** Horas de bombeo/cabezal requeridas por semana vs disponibles */
   function capacidad(P, prog) {

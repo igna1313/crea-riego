@@ -80,14 +80,14 @@
   function ndviIntervalos(imgs, escalon, ini, fin) {
     const u = imgs.filter(i => i.usada);
     return imgs.map(im => {
-      if (!im.usada) return Object.assign({}, im, { desde: null, hasta: null, texto: 'no se usa (' + im.motivo + ')' });
+      if (!im.usada) return Object.assign({}, im, { desde: null, hasta: null, texto: 'No se usa (' + im.motivo + ')' });
       const k = u.findIndex(x => x.fecha === im.fecha), sig = u[k + 1], ant = u[k - 1];
       if (escalon) {
         const desde = k === 0 ? ini : im.fecha, hasta = sig ? addDays(sig.fecha, -1) : fin;
-        return Object.assign({}, im, { desde, hasta, dias: diffDays(desde, hasta) + 1, texto: 'constante desde ' + desde + ' hasta ' + hasta });
+        return Object.assign({}, im, { desde, hasta, dias: diffDays(desde, hasta) + 1, texto: 'Constante desde ' + desde + ' hasta ' + hasta });
       }
       const desde = ant ? ant.fecha : ini, hasta = sig ? sig.fecha : fin;
-      return Object.assign({}, im, { desde, hasta, dias: diffDays(desde, hasta) + 1, texto: 'vértice de la recta; influye entre ' + desde + ' y ' + hasta });
+      return Object.assign({}, im, { desde, hasta, dias: diffDays(desde, hasta) + 1, texto: 'Vértice de la recta; influye entre ' + desde + ' y ' + hasta });
     });
   }
   /** NDVI y Kc por semana desde las imágenes usadas (promedio de los 7 días; origen declarado) */
@@ -413,7 +413,7 @@
     filas.forEach(f => { f.entradas = f.canal + f.pozo + Math.max(0, f.atip); f.salidas = f.evap + Math.max(0, -f.atip); f.neto = f.entradas - f.salidas; });
     let ac = 0; filas.forEach(f => { ac += f.neto; f.acum = ac; });
     const T = k => sum(filas.map(f => f[k])), c = costoPozo(o, t);
-    return { filas, canal: T('canal'), pozo: T('pozo'), atip: T('atip'), evap: T('evap'), entradas: T('entradas'), salidas: T('salidas'), neto: T('neto'), costoPozoM3: c.costoM3, costoPozo: c.costoM3 * T('pozo'), costoFuente: c.fuente, fuente: usaHist ? 'promedio histórico (' + nHist + ' temporada' + (nHist > 1 ? 's' : '') + ')' : 'derechos × prorrata × eficiencia', evapMes: evapMensual(clima, area) };
+    return { filas, canal: T('canal'), pozo: T('pozo'), atip: T('atip'), evap: T('evap'), entradas: T('entradas'), salidas: T('salidas'), neto: T('neto'), costoPozoM3: c.costoM3, costoPozo: c.costoM3 * T('pozo'), costoFuente: c.fuente, fuente: usaHist ? 'Promedio histórico (' + nHist + ' temporada' + (nHist > 1 ? 's' : '') + ')' : 'Derechos × prorrata × eficiencia', evapMes: evapMensual(clima, area) };
   }
   /** Temporada (año de inicio) a la que pertenece un mes 'YYYY-MM' según el inicio de la temporada de la finca */
   function temporadaDe(mes, inicio) { const y = +mes.slice(0, 4), m = +mes.slice(5, 7), m0 = +inicio.slice(5, 7); return m >= m0 ? y : y - 1; }

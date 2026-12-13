@@ -17,8 +17,8 @@ f = E.frecuenciaEntera({ riegos: 0, dias: 7 }); assert.strictEqual(f.texto, 'sin
 f = E.frecuenciaEntera({ riegos: 3, dias: 7, offsets: [0, 2, 4] }); assert.strictEqual(f.texto, '3 riegos · cada 2 días (uno cada 3 días)');
 // 4) el HTML muestra el entero como principal y el promedio como dato pequeño; nunca «cada 1,8»
 const h = E.frecuenciaHtml(E.frecuenciaEntera({ riegos: 4, dias: 7, offsets: [0, 2, 4, 6], inicio: '2026-11-02' }));
-assert(/cada <b>2 días<\/b>/.test(h) && /promedio 1,8 d/.test(h) && /lun, mié, vie, dom/.test(h) && !/cada 1,8/.test(h));
-assert(/sin riego/.test(E.frecuenciaHtml(E.frecuenciaEntera({ riegos: 0 }))));
+assert(/cada <b>2 días<\/b>/.test(h) && /promedio 1,8 d/i.test(h) && /lun, mié, vie, dom/i.test(h) && !/cada 1,8/.test(h));
+assert(/sin riego/i.test(E.frecuenciaHtml(E.frecuenciaEntera({ riegos: 0 }))));
 assert(/promedio/.test(E.NOTA_FRECUENCIA) && /1,8/.test(E.NOTA_FRECUENCIA) && /días enteros/.test(E.NOTA_FRECUENCIA));
 assert.strictEqual(E.frecuenciaEtapaEntera(1.8), 2); assert.strictEqual(E.frecuenciaEtapaEntera(0.4), 1); assert.strictEqual(E.frecuenciaEtapaEntera(null), null);
 // 5) calendario de la planilla (criterio B): cada semana trae sus días de riego reales; los intervalos suman los días de la semana y el promedio no cambia

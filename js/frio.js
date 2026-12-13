@@ -52,7 +52,7 @@
       <p class="que-muestra"><b>Qué muestra:</b> el frío acumulado entre el ${fd(ini)} y el ${fd(fin)} (editable): <b>horas frío base 7 °C</b> (horas con T ≤ 7 °C, Weinberger, 1950) y <b>unidades Utah</b> (Richardson et al., 1974; la suma diaria puede ser negativa y la acumulada no baja de 0). Vienen de los sensores de CEAZA-Met (shf7, sufu) o, si la estación no los tiene, se calculan de su serie horaria de temperatura. Con ellas se calcula la fecha de brotación (ver «Frío, brotación y fases por variedad» en Demanda y Kc).</p>
       <div class="row wrap"><label class="fld inline"><span>Desde</span><input type="date" data-fr="ini" value="${ini}"></label><label class="fld inline"><span>Hasta</span><input type="date" data-fr="fin" value="${fin}"></label><span class="muted small">Año del período: ${anio} (el de la temporada que parte el ${fd(P.finca.inicio)}).</span></div>
       ${hay ? `<div class="kpis"><div class="kpi agua"><div><small>Horas frío base 7 °C</small><b>${n0(ac.hf)} h</b><span>${n0(con)} de ${n0(n)} días con dato</span></div></div>
-        <div class="kpi eto"><div><small>Unidades Utah</small><b>${n0(ac.utah)}</b><span>acumuladas con piso en 0 (suma simple ${n0(ac.filas.reduce((s, x) => s + (x.utah || 0), 0))})</span></div></div>
+        <div class="kpi eto"><div><small>Unidades Utah</small><b>${n0(ac.utah)}</b><span>Acumuladas con piso en 0 (suma simple ${n0(ac.filas.reduce((s, x) => s + (x.utah || 0), 0))})</span></div></div>
         <div class="kpi sol"><div><small>GDD base 10 plataforma</small><b>${nG ? n0(gP) : '–'}</b><span>${nG ? `CEAZA (sgd10): ${n0(gC)} · dif. ${n0(gP - gC, 1)} (${n0(gC ? (gP - gC) / gC * 100 : 0, 1)} %) en ${nG} días` : 'sin sgd10 de CEAZA en el período'}</span></div></div></div>
         <div id="v216-ch-frio"></div>
         <div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Mes</th><th>Horas frío</th><th>Utah (suma)</th><th>GDD plataforma</th><th>GDD CEAZA (sgd10)</th><th>Días con dato</th></tr></thead><tbody>${Object.keys(mes).map(Number).sort((a, b) => a - b).map(m => { const q = mes[m]; return `<tr><td>${MESES[m]} ${anio}</td><td>${n0(q.hf)}</td><td>${n0(q.utah)}</td><td>${q.gc ? n0(q.gp, 1) : '–'}</td><td>${q.gc ? n0(q.gc, 1) : '–'}</td><td>${q.nd} / ${q.n}</td></tr>`; }).join('')}</tbody></table></div>`
@@ -77,7 +77,7 @@
       const fen = (d.fenologia || {})[v === '_otra' ? '_todas' : v] || {};
       return `<tr><td>${v === '_otra' ? 'Otras variedades' : esc(v)}</td>
         <td><input type="number" min="0" step="1" data-b="demanda.frio.req.hf7.${esc(v)}" value="${esc(((f.req.hf7 || {})[v] ?? '') === '' ? '' : f.req.hf7[v])}" placeholder="${esc(req.hf7[v] ?? req.hf7._otra ?? '')}"></td>
-        <td><input type="number" min="0" step="1" data-b="demanda.frio.req.utah.${esc(v)}" value="${esc((f.req.utah || {})[v] ?? '')}" placeholder="sin valor"></td>
+        <td><input type="number" min="0" step="1" data-b="demanda.frio.req.utah.${esc(v)}" value="${esc((f.req.utah || {})[v] ?? '')}" placeholder="Sin valor"></td>
         <td><input type="number" min="0" step="5" data-b="demanda.frio.forzReq.${esc(v)}" value="${esc((f.forzReq || {})[v] ?? '')}" placeholder="${esc(E.FRIO_DEF.forzReq[v] ?? E.FRIO_DEF.forzReq._otra)}"></td>
         <td><input type="number" min="0" step="5" data-b="demanda.frio.forz.${esc(v)}" value="${esc(f.forz[v] ?? '')}" placeholder="${esc(f.forzGDD)}"></td>
         <td>${v === '_otra' ? '<span class="muted small">–</span>' : `<input type="date" data-brotobs="${esc(v)}" value="${esc(fen.brotObs || '')}">`}</td></tr>`;

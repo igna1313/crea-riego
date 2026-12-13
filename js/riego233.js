@@ -123,12 +123,12 @@
     const tiene = k => k === 'tabla' || !!(datos && datos[k]);
     if (nivel === 'suficiente') {
       const m = ORDEN_PRECISION.find(tiene);
-      return { m, faltaVigor: false, motivo: `hay agua de sobra: se usa el método más preciso con datos propios (${NOM[m]}) para regar completo y mantener la producción` };
+      return { m, faltaVigor: false, motivo: `Hay agua de sobra: se usa el método más preciso con datos propios (${NOM[m]}) para regar completo y mantener la producción` };
     }
     const m = ['fi', 'ndvi'].find(tiene);
-    if (m) return { m, faltaVigor: false, motivo: `el agua ${nivel === 'escasa' ? 'es escasa' : 'está ajustada'}: ${NOM[m]} refleja el vigor real del viñedo y evita sobre‑regar` };
+    if (m) return { m, faltaVigor: false, motivo: `El agua ${nivel === 'escasa' ? 'es escasa' : 'está ajustada'}: ${NOM[m]} refleja el vigor real del viñedo y evita sobre‑regar` };
     const m2 = ['iaf', 'tabla'].find(tiene);
-    return { m: m2, faltaVigor: true, motivo: `el agua ${nivel === 'escasa' ? 'es escasa' : 'está ajustada'} y no hay NDVI ni sonda: se usa ${NOM[m2]}, que puede sobre‑regar. Consigue imágenes NDVI (Satélite) o una sonda para afinar` };
+    return { m: m2, faltaVigor: true, motivo: `El agua ${nivel === 'escasa' ? 'es escasa' : 'está ajustada'} y no hay NDVI ni sonda: se usa ${NOM[m2]}, que puede sobre‑regar. Consigue imágenes NDVI (Satélite) o una sonda para afinar` };
   }
   const ESTRATEGIA = { suficiente: 'completo', ajustada: 'rdc', escasa: 'rds' };
   /**

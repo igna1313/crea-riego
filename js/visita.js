@@ -88,8 +88,8 @@
     const cab = set ? `<div class="vt-pts">${set.puntos.map(p => `<button type="button" class="vt-pt ${p.n === V.pn ? 'on' : ''}" data-vt-pt="${p.n}">${p.n}</button>`).join('')}</div>
         <div class="vt-sel"><b>${esc(notaPunto(set, pt))}</b><button class="btn primary sm" data-vt="ir" type="button">${ico('foco')} Ir al punto</button></div>` : '<div class="aviso sol small">Este sector todavía no tiene puntos de muestreo. Puedes anotar igual la medición del sector; para generar puntos ve a Mapa del campo → Zonas y grupos.</div>';
     const form = ed ? `<form class="vt-form" data-vt-form><div class="fgrid">
-        <label class="fld"><span>Largo de brote</span><div class="inp"><input type="text" inputmode="decimal" data-vt-f="brote" placeholder="ej. 62"><em>cm</em></div></label>
-        <label class="fld"><span>Ψ xilema (mediodía)</span><div class="inp"><input type="text" inputmode="decimal" data-vt-f="xilema" placeholder="ej. -1,1"><em>MPa</em></div></label></div>
+        <label class="fld"><span>Largo de brote</span><div class="inp"><input type="text" inputmode="decimal" data-vt-f="brote" placeholder="Ej. 62"><em>cm</em></div></label>
+        <label class="fld"><span>Ψ xilema (mediodía)</span><div class="inp"><input type="text" inputmode="decimal" data-vt-f="xilema" placeholder="Ej. -1,1"><em>MPa</em></div></label></div>
         <label class="fld"><span>Observación</span><textarea data-vt-f="obs" rows="2" maxlength="300" placeholder="Estado de la planta, suelo, plagas…"></textarea></label>
         ${reg ? '<input type="hidden" data-vt-f="foto">' : '<label class="fld"><span>Foto (opcional, se guarda si pesa menos de 500 KB)</span><input type="file" accept="image/*" capture="environment" data-vt-f="foto"></label>'}
         <div class="row wrap"><button class="btn primary" type="submit">Guardar en el cuaderno</button><span class="muted small" data-vt-msg></span></div></form>` : `<div class="aviso agua small">${reg ? 'Este sector no está asignado a ti: puedes verlo, pero no anotar.' : 'Tienes acceso de solo lectura en esta finca.'}</div>`;

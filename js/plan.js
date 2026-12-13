@@ -77,7 +77,7 @@
     const dato = apl > 0 ? `<div class="pa-ap"><b>${n(apl)} m³</b> aplicados <small class="muted">(${n(v.m3 > 0 ? apl / v.m3 * 100 : 0)} % del plan)</small></div>` : '<div class="pa-ap muted small">Sin riego anotado</div>';
     if (w.inicio > hoy) return `<td class="apl">${dato}<span class="muted small">La semana aún no empieza</span></td>`;
     if (!ed) return `<td class="apl">${dato}</td>`;
-    return `<td class="apl">${dato}<div class="pa-bt"><button type="button" class="btn sm" data-apl="${esc(s.id)}" title="Anota en el cuaderno el riego planificado: ${n(v.horas, 1)} h (${n(v.m3)} m³)">Anotar riego aplicado</button><button type="button" class="link small" data-apl-ed="${esc(s.id)}">editar</button></div></td>`;
+    return `<td class="apl">${dato}<div class="pa-bt"><button type="button" class="btn sm" data-apl="${esc(s.id)}" title="Anota en el cuaderno el riego planificado: ${n(v.horas, 1)} h (${n(v.m3)} m³)">Anotar riego aplicado</button><button type="button" class="link small" data-apl-ed="${esc(s.id)}">Editar</button></div></td>`;
   };
   A.planTotal = function (i) {
     const P = A.P, R = A.R, ids = R.prog.map(s => s.id), apl = E.aplicadoRiego(P, ids, R.semanas).m3[i], plan = ids.reduce((a, id) => a + valorPlan(P, R, id, i).m3, 0);
