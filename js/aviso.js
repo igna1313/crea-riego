@@ -41,7 +41,7 @@
       const x = s.semanas[i], a = aj[s.id + '|' + i], d = R.dem.sectores[k].semanas[i];
       const riegos = a ? (+a.riegos || 0) : x.riegos, tRiego = a ? (+a.tRiego || 0) : x.tRiego;
       const m3 = a ? riegos * tRiego * s.pp * s.area * 10 : x.m3;
-      return { id: s.id, nombre: s.nombre, variedad: s.variedad, etapa: E.ETAPAS[d.etapa] || '', riegos, tRiego, horas: riegos * tRiego, m3, mm: s.area > 0 ? m3 / (s.area * 10) : 0, ajustado: !!a };
+      return { id: s.id, nombre: s.nombre, variedad: s.variedad, etapa: E.ETAPAS[d.etapa] || '', riegos, tRiego, horas: riegos * tRiego, m3, mm: s.area > 0 ? m3 / (s.area * 10) : 0, ajustado: !!a, frec: E.frecuenciaPlan(x, w.inicio, a) };
     });
     const of = R.of[i] || {};
     return { i, semana: { label: w.label, inicio: w.inicio, fin: w.fin }, fueraTemporada: sw.fuera, clave: w.inicio, sectores, totalM3: sectores.reduce((a, s) => a + s.m3, 0), totalHoras: sectores.reduce((a, s) => a + s.horas, 0), ofertaM3: (of.canal || 0) + (of.pozo || 0), tranque: tranque(P, R, i) };
@@ -50,7 +50,8 @@
   function texto(P, r) {
     if (!r) return '';
     const L = [`CREA RIEGO · ${P.finca.nombre || 'Mi viñedo'}`, `Semana ${r.semana.label} (${E.fmtCorta(r.semana.inicio)} al ${E.fmtCorta(r.semana.fin)})${r.fueraTemporada ? ' · fuera de la temporada' : ''}`];
-    r.sectores.forEach(s => L.push(s.riegos > 0 ? `• ${s.nombre}: ${n(s.riegos)} riego${s.riegos === 1 ? '' : 's'} de ${hm(s.tRiego)} h · ${n(s.m3)} m³` : `• ${s.nombre}: sin riego esta semana`));
+    r.sectores.forEach(s => L.push(s.riegos > 0 ? `• ${s.nombre}: ${n(s.riegos)} riego${s.riegos === 1 ? '' : 's'} de ${hm(s.tRiego)} h · ${n(s.m3)} m³ · ${s.frec.cada}${s.frec.diasTxt ? ' (' + s.frec.diasTxt + ')' : ''}` : `• ${s.nombre}: sin riego esta semana`));
+    L.push('Frecuencia en días enteros (la planilla la calcula como promedio: días de la semana ÷ riegos, por eso puede dar 1,8).');
     L.push(`Total: ${hm(r.totalHoras)} h · ${n(r.totalM3)} m³ (agua disponible esta semana: ${n(r.ofertaM3)} m³)`);
     if (r.tranque.activo) { L.push(`Tranque: ${n(r.tranque.pctIni)} % al iniciar la semana (${n(r.tranque.ini)} de ${n(r.tranque.volMax)} m³)`); if (r.tranque.alerta) L.push('ALERTA: ' + r.tranque.alerta.texto); }
     return L.join('\n');
@@ -113,13 +114,13 @@
   function cardHtml() {
     const P = A.P, r = actual(); if (!r) return '';
     const t = r.tranque, perm = permiso(), on = activo();
-    const filas = r.sectores.map(s => `<tr><td><b>${esc(s.nombre)}</b>${s.ajustado ? ' <span class="chip sm sol">ajustado</span>' : ''}<br><small class="muted">${esc(s.etapa)}</small></td><td>${s.riegos > 0 ? n(s.riegos) + ' × ' + hm(s.tRiego) + ' h' : '<span class="muted">sin riego</span>'}</td><td>${n(s.m3)} m³<br><small class="muted">${n(s.mm, 1)} mm</small></td></tr>`).join('');
+    const filas = r.sectores.map(s => `<tr><td><b>${esc(s.nombre)}</b>${s.ajustado ? ' <span class="chip sm sol">ajustado</span>' : ''}<br><small class="muted">${esc(s.etapa)}</small></td><td>${s.riegos > 0 ? n(s.riegos) + ' × ' + hm(s.tRiego) + ' h' + '<br>' + E.frecuenciaHtml(s.frec, { sinN: true }) : '<span class="muted">sin riego</span>'}</td><td>${n(s.m3)} m³<br><small class="muted">${n(s.mm, 1)} mm</small></td></tr>`).join('');
     const bar = t.activo ? `<div class="av-tq"><div class="av-tq-h"><b>Tranque</b> ${n(t.pctIni)} % al iniciar la semana · ${n(t.ini)} de ${n(t.volMax)} m³</div><div class="av-bar" role="img" aria-label="Nivel del tranque ${n(t.pctIni)} %"><i style="width:${Math.max(0, Math.min(100, t.pctIni))}%"></i><span style="left:${Math.min(100, t.umbralPct)}%" title="Nivel de aviso"></span></div></div>` : '<p class="muted small">Sin tranque configurado: no hay alerta de nivel.</p>';
     const alerta = t.alerta ? `<div class="aviso ${t.alerta.tipo === 'bajo' ? 'coral' : 'sol'} small" data-av-alerta><b>${t.alerta.tipo === 'bajo' ? 'Alerta del tranque' : 'Atención con el tranque'}:</b> ${esc(t.alerta.texto)}</div>` : '';
     const notif = perm === 'unsupported' ? '<span class="muted small">Este navegador no tiene notificaciones.</span>' : on ? `<button class="btn sm" data-av="off" type="button">Desactivar avisos del navegador</button>` : `<button class="btn sm" data-av="on" type="button">${ico('ok')} Activar avisos del navegador</button>`;
     return `<section class="card" id="card-aviso"><div class="card-h"><h3>Aviso semanal</h3><div class="card-acc"><span class="chip sm">${esc(r.semana.label)} · ${esc(E.fmtCorta(r.semana.inicio))} al ${esc(E.fmtCorta(r.semana.fin))}</span></div></div>
       <p class="small"><b>${n(r.totalM3)} m³</b> en ${hm(r.totalHoras)} h de riego esta semana (${r.sectores.filter(s => s.riegos > 0).length} de ${r.sectores.length} sectores).</p>
-      <details class="av-det" ${r.sectores.length <= 6 ? 'open' : ''}><summary>Resumen por sector</summary><div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Sector</th><th>Riego del plan</th><th>Volumen</th></tr></thead><tbody>${filas}<tr class="tot"><td>Total</td><td>${hm(r.totalHoras)} h</td><td>${n(r.totalM3)} m³</td></tr></tbody></table></div></details>
+      <details class="av-det" ${r.sectores.length <= 6 ? 'open' : ''}><summary>Resumen por sector</summary><div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Sector</th><th>Riego del plan <i class="q" tabindex="0" data-tip="${esc(E.NOTA_FRECUENCIA)}">?</i></th><th>Volumen</th></tr></thead><tbody>${filas}<tr class="tot"><td>Total</td><td>${hm(r.totalHoras)} h</td><td>${n(r.totalM3)} m³</td></tr></tbody></table></div><p class="muted small frec-nota" data-frec-nota>La planilla calcula la frecuencia como promedio (días de la semana ÷ riegos), por eso puede dar 1,8 días. En el campo se riega en días enteros: ${r.sectores.filter(s => s.riegos > 0).map(s => `${esc(s.nombre)}: ${s.frec.riegos} riego${s.frec.riegos === 1 ? '' : 's'}, ${s.frec.cada}, en estos días ${s.frec.diasTxt}`).join(' · ') || 'esta semana no hay riegos'}.</p></details>
       ${bar}${alerta}
       <div class="row wrap av-acc"><button class="btn sm" data-av="copiar" type="button">Copiar resumen</button><button class="btn sm" data-av="compartir" type="button">Compartir (WhatsApp)</button>${notif}
         <label class="fld inline"><span>Avisar si el tranque baja de</span><div class="inp"><input type="number" min="0" max="100" step="5" data-av-min value="${esc(minPct(P))}"><em>%</em></div></label></div>

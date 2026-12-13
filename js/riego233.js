@@ -81,7 +81,9 @@
     const sems = [...new Set(dias.map(d => d.sem))].sort((a, b) => a - b).map(s => {
       const idx = dias.map((d, i) => d.sem === s ? i : -1).filter(i => i >= 0), nR = idx.filter(i => out[i].riego).length, etcMax = maxSem[s];
       const tiempo = crit !== 'mad' ? etcMax / denom : (nR && o.umbral != null ? o.umbral / denom : null);
-      return { sem: s, dias: idx.length, riegos: nR, frecuencia: nR ? idx.length / nR : null, etcMax, etcSem: etcSem[s], umbral: crit === 'semanal' ? f * etcMax : crit === 'planilla' ? etcMax : o.umbral ?? null, tiempo };
+      // v2.34.1: calendario entero de la semana (días con riego, desde 0 = primer día) → n.º de riegos e intervalos enteros; «frecuencia» sigue siendo el promedio de la planilla
+      const offs = idx.map((g, j) => out[g].riego ? j : -1).filter(j => j >= 0), fe = E.frecuenciaEntera({ riegos: nR, dias: idx.length, offsets: offs, inicio: dias[idx[0]].fecha });
+      return { sem: s, dias: idx.length, riegos: nR, frec: fe, frecuencia: nR ? idx.length / nR : null, etcMax, etcSem: etcSem[s], umbral: crit === 'semanal' ? f * etcMax : crit === 'planilla' ? etcMax : o.umbral ?? null, tiempo };
     });
     return { dias: out, semanas: sems, intervalos: gaps };
   }
@@ -99,7 +101,7 @@
         const su = E.sueloSector(sec, Q.demanda), efs = E.eficienciaSector(sec, Q.demanda), pp = E.ppSistema(sec), metodos = {}, factor = o.factor != null ? (posNum(o.factor) ? +o.factor : 1) : factorDe(prog, sec.id);
         an.forEach(M => {
           const s = M.D.sectores.find(x => x.id === sec.id); if (!s) return;
-          const dias = s.dias.map((d, i) => ({ sem: Math.floor(E.diffDays(ini, d.fecha) / 7) + 1, etc: d.etc, reset: d.gdd === 0 }));
+          const dias = s.dias.map((d, i) => ({ sem: Math.floor(E.diffDays(ini, d.fecha) / 7) + 1, etc: d.etc, reset: d.gdd === 0, fecha: d.fecha }));
           const r = planillaMetodo(dias, { cc: su.ccPerfil, pp, ea: efs.ea, cu: efs.cu, es: efs.es, criterio: crit, factor, intMin: iv.min, intMax: iv.max, ventana: o.ventana || prog.ventana233 || 'resto', desfase: DESFASE[M.m], nap: su.nap, umbral: su.umbral });
           metodos[M.m] = { semanas: r.semanas, intervalos: r.intervalos, ok: (M.sectores[sec.id] || {}).ok !== false, origen: (M.sectores[sec.id] || {}).origen || '' };
         });
@@ -125,9 +127,9 @@
       act.forEach(m => {
         const M = sec.metodos[m]; if (!M) return;
         const sem = Array.from({ length: nSem }, (_, i) => {
-          const w = M.semanas.find(q => q.sem === i + 1); if (!w) return { sem: i + 1, frecuencia: null, tiempo: null, riegos: 0, laminaMm: 0, volM3: 0, etcMm: 0, umbral: null };
+          const w = M.semanas.find(q => q.sem === i + 1); if (!w) return { sem: i + 1, frecuencia: null, frec: E.frecuenciaEntera({ riegos: 0 }), tiempo: null, riegos: 0, laminaMm: 0, volM3: 0, etcMm: 0, umbral: null };
           const lam = w.riegos * (w.tiempo || 0) * sec.pp;
-          return { sem: i + 1, frecuencia: w.frecuencia, tiempo: w.tiempo, riegos: w.riegos, laminaMm: lam, volM3: lam * sec.areaHa * 10, etcMm: w.etcSem || 0, umbral: w.umbral, dias: w.dias };
+          return { sem: i + 1, frecuencia: w.frecuencia, frec: w.frec, tiempo: w.tiempo, riegos: w.riegos, laminaMm: lam, volM3: lam * sec.areaHa * 10, etcMm: w.etcSem || 0, umbral: w.umbral, dias: w.dias };
         });
         metodos[m] = { semanas: sem, total: { etcMm: sum(sem.map(x => x.etcMm)), laminaMm: sum(sem.map(x => x.laminaMm)), volM3: sum(sem.map(x => x.volM3)), riegos: sum(sem.map(x => x.riegos)), horas: sum(sem.map(x => x.riegos * (x.tiempo || 0))) } };
       });

@@ -62,3 +62,14 @@ input.campo233-in:placeholder-shown, .campo233 input:placeholder-shown { border-
 .tf233 .tf-par .fld { min-width: 150px; max-width: 220px; }
 .tf233 .tf-int { margin: 6px 0; }
 @media (max-width: 480px) { .cmp233 .cmp-sws { flex-direction: column; align-items: flex-start; } }
+
+/* v2.34.1 · frecuencia en días enteros (el promedio de la planilla queda como dato pequeño) */
+.frec-ent { display: inline; }
+.frec-ent b { font-weight: 700; }
+td .frec-exc, .tf233 td small.frec-exc { display: inline !important; color: var(--muted); font-size: .8em; }
+.frec-dias, .tf233 td small.frec-dias { display: block; color: var(--ink2, var(--ink)); font-size: .78rem; font-weight: 600; margin-top: 1px; }
+.frec-prom, .tf233 td small.frec-prom { display: block; color: var(--muted); font-size: .7rem; font-weight: 400; }
+.frec-nota { margin-top: 8px; line-height: 1.45; }
+.frec-nota .q { margin-right: 4px; vertical-align: middle; }
+.frec-box { display: inline-block; }
+.t-cards td .frec-box { display: block; text-align: right; }

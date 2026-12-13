@@ -645,7 +645,8 @@
           eto: sum(ds.map(d => d.eto)), etc: sum(ds.map(d => d.etc)), etcAj: sum(ds.map(d => d.etcAj)), pef: sum(ds.map(d => d.pef)),
           kc: mean(ds.map(d => d.kc)), kcFuente: ds.length ? ds[ds.length - 1].kcFuente : '', pct: mean(ds.map(d => d.pct)), etapa: ds.length ? ds[ds.length - 1].etapa : '',
           etapaFeno: ds.length ? ds[ds.length - 1].etapaFeno : '', gdd: ds.length ? ds[ds.length - 1].gdd : 0, dn, db, m3: db * area * 10,
-          riegosSuelo: ds.filter(d => d.riego).length, etcMax: Math.max(0, ...ds.map(d => d.etcAj))
+          riegosSuelo: ds.filter(d => d.riego).length, etcMax: Math.max(0, ...ds.map(d => d.etcAj)),
+          diasSem: ds.length, offsetsRiego: ds.filter(d => d.riego).map(d => diffDays(w.inicio, d.fecha))   // v2.34.1: días enteros de riego de la semana (calendario diario)
         };
       });
       // recomendación por etapa fenológica (como la planilla): frecuencia y tiempo de riego
@@ -1030,15 +1031,65 @@
       const sem = s.semanas.map((w, i) => {
         const f = factoresSem ? factoresSem[k][i] : (factores ? factores[k] : 1);
         const db = w.db * f;
-        if (db < 0.05) return { db: 0, m3: 0, horas: 0, riegos: 0, tRiego: 0, intervalo: null };
+        if (db < 0.05) return { db: 0, m3: 0, horas: 0, riegos: 0, tRiego: 0, intervalo: null, frec: frecuenciaEntera({ riegos: 0, dias: w.diasSem || 7 }) };
         let n = (modo === 'suelo' && !+sec.lamMaxRiego && w.riegosSuelo > 0) ? w.riegosSuelo : Math.ceil(db / lamMax);
         n = clamp(n, minR, maxR);
         const horas = db / pp;
-        return { db, m3: db * s.area * 10, horas, riegos: n, tRiego: horas / n, intervalo: 7 / n };
+        // v2.34.1: si el plan usa los riegos del balance diario, se usan sus días reales; si no (lámina máxima, recorte), se reparten en días enteros
+        const frec = frecuenciaEntera({ riegos: n, dias: w.diasSem || 7, offsets: n === w.riegosSuelo ? w.offsetsRiego : null });
+        return { db, m3: db * s.area * 10, horas, riegos: n, tRiego: horas / n, intervalo: 7 / n, frec };
       });
       const totalM3 = sum(sem.map(w => w.m3));
       return { id: s.id, nombre: s.nombre, variedad: s.variedad, area: s.area, pp, lamMax, semanas: sem, totalHoras: sum(sem.map(w => w.horas)), totalM3, factor: s.totalM3 > 0 ? totalM3 / s.totalM3 : 1 };
     });
+  }
+  /* ---------------------------------------------------------------
+     v2.34.1 · Frecuencia de riego en DÍAS ENTEROS
+     La planilla da la frecuencia como promedio (días de la semana ÷ riegos, p. ej. 1,8). En el campo se riega en días enteros:
+     n.º de riegos (entero) + intervalos enteros entre riegos. Los intervalos son circulares: el último llega al primer riego de la
+     semana siguiente, así que SUMAN los días de la semana (7). Principal = intervalo más frecuente (si empatan, el mayor).
+     --------------------------------------------------------------- */
+  const DIAS_SEM = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+  const NUM_PAL = ['cero', 'uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete'];
+  const diaSemana = isoStr => DIAS_SEM[new Date(ms(isoStr)).getUTCDay()];
+  /** Intervalos enteros (días) entre riegos consecutivos de una semana, cerrando el ciclo: su suma = días de la semana */
+  function intervalosEnteros(offsets, dias) {
+    dias = dias || 7; const o = (offsets || []).slice().sort((a, b) => a - b); if (!o.length) return [];
+    if (o.length === 1) return [dias];
+    const g = []; for (let i = 0; i < o.length - 1; i++) g.push(o[i + 1] - o[i]); g.push(dias - (o[o.length - 1] - o[0])); return g;
+  }
+  /** Reparte n riegos en días enteros de la semana (0 = primer día): día i = ⌊i·días/n⌋. Se usa cuando no hay calendario diario (lámina máxima, ajuste manual) */
+  function repartirRiegos(n, dias) {
+    dias = dias || 7; n = Math.min(Math.max(0, Math.round(+n || 0)), dias); const o = []; for (let i = 0; i < n; i++) o.push(Math.floor(i * dias / n)); return o;
+  }
+  const fnum1 = v => String(Math.round(v * 10) / 10).replace('.', ',');
+  /** o: { riegos, dias (7), offsets (días 0..6 con riego, si hay calendario), inicio (fecha ISO del primer día) } */
+  function frecuenciaEntera(o) {
+    o = o || {}; const dias = Math.max(1, Math.round(o.dias || 7));
+    const offsets = Array.isArray(o.offsets) && o.offsets.length ? o.offsets.slice().sort((a, b) => a - b) : repartirRiegos(o.riegos, dias);
+    const n = offsets.length, intervalos = intervalosEnteros(offsets, dias), cnt = {}; intervalos.forEach(g => { cnt[g] = (cnt[g] || 0) + 1; });
+    const ks = Object.keys(cnt).map(Number).sort((a, b) => cnt[b] - cnt[a] || b - a), principal = n ? ks[0] : null;
+    const excepciones = ks.slice(1).map(d => ({ d, c: cnt[d] })).sort((a, b) => a.d - b.d);
+    const dd = d => d + (d === 1 ? ' día' : ' días'), pal = c => c === 1 ? 'uno' : (NUM_PAL[c] || String(c));
+    const exTxt = excepciones.map(x => `${pal(x.c)} cada ${dd(x.d)}`).join('; ');
+    const cada = n ? 'cada ' + dd(principal) + (exTxt ? ' (' + exTxt + ')' : '') : 'sin riego';
+    const fechas = o.inicio ? offsets.map(k => addDays(o.inicio, k)) : [], diasTxt = o.inicio ? fechas.map(diaSemana).join(', ') : '';
+    const diasFechas = fechas.map(f => diaSemana(f) + ' ' + fmtCorta(f)).join(', ');
+    return { riegos: n, dias, offsets, intervalos, principal, excepciones, exTxt, promedio: n ? dias / n : null, cada, texto: n ? `${n} riego${n === 1 ? '' : 's'} · ${cada}` : 'sin riego', diasTxt, diasFechas, fechas };
+  }
+  /** Frecuencia entera de una semana del plan (x = semana de programa()), con fechas; si el productor ajustó los riegos (aj.riegos distinto del plan) se reparten en días enteros */
+  function frecuenciaPlan(x, inicio, aj) {
+    const f = x && x.frec, dias = f ? f.dias : 7, n = aj && isFinite(+aj.riegos) ? Math.round(+aj.riegos) : (x ? x.riegos : 0);
+    return frecuenciaEntera({ riegos: n, dias, offsets: f && n === f.riegos ? f.offsets : null, inicio });
+  }
+  /** Frecuencia por etapa (días/riegos): el promedio se redondea al entero más cercano (mínimo 1) para mostrarlo */
+  const frecuenciaEtapaEntera = prom => prom ? Math.max(1, Math.round(prom)) : null;
+  const NOTA_FRECUENCIA = 'La planilla calcula la frecuencia como promedio (días de la semana ÷ riegos), por eso puede dar 1,8 días. En el campo se riega en días enteros: se muestran los riegos de la semana, el intervalo entero entre ellos y los días en que se riega.';
+  /** HTML de la frecuencia entera para tablas y tarjetas. opt.sinN: sin «N riegos ·» (cuando el N.º ya tiene su columna); opt.sinProm: sin el promedio */
+  function frecuenciaHtml(f, opt) {
+    opt = opt || {}; if (!f || !f.riegos) return '<span class="muted">sin riego</span>';
+    return `<span class="frec-box"><span class="frec-ent">${opt.sinN ? '' : `<b>${f.riegos} riego${f.riegos === 1 ? '' : 's'}</b> · `}cada <b>${f.principal} ${f.principal === 1 ? 'día' : 'días'}</b>${f.exTxt ? ` <small class="frec-exc">(${f.exTxt})</small>` : ''}</span>` +
+      (f.diasTxt ? `<small class="frec-dias">${f.diasTxt}</small>` : '') + (opt.sinProm ? '' : `<small class="frec-prom" title="Promedio de la planilla: días de la semana ÷ riegos">promedio ${fnum1(f.promedio)} d</small>`) + '</span>';
   }
   /** Horas de bombeo/cabezal requeridas por semana vs disponibles */
   function capacidad(P, prog) {
@@ -1910,7 +1961,7 @@
     iso, ms, addDays, diffDays, doy, month, daysInMonth, rangeDays, fmtCorta, MESES, parseFecha, num, clamp, sum, mean, sd, quantile, interp,
     Ra, etoPM, etoHoraria, u2From, evapValiantzas, evapVolumen, completarDia, serieTemporada, pef,
     afBrote, iaf, kcIAF, kcNDVI, INDICES, INDICES_CLAVES, bandasIndices, calcIndices, statsIndice, interpolarIDW, etapa, ETAPAS, FENO, FENO_S, UMBRALES_GDD, GDD_METODOS, gddDia, fenologiaDia, FRIO_DEF, calorRequerido, FRIO_FUENTES, FRIO_NOTA, frioCfg, frioReq, frioAcumulado, anioFrio, brotacionVariedad, forzReqVar, gddDesdeBrotacion, etapaDesdeBrotacion, fasesVariedad, fenologiaPorVariedad, kcTabulado, valorEnFecha, sueloSector, balanceSuelo, turnoMes, reglasDefecto, pctEstrategia, kcDia, ppSistema, semanas, demanda,
-    ofertaCanalDia, ofertaPozoDia, oferta, ofertaResumen, simular, optimizar, programa, capacidad,
+    ofertaCanalDia, ofertaPozoDia, oferta, ofertaResumen, simular, optimizar, programa, capacidad, DIAS_SEM, diaSemana, intervalosEnteros, repartirRiegos, frecuenciaEntera, frecuenciaPlan, frecuenciaEtapaEntera, frecuenciaHtml, NOTA_FRECUENCIA,
     kmeans, silhouette, ckmeans1d, silueta1D, suavizarPix, estandarizar, clusterAuto, idw, zonasSectores, agruparSectores, PALETAS, colorPaleta, clasesPresentes, kMaxClases, suavizarZonas, resumenZonas, bordesZonas, gaussNorm, bilineal, remuestrearBilineal, umbralesMedias, clasificarUmbrales, sieve, puntoInteriorGrilla,
     claveCelda, mediasPorZona, etiquetasSuaves, distSegmento, distBorde, filtrarMargen, dilatarMascara, pctNubes, apilarTemporada, zonasTemporada, rampaDivergente, diferenciaCampos, puntosMuestreo, areaAnillo, simplificarDP, vectorizarZonas, laminaZona,
     procesarSonda, factorIrrigacion, frecuenciaSonda, tPareada, compararHistorico, recomendaciones, calcular,
