@@ -561,7 +561,8 @@
   function sueloSector(s, cfg) {
     const d = Object.assign({ cc: 28, pmp: 14, da: 1.35, prof: 400, mad: 0.3 }, cfg && cfg.sueloDef || {}, s && s.suelo || {});
     const ccP = d.cc / 100 * d.da * d.prof, pmpP = d.pmp / 100 * d.da * d.prof;
-    return { cc: +d.cc, pmp: +d.pmp, da: +d.da, prof: +d.prof, mad: +d.mad, ccPerfil: ccP, pmpPerfil: pmpP, umbral: (ccP - pmpP) * d.mad, nap: ccP - (ccP - pmpP) * d.mad };
+    const sup = !(s && s.suelo && +s.suelo.cc > 0 && +s.suelo.da > 0 && +s.suelo.prof > 0);   // v2.35: sin datos propios de CC, densidad y raíz se usan los supuestos (28 %, 1,35, 400 mm)
+    return { supuesto: sup, cc: +d.cc, pmp: +d.pmp, da: +d.da, prof: +d.prof, mad: +d.mad, ccPerfil: ccP, pmpPerfil: pmpP, umbral: (ccP - pmpP) * d.mad, nap: ccP - (ccP - pmpP) * d.mad };
   }
   /**
    * Balance diario de agua en el suelo (cubeta): Hw = Hw − ETc + Pef; si Hw cae bajo el nivel de agotamiento
@@ -637,7 +638,12 @@
       const bal = balanceSuelo(dias, suelo);
       bal.forEach((b, i) => { dias[i].hw = b.hw; dias[i].riego = b.riego; dias[i].laminaRiego = b.lamina; });
       const area = +s.areaHa || 0;
-      const semS = sem.map(w => {
+      // v2.35 · balance diario del criterio de la planilla («ETc máxima semanal», por defecto): ETc diaria de este método de Kc; semana = INT((día − 1)/7) + 1 desde el inicio de temporada
+      const prg = P.programa || {}, ivl = intervalosDe(prg), ppS = ppSistema(s);
+      const b233 = planillaMetodo(dias.map(d => ({ sem: Math.floor(diffDays(temp.inicio, d.fecha) / 7) + 1, etc: d.etcAj, reset: d.gdd === 0, fecha: d.fecha })),
+        { cc: suelo.ccPerfil, pp: ppS, ea, cu, es, criterio: 'semanal', factor: factorDe(prg, s.id), intMin: ivl.min, intMax: ivl.max, ventana: 'semana' });
+      const semS = sem.map((w, wi) => {
+        const w233 = b233.semanas.find(x => x.sem === wi + 1) || null;
         const ds = dias.filter(d => d.fecha >= w.inicio && d.fecha <= w.fin);
         const dn = sum(ds.map(d => d.dn));
         const db = dn / efTotal;
@@ -646,7 +652,9 @@
           kc: mean(ds.map(d => d.kc)), kcFuente: ds.length ? ds[ds.length - 1].kcFuente : '', pct: mean(ds.map(d => d.pct)), etapa: ds.length ? ds[ds.length - 1].etapa : '',
           etapaFeno: ds.length ? ds[ds.length - 1].etapaFeno : '', gdd: ds.length ? ds[ds.length - 1].gdd : 0, dn, db, m3: db * area * 10,
           riegosSuelo: ds.filter(d => d.riego).length, etcMax: Math.max(0, ...ds.map(d => d.etcAj)),
-          diasSem: ds.length, offsetsRiego: ds.filter(d => d.riego).map(d => diffDays(w.inicio, d.fecha))   // v2.34.1: días enteros de riego de la semana (calendario diario)
+          diasSem: ds.length, offsetsRiego: ds.filter(d => d.riego).map(d => diffDays(w.inicio, d.fecha)),   // v2.34.1: días enteros de riego de la semana (calendario diario)
+          // v2.35: criterio de la planilla por semana (n.º de riegos, días de riego desde 0, tiempo por riego en h = ETc máx. / (PP·Ea·CU·Es), ETc máx. diaria)
+          riegos233: w233 ? w233.riegos : 0, offsets233: w233 && w233.frec ? w233.frec.offsets.slice() : [], tiempo233: w233 ? w233.tiempo : 0, etcMax233: w233 ? w233.etcMax : 0, umbral233: w233 ? w233.umbral : 0
         };
       });
       // recomendación por etapa fenológica (como la planilla): frecuencia y tiempo de riego
@@ -1017,21 +1025,78 @@
   }
 
   /* ---------------------------------------------------------------
+     v2.35 · Balance diario de la planilla (criterio del usuario) — vive aquí para que lo usen E.programa y el módulo de riego (riego233.js)
+     SEMANA = INT((n.º de día de la temporada − 1)/7) + 1, contando desde el inicio de temporada configurado (semana 1 = días 1–7, semana 2 = días 8–14…)
+     --------------------------------------------------------------- */
+  const r15 = x => +x.toPrecision(15);
+  /** Umbral de la planilla en el día i: máx. ETc de los días de la misma semana desde k días antes */
+  function umbralResto(dias, i, k) { let m = -Infinity; for (let j = Math.max(0, i - k); j < dias.length; j++) { if (dias[j].sem === dias[i].sem && dias[j].etc > m) m = dias[j].etc; } return m; }
+  const EPS_EMPATE = 1e-9;
+  const CRITERIOS = { semanal: 'Planilla · semana completa (dinámico)', planilla: 'Planilla exacta (ventana del Excel, para validar)', mad: 'Agotamiento permitido (MAD)' };
+  const posNum = v => v != null && v !== '' && isFinite(+v) && +v > 0;
+  /** Factor f de un sector: el del sector si existe, si no el global, si no 1,0 */
+  const factorDe = (prog, sid) => { prog = prog || {}; const ps = (prog.factorSec233 || {})[sid]; return posNum(ps) ? +ps : posNum(prog.factor233) ? +prog.factor233 : 1; };
+  /** Intervalo mínimo y máximo entre riegos (días); null = sin límite */
+  const intervalosDe = prog => { prog = prog || {}; const a = posNum(prog.intMin233) ? Math.round(+prog.intMin233) : null, b = posNum(prog.intMax233) ? Math.round(+prog.intMax233) : null; return { min: a, max: b }; };
+  function planillaMetodo(dias, o) {
+    const crit = CRITERIOS[o.criterio] ? o.criterio : 'planilla', ef = o.ea * o.cu * o.es, denom = o.pp * ef, k = o.desfase == null ? 1 : +o.desfase, completa = o.ventana === 'semana';
+    const f = crit === 'semanal' && posNum(o.factor) ? +o.factor : 1, iMin = posNum(o.intMin) ? Math.round(+o.intMin) : null, iMax = posNum(o.intMax) ? Math.round(+o.intMax) : null;
+    const maxSem = {}, etcSem = {}; dias.forEach(d => { maxSem[d.sem] = Math.max(maxSem[d.sem] ?? -Infinity, d.etc); etcSem[d.sem] = (etcSem[d.sem] || 0) + d.etc; });
+    // Umbral de reposición del día i. «semana»: máx. ETc de toda la semana. «resto» (como la planilla): máx. ETc de los días de la semana desde k días antes
+    // (en la hoja, MAXIFS(O{r-k}:O…, semana, semana) parte k filas sobre el día: k = 1 en Tabulado y FI, 2 en NDVI e IAF).
+    const umbral = i => crit === 'semanal' ? f * maxSem[dias[i].sem] : completa ? maxSem[dias[i].sem] : umbralResto(dias, i, k);
+    let hw = o.cc, ult = 0; const out = [], gaps = [];
+    dias.forEach((d, i) => {
+      let riego;
+      if (i === 0 || d.reset) { hw = o.cc; riego = true; }
+      else {
+        const h = hw - d.etc, desde = i - ult;
+        if (crit === 'semanal') {
+          riego = (o.cc - h) >= umbral(i) - EPS_EMPATE;                // empate exacto → riega
+          if (iMin != null && desde < iMin) riego = false;             // intervalo mínimo: aún no se puede regar
+          if (iMax != null && desde >= iMax) riego = true;             // intervalo máximo: hay que regar
+        } else riego = crit === 'planilla' ? r15(o.cc - h) >= r15(umbral(i)) : h < o.nap;  // Excel compara con 15 cifras significativas (hay igualdades exactas: el día de ETc máxima tras un riego)
+        hw = riego ? h + (o.cc - h) : h;  // la planilla lo escribe así: (Hw − ETc) + (CC − (Hw − ETc))
+      }
+      if (riego) { if (i > 0) gaps.push(i - ult); ult = i; }
+      out.push({ hw, riego });
+    });
+    const sems = [...new Set(dias.map(d => d.sem))].sort((a, b) => a - b).map(s => {
+      const idx = dias.map((d, i) => d.sem === s ? i : -1).filter(i => i >= 0), nR = idx.filter(i => out[i].riego).length, etcMax = maxSem[s];
+      const tiempo = crit !== 'mad' ? etcMax / denom : (nR && o.umbral != null ? o.umbral / denom : null);
+      // v2.34.1: calendario entero de la semana (días con riego, desde 0 = primer día) → n.º de riegos e intervalos enteros; «frecuencia» sigue siendo el promedio de la planilla
+      const offs = idx.map((g, j) => out[g].riego ? j : -1).filter(j => j >= 0), fe = frecuenciaEntera({ riegos: nR, dias: idx.length, offsets: offs, inicio: dias[idx[0]].fecha });
+      return { sem: s, dias: idx.length, riegos: nR, frec: fe, frecuencia: nR ? idx.length / nR : null, etcMax, etcSem: etcSem[s], umbral: crit === 'semanal' ? f * etcMax : crit === 'planilla' ? etcMax : o.umbral ?? null, tiempo };
+    });
+    return { dias: out, semanas: sems, intervalos: gaps };
+  }
+  /* ---------------------------------------------------------------
      Programa de riego: tiempos y frecuencias por sector y semana
      --------------------------------------------------------------- */
+  /** v2.35 · Criterios para fijar la frecuencia de riego del Programa. 'etcmax' (por defecto) = criterio de la planilla del usuario */
+  const MODOS_FRECUENCIA = { etcmax: 'ETc máxima semanal (planilla, dinámico)', suelo: 'Balance de suelo con agotamiento permitido (MAD)', lamina: 'Lámina máxima por riego' };
+  const MODO_FREC_DEF = 'etcmax';
   function programa(P, demRes, factores, factoresSem) {
     const pr = P.programa || {};
     return demRes.sectores.map((s, k) => {
       const sec = (P.sectores || []).find(x => x.id === s.id) || {};
       const pp = ppSistema(sec);
       // lámina por riego: sonda (NLL − PR) > suelo (umbral de la planilla) > valor general
-      const modo = pr.modoFrecuencia || 'suelo';
+      const modo = MODOS_FRECUENCIA[pr.modoFrecuencia] ? pr.modoFrecuencia : MODO_FREC_DEF;
       const lamMax = +sec.lamMaxRiego || (modo === 'suelo' && s.suelo ? s.suelo.umbral / (s.efTotal || 1) : 0) || +pr.lamMaxRiego || 8;
       const maxR = +pr.maxRiegosSemana || 7, minR = +pr.minRiegosSemana || 1;
       const sem = s.semanas.map((w, i) => {
         const f = factoresSem ? factoresSem[k][i] : (factores ? factores[k] : 1);
         const db = w.db * f;
         if (db < 0.05) return { db: 0, m3: 0, horas: 0, riegos: 0, tRiego: 0, intervalo: null, frec: frecuenciaEntera({ riegos: 0, dias: w.diasSem || 7 }) };
+        if (modo === 'etcmax') {
+          // v2.35 · «ETc máxima semanal» (planilla): n.º de riegos, días de riego y tiempo por riego salen del balance diario de la semana
+          // (déficit acumulado ≥ f · ETc máx. de los 7 días). Horas = n · tiempo; lámina = n · tiempo · PP. Si el plan optimizado recorta el agua (f < 1),
+          // se recorta el TIEMPO de cada riego y se mantienen los días de riego. Riegos mín./máx. por semana: si se corrige n, los días se reparten enteros.
+          const n0 = w.riegos233 || 0, n = clamp(n0, minR, maxR), t0 = w.tiempo233 > 0 ? w.tiempo233 : (n ? (w.etcMax233 || 0) / (pp * (s.efTotal || 1)) : 0), fr = Math.min(1, Math.max(0, f)), tRiego = t0 * fr, horas = n * tRiego;
+          const lamina = horas * pp, frec = frecuenciaEntera({ riegos: n, dias: w.diasSem || 7, offsets: n === n0 ? w.offsets233 : null });
+          return { db: lamina, m3: lamina * s.area * 10, horas, riegos: n, tRiego, intervalo: n ? 7 / n : null, frec, dbDemanda: w.db, m3Demanda: w.db * s.area * 10, tCompleto: t0, etcMaxDia: w.etcMax233 || 0, recorte: fr < 1 - 1e-9 ? fr : 1 };
+        }
         let n = (modo === 'suelo' && !+sec.lamMaxRiego && w.riegosSuelo > 0) ? w.riegosSuelo : Math.ceil(db / lamMax);
         n = clamp(n, minR, maxR);
         const horas = db / pp;
@@ -1961,7 +2026,7 @@
     iso, ms, addDays, diffDays, doy, month, daysInMonth, rangeDays, fmtCorta, MESES, parseFecha, num, clamp, sum, mean, sd, quantile, interp,
     Ra, etoPM, etoHoraria, u2From, evapValiantzas, evapVolumen, completarDia, serieTemporada, pef,
     afBrote, iaf, kcIAF, kcNDVI, INDICES, INDICES_CLAVES, bandasIndices, calcIndices, statsIndice, interpolarIDW, etapa, ETAPAS, FENO, FENO_S, UMBRALES_GDD, GDD_METODOS, gddDia, fenologiaDia, FRIO_DEF, calorRequerido, FRIO_FUENTES, FRIO_NOTA, frioCfg, frioReq, frioAcumulado, anioFrio, brotacionVariedad, forzReqVar, gddDesdeBrotacion, etapaDesdeBrotacion, fasesVariedad, fenologiaPorVariedad, kcTabulado, valorEnFecha, sueloSector, balanceSuelo, turnoMes, reglasDefecto, pctEstrategia, kcDia, ppSistema, semanas, demanda,
-    ofertaCanalDia, ofertaPozoDia, oferta, ofertaResumen, simular, optimizar, programa, capacidad, DIAS_SEM, diaSemana, intervalosEnteros, repartirRiegos, frecuenciaEntera, frecuenciaPlan, frecuenciaEtapaEntera, frecuenciaHtml, NOTA_FRECUENCIA,
+    ofertaCanalDia, ofertaPozoDia, oferta, ofertaResumen, simular, optimizar, programa, capacidad, DIAS_SEM, diaSemana, intervalosEnteros, repartirRiegos, frecuenciaEntera, frecuenciaPlan, MODOS_FRECUENCIA, MODO_FREC_DEF, r15, umbralResto, EPS_EMPATE, CRITERIOS, posNum, factorDe, intervalosDe, planillaMetodo, frecuenciaEtapaEntera, frecuenciaHtml, NOTA_FRECUENCIA,
     kmeans, silhouette, ckmeans1d, silueta1D, suavizarPix, estandarizar, clusterAuto, idw, zonasSectores, agruparSectores, PALETAS, colorPaleta, clasesPresentes, kMaxClases, suavizarZonas, resumenZonas, bordesZonas, gaussNorm, bilineal, remuestrearBilineal, umbralesMedias, clasificarUmbrales, sieve, puntoInteriorGrilla,
     claveCelda, mediasPorZona, etiquetasSuaves, distSegmento, distBorde, filtrarMargen, dilatarMascara, pctNubes, apilarTemporada, zonasTemporada, rampaDivergente, diferenciaCampos, puntosMuestreo, areaAnillo, simplificarDP, vectorizarZonas, laminaZona,
     procesarSonda, factorIrrigacion, frecuenciaSonda, tPareada, compararHistorico, recomendaciones, calcular,

@@ -267,6 +267,7 @@
     (P.sectores || []).forEach(s => { if (s && !ID_OK.test(String(s.id || ''))) { const n = S.uid(); cambio[s.id] = n; s.id = n; } });
     if (P.cem && Array.isArray(P.cem.capas)) P.cem.capas.forEach(c => { if (c && !ID_OK.test(String(c.id || ''))) c.id = 'cem' + S.uid(); });
     if (Array.isArray(P.registros)) P.registros.forEach(r => { if (!r) return; if (!ID_OK.test(String(r.id || ''))) r.id = 'r' + S.uid(); r.sectores = (Array.isArray(r.sectores) ? r.sectores : []).map(x => cambio[x] || x).filter(x => ID_OK.test(String(x))); });
+    S.migrarModoFrecuencia(P);   // v2.35: frecuencia de riego por defecto = ETc máxima semanal
     const base = S.proyectoVacio();
     const merge = (a, b) => { Object.keys(b).forEach(k => { if (a[k] === undefined) a[k] = b[k]; else if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) && a[k] && typeof a[k] === 'object' && !Array.isArray(a[k])) merge(a[k], b[k]); }); return a; };
     merge(P, base);
@@ -427,7 +428,7 @@
 
   /* ---------- Arranque ---------- */
   A.enlacesMapa = el => { if (!el || el.querySelector('#b-a-vigorcem')) return; const pp = el.querySelector('.vh p'); if (pp && !pp.querySelector('a[href="#agrupar"]')) pp.insertAdjacentHTML('beforeend', ' <a href="#agrupar">Agrupar sectores por suelo y vigor</a>.'); const vh = el.querySelector('.vh'), lk = '<a class="btn primary" id="b-a-vigorcem" href="#vigorcem">Combinar con vigor/CEM →</a>'; if (vh) { const ac = vh.querySelector('.vh-acc'); if (ac) ac.insertAdjacentHTML('beforeend', lk); else vh.insertAdjacentHTML('beforeend', '<div class="vh-acc">' + lk + '</div>'); } };
-  A.VERSION = '2.34.1';
+  A.VERSION = '2.35.0';
   window.addEventListener('error', e => { if (Auth.logError && e.message && !/ResizeObserver|Script error/.test(e.message)) Auth.logError({ msg: e.message, stack: e.error && e.error.stack, v: A.VERSION, vista: A.vista }); });
   window.addEventListener('unhandledrejection', e => { const r = e.reason || {}; if (Auth.logError && !/abort|cancel/i.test(String(r.message || r))) Auth.logError({ msg: 'Promesa: ' + (r.message || String(r)), stack: r.stack, v: A.VERSION, vista: A.vista }); });
   /* ---------- Versión nueva y aplicación sin conexión ---------- */

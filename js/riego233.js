@@ -33,7 +33,6 @@
 
   /* =================== B) Planilla: frecuencia y tiempo de riego =================== */
   /** Equipo de riego: precipitación (mm/h) = (caudal emisor / distancia entre goteros / distancia entre hileras) · n.º de líneas (ej. 4 L/h, 0,8 m, 2,2 m, 1 línea → 2,27 mm/h) */
-  const r15 = x => +x.toPrecision(15);
   const DESFASE = { tabla: 1, fi: 1, ndvi: 2, iaf: 2 };
   const ppEquipo = (q, dg, eh, lineas) => (+q / +dg / +eh) * (+lineas || 1);
   /** Agua en el perfil a capacidad de campo (mm) = (CC_vol/100)·Da·prof_raíz (ej. 28 %, 1,35, 400 mm → 151,2 mm) */
@@ -44,49 +43,9 @@
    * o: { cc (mm), pp (mm/h), ea, cu, es, criterio: 'semanal' (v2.34: semana completa, factor f, intervalos) | 'planilla' | 'mad', factor, intMin, intMax, ventana: 'resto' (como la planilla, por defecto) | 'semana', desfase (días, 1 Tabulado/FI, 2 NDVI/IAF), nap (mm, solo MAD), umbral (mm, solo MAD) }
    * Devuelve { dias:[{ hw, riego }], semanas:[{ sem, dias, riegos, frecuencia, etcMax, etcSem, umbral, tiempo }], intervalos:[días entre riegos consecutivos] }.
    */
-  /** Umbral de la planilla en el día i: máx. ETc de los días de la misma semana desde k días antes */
-  function umbralResto(dias, i, k) { let m = -Infinity; for (let j = Math.max(0, i - k); j < dias.length; j++) { if (dias[j].sem === dias[i].sem && dias[j].etc > m) m = dias[j].etc; } return m; }
-  const EPS_EMPATE = 1e-9;
-  const CRITERIOS = { semanal: 'Planilla · semana completa (dinámico)', planilla: 'Planilla exacta (ventana del Excel, para validar)', mad: 'Agotamiento permitido (MAD)' };
   const CRITERIO_DEF = 'semanal';
   const critDe = prog => { const c = prog && prog.criterio233; return CRITERIOS[c] ? c : CRITERIO_DEF; };
-  const posNum = v => v != null && v !== '' && isFinite(+v) && +v > 0;
-  /** Factor f de un sector: el del sector si existe, si no el global, si no 1,0 */
-  const factorDe = (prog, sid) => { prog = prog || {}; const ps = (prog.factorSec233 || {})[sid]; return posNum(ps) ? +ps : posNum(prog.factor233) ? +prog.factor233 : 1; };
-  /** Intervalo mínimo y máximo entre riegos (días); null = sin límite */
-  const intervalosDe = prog => { prog = prog || {}; const a = posNum(prog.intMin233) ? Math.round(+prog.intMin233) : null, b = posNum(prog.intMax233) ? Math.round(+prog.intMax233) : null; return { min: a, max: b }; };
-  function planillaMetodo(dias, o) {
-    const crit = CRITERIOS[o.criterio] ? o.criterio : 'planilla', ef = o.ea * o.cu * o.es, denom = o.pp * ef, k = o.desfase == null ? 1 : +o.desfase, completa = o.ventana === 'semana';
-    const f = crit === 'semanal' && posNum(o.factor) ? +o.factor : 1, iMin = posNum(o.intMin) ? Math.round(+o.intMin) : null, iMax = posNum(o.intMax) ? Math.round(+o.intMax) : null;
-    const maxSem = {}, etcSem = {}; dias.forEach(d => { maxSem[d.sem] = Math.max(maxSem[d.sem] ?? -Infinity, d.etc); etcSem[d.sem] = (etcSem[d.sem] || 0) + d.etc; });
-    // Umbral de reposición del día i. «semana»: máx. ETc de toda la semana. «resto» (como la planilla): máx. ETc de los días de la semana desde k días antes
-    // (en la hoja, MAXIFS(O{r-k}:O…, semana, semana) parte k filas sobre el día: k = 1 en Tabulado y FI, 2 en NDVI e IAF).
-    const umbral = i => crit === 'semanal' ? f * maxSem[dias[i].sem] : completa ? maxSem[dias[i].sem] : umbralResto(dias, i, k);
-    let hw = o.cc, ult = 0; const out = [], gaps = [];
-    dias.forEach((d, i) => {
-      let riego;
-      if (i === 0 || d.reset) { hw = o.cc; riego = true; }
-      else {
-        const h = hw - d.etc, desde = i - ult;
-        if (crit === 'semanal') {
-          riego = (o.cc - h) >= umbral(i) - EPS_EMPATE;                // empate exacto → riega
-          if (iMin != null && desde < iMin) riego = false;             // intervalo mínimo: aún no se puede regar
-          if (iMax != null && desde >= iMax) riego = true;             // intervalo máximo: hay que regar
-        } else riego = crit === 'planilla' ? r15(o.cc - h) >= r15(umbral(i)) : h < o.nap;  // Excel compara con 15 cifras significativas (hay igualdades exactas: el día de ETc máxima tras un riego)
-        hw = riego ? h + (o.cc - h) : h;  // la planilla lo escribe así: (Hw − ETc) + (CC − (Hw − ETc))
-      }
-      if (riego) { if (i > 0) gaps.push(i - ult); ult = i; }
-      out.push({ hw, riego });
-    });
-    const sems = [...new Set(dias.map(d => d.sem))].sort((a, b) => a - b).map(s => {
-      const idx = dias.map((d, i) => d.sem === s ? i : -1).filter(i => i >= 0), nR = idx.filter(i => out[i].riego).length, etcMax = maxSem[s];
-      const tiempo = crit !== 'mad' ? etcMax / denom : (nR && o.umbral != null ? o.umbral / denom : null);
-      // v2.34.1: calendario entero de la semana (días con riego, desde 0 = primer día) → n.º de riegos e intervalos enteros; «frecuencia» sigue siendo el promedio de la planilla
-      const offs = idx.map((g, j) => out[g].riego ? j : -1).filter(j => j >= 0), fe = E.frecuenciaEntera({ riegos: nR, dias: idx.length, offsets: offs, inicio: dias[idx[0]].fecha });
-      return { sem: s, dias: idx.length, riegos: nR, frec: fe, frecuencia: nR ? idx.length / nR : null, etcMax, etcSem: etcSem[s], umbral: crit === 'semanal' ? f * etcMax : crit === 'planilla' ? etcMax : o.umbral ?? null, tiempo };
-    });
-    return { dias: out, semanas: sems, intervalos: gaps };
-  }
+  const { r15, umbralResto, EPS_EMPATE, CRITERIOS, posNum, factorDe, intervalosDe, planillaMetodo } = E; // v2.35: el balance diario de la planilla vive en engine.js (lo usa también E.programa)
   /** Histograma de intervalos entre riegos: { dias: n.º de riegos con ese intervalo } */
   function distribucionIntervalos(gaps) { const h = {}; gaps.forEach(g => { h[g] = (h[g] || 0) + 1; }); return h; }
   /**

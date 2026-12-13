@@ -92,7 +92,7 @@
         },
         reglas: E.reglasDefecto()
       },
-      programa: { modoFrecuencia: 'suelo', lamMaxRiego: 8, maxRiegosSemana: 7, minRiegosSemana: 1, horasDia: 20, sectoresSimultaneos: 3, aplicarOptimizacion: true },
+      programa: { modoFrecuencia: 'etcmax', modoFrec235: true, lamMaxRiego: 8, maxRiegosSemana: 7, minRiegosSemana: 1, horasDia: 20, sectoresSimultaneos: 3, aplicarOptimizacion: true },
       historico: []
     };
   }
@@ -105,6 +105,13 @@
     return `${m >= m0 ? y0 : y0 + 1}-${mmdd}`;
   }
   /** Proyecto listo para el motor (fenología en fechas ISO) */
+  /** v2.35 · Migración: los proyectos anteriores quedaron con 'suelo' por defecto (todo «cada 7 días»). Sin marca de elección (modoFrec235) pasan a 'etcmax'; 'lamina' se respeta. Se aplica una sola vez. */
+  function migrarModoFrecuencia(P) {
+    if (!P || !P.programa || typeof P.programa !== 'object' || P.programa.modoFrec235) return false;
+    P.programa.modoFrec235 = true;
+    if (P.programa.modoFrecuencia === 'lamina') return false;
+    const cambio = P.programa.modoFrecuencia !== 'etcmax'; P.programa.modoFrecuencia = 'etcmax'; return cambio;
+  }
   function paraMotor(P) {
     const Q = JSON.parse(JSON.stringify(P));
     const fen = {};
@@ -271,6 +278,6 @@
     return N;
   }
 
-  const API = { uid, ofertaVacia, ofertaTesis, prototipo, validarProyecto, VARIEDADES, proyectoVacio, demo, sectorNuevo, paraMotor, fechaEnTemporada, temporadaActual };
+  const API = { uid, ofertaVacia, ofertaTesis, prototipo, validarProyecto, VARIEDADES, proyectoVacio, demo, sectorNuevo, migrarModoFrecuencia, paraMotor, fechaEnTemporada, temporadaActual };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Estado = API;
 })(typeof window !== 'undefined' ? window : globalThis);
