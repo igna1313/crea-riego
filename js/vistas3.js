@@ -260,6 +260,8 @@
           <dt>Turno de riego</dt><dd>Grupo de sectores que riegan al mismo tiempo desde un cabezal, con hora de apertura y de cierre. Juntos no pueden superar el caudal máximo del cabezal.</dd>
           <dt>Llave manual</dt><dd>Válvula de un sector que alguien debe abrir y cerrar en terreno. Solo se programa dentro del horario y los días en que hay operador.</dd>
           <dt>Caudal del sector</dt><dd>Agua que consume un sector mientras riega (m³/h): emisores por hectárea × líneas por hilera × caudal del gotero × superficie.</dd>
+          <dt>Turno del canal</dt><dd>Días y horas en que el agua del canal llega al predio. Durante el turno solo se puede regar directo (hasta el caudal de los cabezales y lo que piden los sectores) o guardar en el tranque (hasta que se llene).</dd>
+          <dt>Rebalse</dt><dd>Agua del turno que no se alcanza a regar ni a guardar en el tranque, y se pierde.</dd>
           <dt>Eficiencia de conducción</dt><dd>Fracción del agua de bocatoma que llega al predio (pérdidas por infiltración).</dd>
           <dt>NDVI</dt><dd>Índice de vegetación (NIR − Rojo)/(NIR + Rojo). Más alto = más vigor.</dd>
           <dt>CEM / CEa</dt><dd>Conductividad electromagnética aparente del suelo; refleja textura, humedad y sales.</dd>

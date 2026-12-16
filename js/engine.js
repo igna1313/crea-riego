@@ -704,6 +704,7 @@
   }
   /** Oferta semanal: canal, pozo potencial, evaporación potencial del tranque, entregas extra (compras / arriendos) */
   function oferta(P, clima) {
+    if (calActivo(P.oferta)) { const ct = ofertaConTurnos(P, clima); if (ct) return ct; }
     const o = P.oferta, sem = semanas(P.finca.inicio, P.finca.fin);
     const A = o.tranque && o.tranque.activo ? (+o.tranque.area || 0) : 0;
     const extras = o.entregasExtra || [];
@@ -722,11 +723,103 @@
     return { semanas: of, canal: sum(of.map(w => w.canal)), pozo: sum(of.map(w => w.pozo)), evapPot: sum(of.map(w => w.evap)), brutoDerechos: bruto };
   }
 
+  /* ---------------------------------------------------------------
+     v2.38 · Calendario de turnos del canal (datos del productor; inactivo = todo igual que antes)
+     --------------------------------------------------------------- */
+  const CT_DEF = { activo: false, tipo: 'dias', dias: [1, 4], desde: '', cadaDias: 7, horaInicio: '08:00', horas: '' };
+  const CT_ISO = /^\d{4}-\d{2}-\d{2}$/;
+  /** Calendario de turnos con valores por defecto (undefined → inactivo) */
+  function calTurnosCfg(o) {
+    const c = (o && o.calTurnos) || {}, dias = Array.isArray(c.dias) ? [...new Set(c.dias.map(Number).filter(d => d >= 0 && d <= 6))].sort() : CT_DEF.dias.slice();
+    return { activo: !!c.activo, tipo: c.tipo === 'ciclo' ? 'ciclo' : 'dias', dias, desde: CT_ISO.test(String(c.desde || '')) ? c.desde : '', cadaDias: Math.max(1, Math.round(+c.cadaDias) || CT_DEF.cadaDias), horaInicio: /^\d{1,2}:\d{2}$/.test(String(c.horaInicio || '')) ? String(c.horaInicio).padStart(5, '0') : CT_DEF.horaInicio, horas: c.horas == null ? '' : c.horas };
+  }
+  /** Duración de cada turno (h): la escrita en el calendario o, si está vacía, las horas de turno del canal o 24 */
+  function calTurnosHoras(o) {
+    const c = (o && o.calTurnos) || {}, v = x => x !== '' && x != null && +x > 0 ? Math.min(+x, 24) : null;
+    return v(c.horas) ?? v(o && o.horasTurno) ?? 24;
+  }
+  /** Fechas (ISO) en que llega un turno del canal entre inicio y fin (inclusive) */
+  function fechasTurnoCanal(o, inicio, fin) {
+    const c = calTurnosCfg(o), out = [];
+    if (!inicio || !fin || inicio > fin) return out;
+    if (c.tipo === 'ciclo') {
+      if (!c.desde) return out;
+      const k0 = Math.max(0, Math.ceil(diffDays(c.desde, inicio) / c.cadaDias));
+      for (let d = addDays(c.desde, k0 * c.cadaDias); d <= fin; d = addDays(d, c.cadaDias)) if (d >= inicio) out.push(d);
+      return out;
+    }
+    if (!c.dias.length) return out;
+    for (let d = inicio; d <= fin; d = addDays(d, 1)) if (c.dias.includes(new Date(ms(d)).getUTCDay())) out.push(d);
+    return out;
+  }
+  const calActivo = o => !!(o && o.calTurnos && o.calTurnos.activo);
+  /** Oferta semanal con calendario: el volumen del mes (suma diaria de siempre) se reparte en partes iguales entre los turnos del mes */
+  function ofertaConTurnos(P, clima) {
+    const o = P.oferta, sem = semanas(P.finca.inicio, P.finca.fin), c = calTurnosCfg(o), horas = calTurnosHoras(o);
+    const fechas = clima.map(d => d.fecha), enClima = new Set(fechas);
+    const set = new Set(fechasTurnoCanal(o, fechas[0], fechas[fechas.length - 1]).filter(f => enClima.has(f)));
+    if (!set.size) return null;
+    const vol = {}, nT = {};
+    fechas.forEach(f => { const k = f.slice(0, 7); vol[k] = (vol[k] || 0) + ofertaCanalDia(f, o); if (set.has(f)) nT[k] = (nT[k] || 0) + 1; });
+    const A = o.tranque && o.tranque.activo ? (+o.tranque.area || 0) : 0, extras = o.entregasExtra || [], ef = (o.efConduccion ?? 60) / 100;
+    return sem.map(w => {
+      const ds = clima.filter(d => d.fecha >= w.inicio && d.fecha <= w.fin);
+      const turnos = ds.filter(d => set.has(d.fecha)).map(d => ({ fecha: d.fecha, horaInicio: c.horaInicio, horas, m3: vol[d.fecha.slice(0, 7)] / nT[d.fecha.slice(0, 7)] }));
+      const sinTurno = ds.filter(d => !nT[d.fecha.slice(0, 7)]);
+      const canal = sum(turnos.map(t => t.m3)) + sum(sinTurno.map(d => ofertaCanalDia(d.fecha, o))) + sum(extras.filter(e => e.fecha >= w.inicio && e.fecha <= w.fin).map(e => (+e.m3 || 0) * ef));
+      const pozo = ds.length * ofertaPozoDia(o);
+      const evapMm = sum(ds.map(d => d.evap));
+      const evap = evapVolumen(A, evapMm / Math.max(ds.length, 1), ds.length);
+      return { canal, pozo, evapMm, evap, turnos, mesSinTurno: sinTurno.length > 0 };
+    });
+  }
+  /** Caudal que se puede aplicar directo (m³/h): por cabezal, su caudal máximo o la suma de sus sectores. Sin sectores → Infinity */
+  function caudalDirectoCanal(P) {
+    const secs = (P.sectores || []).filter(Boolean); if (!secs.length) return Infinity;
+    const cabs = cabezalesCfg(P);
+    const q = sum(cabs.map(cb => cb.caudalMax > 0 ? cb.caudalMax : sum(secs.filter(s => cabezalDe(s, cabs) === cb).map(caudalSector))));
+    return q > 0 ? q : Infinity;
+  }
+  /** Balance semanal con calendario: cada turno se riega directo (límite de cabezales × horas y demanda), se guarda en el tranque (si cabe) o se pierde (rebalse) */
+  function simularTurnos(P, of, dem) {
+    const o = P.oferta, t = o.tranque || {};
+    const conT = !!t.activo, vMax = conT ? (+t.volMax || 0) : 0;
+    let S = conT ? Math.min(+t.volIni || 0, vMax) : 0;
+    const p = o.pozo || {}, uso = p.activo ? (p.uso || 'necesidad') : 'no';
+    let pozoRest = esNum(+p.maxTemporada) && +p.maxTemporada > 0 ? +p.maxTemporada : Infinity;
+    const A = conT ? (+t.area || 0) : 0, qDir = caudalDirectoCanal(P);
+    const rows = of.map((w, i) => {
+      const d = dem[i] || 0, turnos = w.turnos || [];
+      let dRem = d, directo = 0, aTranque = 0, perdidaTurno = 0, mTurnos = 0;
+      turnos.slice().sort((a, b) => a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0).forEach(tu => {
+        const m3 = +tu.m3 || 0, dir = Math.max(0, Math.min(m3, qDir * (+tu.horas || 24), dRem));
+        dRem -= dir; directo += dir; mTurnos += m3;
+        const aGuardar = m3 - dir, guardado = conT ? Math.max(0, Math.min(aGuardar, vMax - S)) : 0;
+        S += guardado; aTranque += guardado; perdidaTurno += aGuardar - guardado;
+      });
+      const otros = Math.max(0, w.canal - mTurnos); // entregas extra y meses sin turno: se juntan como antes
+      let pozo = 0;
+      const evap = conT ? Math.min(w.evap * (vMax > 0 ? Math.min(1, (S + otros) / vMax) ** 0.5 : 0), S + otros) : 0;
+      let avail = S + otros - evap;
+      if (uso === 'siempre') { pozo = Math.min(w.pozo, pozoRest); }
+      else if (uso === 'necesidad' && avail < dRem) { pozo = Math.min(w.pozo, dRem - avail, pozoRest); }
+      pozoRest -= pozo; avail += pozo;
+      const riegoT = Math.min(dRem, avail), rem = avail - riegoT;
+      const spill = conT ? Math.max(0, rem - vMax) : rem;
+      S = conT ? Math.min(vMax, rem) : 0;
+      const riego = directo + riegoT;
+      return { demanda: d, canal: w.canal, pozo, evap, riego, deficit: d - riego, almacen: S, sobrante: spill + perdidaTurno, directo, aTranque, perdidaTurno, nTurnos: turnos.length };
+    });
+    const tot = k => sum(rows.map(r => r[k]));
+    return { rows, demanda: tot('demanda'), riego: tot('riego'), deficit: tot('deficit'), pozo: tot('pozo'), evap: tot('evap'), sobrante: tot('sobrante'), canal: tot('canal'), directo: tot('directo'), aTranque: tot('aTranque'), perdidaTurno: tot('perdidaTurno'), cobertura: tot('demanda') > 0 ? tot('riego') / tot('demanda') : 1, A, calendario: true };
+  }
+
   /**
    * Simulación semanal del balance con tranque y pozo.
    * dem: array m3/semana objetivo. opts.usoPozo: 'no'|'siempre'|'necesidad'
    */
   function simular(P, of, dem) {
+    if (calActivo(P.oferta) && of.some(w => w.turnos && w.turnos.length)) return simularTurnos(P, of, dem);
     const o = P.oferta, t = o.tranque || {};
     const conT = !!t.activo, vMax = conT ? (+t.volMax || 0) : 0;
     let S = conT ? Math.min(+t.volIni || 0, vMax) : 0;
@@ -862,7 +955,7 @@
       tranque: Object.assign({}, t, { volMax: (+t.volMax || 0) * f, volIni: (+t.volIni || 0) * f, area: (+t.area || 0) * f }),
       pozo: Object.assign({}, p, { maxTemporada: esNum(+p.maxTemporada) && +p.maxTemporada > 0 ? +p.maxTemporada * f : p.maxTemporada })
     }) });
-    return { P: P2, of: of.map(w => Object.assign({}, w, { canal: w.canal * f, pozo: w.pozo * f, evap: w.evap * f })) };
+    return { P: P2, of: of.map(w => Object.assign({}, w, { canal: w.canal * f, pozo: w.pozo * f, evap: w.evap * f }, w.turnos ? { turnos: w.turnos.map(t => Object.assign({}, t, { m3: t.m3 * f })) } : {})) };
   }
   /** Oferta semanal bruta disponible para el riego: canal (llega al predio) + pozo potencial (con su tope de temporada) y volumen inicial del tranque */
   function ofertaDisponible(P, of) {
@@ -1602,6 +1695,7 @@
     }
     if ((P.oferta.efConduccion ?? 60) < 75) out.push({ tipo: 'idea', titulo: 'Pérdidas en conducción', texto: `Con ${P.oferta.efConduccion ?? 60}% de eficiencia se pierde ${100 - (P.oferta.efConduccion ?? 60)}% del agua antes de llegar. Revestir o entubar el canal puede llevarla cerca de 89% (Han et al., 2020).` });
     if (R.sim.evap > 0 && R.sim.canal > 0 && R.sim.evap / R.sim.canal > 0.08) out.push({ tipo: 'idea', titulo: 'Evaporación del tranque', texto: `El tranque evaporaría ~${fmt(R.sim.evap)} m³ (${(R.sim.evap / R.sim.canal * 100).toFixed(0)}% del agua de canal). Mallas de sombra o coberturas flotantes reducen esta pérdida.` });
+    if (calActivo(P.oferta) && R.sim.calendario && R.sim.canal > 0 && R.sim.perdidaTurno > 0.05 * R.sim.canal) out.push({ tipo: 'idea', titulo: 'Agua de canal que se pierde en los turnos', texto: `Con el calendario de turnos, ~${(R.sim.perdidaTurno / R.sim.canal * 100).toFixed(0)}% del agua de canal (${fmt(R.sim.perdidaTurno)} m³) llega cuando no se puede regar ni guardar y se pierde por rebalse. Conviene más capacidad de tranque, más caudal de cabezal o regar directo durante todo el turno.` });
     if ((P.demanda.cu ?? 0.9) < 0.8) out.push({ tipo: 'alerta', titulo: 'Uniformidad baja', texto: `Un CU de ${((P.demanda.cu) * 100).toFixed(0)}% obliga a regar más. Limpieza de goteros y revisión de presiones pueden subirlo a 85–90%.` });
     const sobre = (R.capacidad || []).filter(c => !c.ok).length;
     if (sobre) out.push({ tipo: 'alerta', titulo: 'Capacidad del cabezal', texto: `En ${sobre} semana(s) las horas de riego necesarias superan las disponibles. Aumenta sectores simultáneos u horas de operación, o adelanta riegos.` });
@@ -2209,7 +2303,7 @@
     iso, ms, addDays, diffDays, doy, month, daysInMonth, rangeDays, fmtCorta, MESES, parseFecha, num, clamp, sum, mean, sd, quantile, interp,
     Ra, etoPM, etoHoraria, u2From, evapValiantzas, evapVolumen, completarDia, serieTemporada, pef,
     afBrote, iaf, kcIAF, kcNDVI, INDICES, INDICES_CLAVES, bandasIndices, calcIndices, statsIndice, interpolarIDW, etapa, ETAPAS, FENO, FENO_S, UMBRALES_GDD, GDD_METODOS, gddDia, fenologiaDia, FRIO_DEF, calorRequerido, FRIO_FUENTES, FRIO_NOTA, frioCfg, frioReq, frioAcumulado, anioFrio, brotacionVariedad, forzReqVar, gddDesdeBrotacion, etapaDesdeBrotacion, fasesVariedad, fenologiaPorVariedad, kcTabulado, valorEnFecha, sueloSector, balanceSuelo, turnoMes, reglasDefecto, pctEstrategia, kcDia, ppSistema, semanas, demanda,
-    ofertaCanalDia, ofertaPozoDia, oferta, ofertaResumen, simular, optimizar, programa, capacidad, DIAS_SEM, diaSemana, intervalosEnteros, repartirRiegos, frecuenciaEntera, frecuenciaPlan, MODOS_FRECUENCIA, MODO_FREC_DEF, r15, umbralResto, EPS_EMPATE, CRITERIOS, posNum, factorDe, intervalosDe, planillaMetodo, frecuenciaEtapaEntera, frecuenciaHtml, NOTA_FRECUENCIA,
+    ofertaCanalDia, ofertaPozoDia, oferta, ofertaResumen, simular, fechasTurnoCanal, calTurnosCfg, calTurnosHoras, caudalDirectoCanal, optimizar, programa, capacidad, DIAS_SEM, diaSemana, intervalosEnteros, repartirRiegos, frecuenciaEntera, frecuenciaPlan, MODOS_FRECUENCIA, MODO_FREC_DEF, r15, umbralResto, EPS_EMPATE, CRITERIOS, posNum, factorDe, intervalosDe, planillaMetodo, frecuenciaEtapaEntera, frecuenciaHtml, NOTA_FRECUENCIA,
     turnos, caudalSector, caudalSectorAuto, ventanaManual, cabezalesCfg, turnosActivo, instruccionesDia, textoTurnos, csvTurnos, DIAS_NOMBRE,
     kmeans, silhouette, ckmeans1d, silueta1D, suavizarPix, estandarizar, clusterAuto, idw, zonasSectores, agruparSectores, PALETAS, colorPaleta, clasesPresentes, kMaxClases, suavizarZonas, resumenZonas, bordesZonas, gaussNorm, bilineal, remuestrearBilineal, umbralesMedias, clasificarUmbrales, sieve, puntoInteriorGrilla,
     claveCelda, mediasPorZona, etiquetasSuaves, distSegmento, distBorde, filtrarMargen, dilatarMascara, interpolarHuecos, pctNubes, apilarTemporada, zonasTemporada, rampaDivergente, diferenciaCampos, puntosMuestreo, areaAnillo, simplificarDP, vectorizarZonas, laminaZona,

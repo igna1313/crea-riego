@@ -971,6 +971,8 @@ code { border-radius: 4px; background: var(--bg2); color: var(--ink2); }
 .gt-tick { position: absolute; top: 0; transform: translateX(-50%); font-size: .68rem; color: var(--muted); white-space: nowrap; }
 .gt-tick:first-child { transform: none; }
 .gt-tick:last-child { transform: translateX(-100%); }
+.gt-canal { position: absolute; top: 0; bottom: 0; background: rgba(66, 153, 225, .18); border-left: 1px solid rgba(66, 153, 225, .5); border-right: 1px solid rgba(66, 153, 225, .5); }
+.tn-canal { margin: 0 0 6px; color: var(--agua, #2b6cb0); }
 .gt-band { position: absolute; top: 0; bottom: 0; background: rgba(245, 180, 0, .18); border-left: 1px dashed rgba(200, 140, 0, .7); border-right: 1px dashed rgba(200, 140, 0, .7); }
 .gt-bar { position: absolute; top: 3px; bottom: 3px; border-radius: 6px; color: #fff; font-size: .7rem; font-weight: 600; display: flex; align-items: center; gap: 3px; padding: 0 5px; overflow: hidden; white-space: nowrap; min-width: 4px; }
 .gt-bar .ico { width: 12px; height: 12px; flex: none; }

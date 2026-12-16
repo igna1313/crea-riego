@@ -54,6 +54,8 @@ jobs:
         run: node test/hosting.test.js
       - name: Turnos de riego (v2.37)
         run: node test/turnos_v237.test.js
+      - name: Calendario de turnos del canal (v2.38)
+        run: node test/canal_turnos_v238.test.js
       - name: Datos JSON válidos
         run: python3 -c "import json,glob; [json.load(open(f)) for f in glob.glob('data/clima/*.json')+['manifest.webmanifest','version.json']]; print('json ok')"
 

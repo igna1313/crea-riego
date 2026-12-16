@@ -78,7 +78,19 @@
 
   /* ---------- Programa: tarjeta «Turnos de riego · Semana N» ---------- */
   const horaH = m => { const h = Math.floor(m / 60); return (h < 10 ? '0' : '') + h; };
-  function ganttDia(d, cabs) {
+  /* v2.38 · Turno del canal de un día: tramos [inicio, fin] en minutos (incluye lo que viene del día anterior si el turno cruza la medianoche) */
+  const hmMinC = s => { const m = /^(\d{1,2}):(\d{2})$/.exec(s || ''); return m ? +m[1] * 60 + +m[2] : 480; };
+  const minHM = m => String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+  function tramosCanal(o, fecha) {
+    if (!o || !o.calTurnos || !o.calTurnos.activo) return [];
+    const c = E.calTurnosCfg(o), h = Math.round(E.calTurnosHoras(o) * 60), i0 = hmMinC(c.horaInicio), out = [];
+    if (E.fechasTurnoCanal(o, fecha, fecha).length) out.push({ i: i0, f: Math.min(1440, i0 + h), fin: minHM(i0 + h), propio: true });
+    const ayer = E.addDays(fecha, -1);
+    if (i0 + h > 1440 && E.fechasTurnoCanal(o, ayer, ayer).length) out.push({ i: 0, f: Math.min(1440, i0 + h - 1440), fin: minHM(i0 + h), propio: false });
+    return out;
+  }
+  function ganttDia(d, cabs, canal) {
+    canal = canal || [];
     const sects = []; d.bloques.forEach(b => { if (!sects.includes(b.sectorId)) sects.push(b.sectorId); });
     const pc = m => (m / 14.4).toFixed(3) + '%', ticks = [0, 3, 6, 9, 12, 15, 18, 21, 24];
     const ejes = `<div class="gt-row gt-eje"><div class="gt-lab"></div><div class="gt-track">${ticks.map(h => `<span class="gt-tick" style="left:${(h / 24 * 100).toFixed(2)}%">${String(h).padStart(2, '0')}:00</span>`).join('')}</div></div>`;
@@ -86,7 +98,8 @@
       const bs = d.bloques.filter(b => b.sectorId === id), b0 = bs[0];
       const banda = b0.manual && b0.ventana ? (() => { const i = E.ventanaManual({ ventanaManual: b0.ventana }), a = +i.inicio.slice(0, 2) * 60 + +i.inicio.slice(3), f = +i.fin.slice(0, 2) * 60 + +i.fin.slice(3); return `<div class="gt-band" style="left:${pc(a)};width:${pc(f - a)}" title="Horario de la llave manual ${i.inicio}–${i.fin}"></div>`; })() : '';
       const barras = bs.map(b => { const ci = Math.max(0, cabs.findIndex(c => c.nombre === b.cabezal)); return `<div class="gt-bar ${b.manual ? 'man' : ''}" style="left:${pc(b.iMin)};width:${pc(b.fMin - b.iMin)};background:${COL_CAB[ci % COL_CAB.length]}" title="${esc(b.nombre)} · ${b.inicio}–${b.fin} · ${esc(b.cabezal)} · ${n0(b.caudal, 1)} m³/h${b.movido ? ' · movido desde el ' + b.movido.deNombre : ''}">${b.manual ? ico('llave') : ''}<span>${b.inicio}–${b.fin}</span></div>`; }).join('');
-      return `<div class="gt-row"><div class="gt-lab"><b>${esc(b0.nombre)}</b>${b0.manual ? ` <span class="chip sm sol" title="Llave manual">${ico('llave')} Manual</span>` : ''}${bs.some(b => b.movido) ? ' <span class="chip sm" title="Movido a este día para respetar los días de la llave manual">Movido</span>' : ''}</div><div class="gt-track">${banda}${barras}</div></div>`;
+      const bandaCanal = canal.map(t => `<div class="gt-canal" style="left:${pc(t.i)};width:${pc(t.f - t.i)}" title="Turno del canal ${minHM(t.i)}–${t.fin}"></div>`).join('');
+      return `<div class="gt-row"><div class="gt-lab"><b>${esc(b0.nombre)}</b>${b0.manual ? ` <span class="chip sm sol" title="Llave manual">${ico('llave')} Manual</span>` : ''}${bs.some(b => b.movido) ? ' <span class="chip sm" title="Movido a este día para respetar los días de la llave manual">Movido</span>' : ''}</div><div class="gt-track">${bandaCanal}${banda}${barras}</div></div>`;
     }).join('');
     return `<div class="gt-scroll"><div class="gt-in">${ejes}${filas}</div></div>`;
   }
@@ -101,8 +114,9 @@
       <div class="kpi ${res.conflictos.length ? 'coral' : 'verde'}">${ico(res.conflictos.length ? 'demanda' : 'ok')}<div><small>Conflictos</small><b>${res.conflictos.length}</b><span>${res.conflictos.length ? 'Riegos que no caben' : 'Todo cabe en los horarios'}</span></div></div></div>`;
     const leyenda = cabs.length > 1 ? `<p class="small gt-ley">${cabs.map((c, k) => `<span class="gt-sw" style="background:${COL_CAB[k % COL_CAB.length]}"></span>${esc(c.nombre)}`).join(' &nbsp; ')}</p>` : '';
     const dias = res.dias.filter(d => d.bloques.length).map(d => {
-      const ins = E.instruccionesDia(d), mov = d.bloques.filter(b => b.movido);
-      return `<div class="tn-dia"><h4>${esc(E.DIAS_NOMBRE[new Date(Date.parse(d.fecha + 'T00:00:00Z')).getUTCDay()].replace(/^./, c => c.toUpperCase()))} ${E.fmtCorta(d.fecha)} <small class="muted">· ${d.bloques.length} riego${d.bloques.length === 1 ? '' : 's'}</small></h4>${ganttDia(d, cabs)}
+      const ins = E.instruccionesDia(d), mov = d.bloques.filter(b => b.movido), tc = tramosCanal(P.oferta, d.fecha);
+      const lineaCanal = tc.length ? `<p class="small tn-canal">${ico('agua')} <b>Turno del canal:</b> ${tc.map(t => `${minHM(t.i)}–${t.fin}`).join(' y ')} · conviene regar en este horario para usar el agua directo, sin pasar por el tranque</p>` : '';
+      return `<div class="tn-dia"><h4>${esc(E.DIAS_NOMBRE[new Date(Date.parse(d.fecha + 'T00:00:00Z')).getUTCDay()].replace(/^./, c => c.toUpperCase()))} ${E.fmtCorta(d.fecha)} <small class="muted">· ${d.bloques.length} riego${d.bloques.length === 1 ? '' : 's'}</small></h4>${lineaCanal}${ganttDia(d, cabs, tc)}
         <p class="tn-ins small">${ins.map(x => `<span class="${x.manual ? 'man' : ''}"><b>${x.hora}</b> ${x.accion} ${esc(x.sectores.length <= 1 ? x.sectores[0] : x.sectores.slice(0, -1).join(', ') + ' y ' + x.sectores[x.sectores.length - 1])}</span>`).join(' · ')}</p>
         ${mov.map(b => `<p class="muted small">${esc(b.nombre)} se riega el ${b.movido.aNombre} en vez del ${b.movido.deNombre}, porque ese día no hay quien abra la llave manual.</p>`).join('')}</div>`;
     }).join('');
@@ -119,6 +133,60 @@
     const respaldo = () => { const t = document.createElement('textarea'); t.value = txt; t.setAttribute('readonly', ''); t.style.cssText = 'position:fixed;left:-9999px;top:0'; document.body.appendChild(t); t.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) { ok = false; } t.remove(); return ok; };
     return (async () => { try { await navigator.clipboard.writeText(txt); return true; } catch (e) { return respaldo(); } })();
   }
+  /* ---------- v2.38 · Agua disponible: «Calendario de turnos del canal» ---------- */
+  const NOTA_CAL = 'El volumen del mes no cambia: solo se reparte en los días y horas en que llega el turno. Así el balance muestra cuánta agua se puede regar directo, cuánta cabe en el tranque y cuánta se pierde.';
+  function camposCal(o) {
+    const c = E.calTurnosCfg(o), hDef = E.calTurnosHoras({ horasTurno: o.horasTurno });
+    const act = `<label class="chk"><input type="checkbox" data-ct="activo" ${c.activo ? 'checked' : ''}><span>Usar calendario de turnos del canal</span></label>`;
+    if (!c.activo) return act + `<p class="muted small">${NOTA_CAL}</p>`;
+    const cuando = c.tipo === 'ciclo'
+      ? `<label class="fld"><span>Fecha del primer turno</span><div class="inp"><input type="date" data-ct="desde" value="${esc(c.desde)}"></div></label><label class="fld"><span>Cada cuántos días</span><div class="inp"><input type="number" min="1" max="60" step="1" data-ct="cadaDias" value="${c.cadaDias}"><em>días</em></div></label>`
+      : `<div class="fld"><span>Días de la semana</span><div class="op-dias" role="group" aria-label="Días en que llega el turno">${DIAS_ORDEN.map(d => `<label class="chk"><input type="checkbox" data-ct-dia="${d}" ${c.dias.includes(d) ? 'checked' : ''}><span>${DIAS_CORTO[d]}</span></label>`).join('')}</div></div>`;
+    return `${act}<div class="fgrid">
+      <label class="fld"><span>Los turnos llegan…</span><div class="inp"><select data-ct="tipo"><option value="dias" ${c.tipo === 'dias' ? 'selected' : ''}>Ciertos días de la semana</option><option value="ciclo" ${c.tipo === 'ciclo' ? 'selected' : ''}>Cada cierto número de días</option></select></div></label>
+      ${cuando}
+      <label class="fld"><span>Hora de inicio</span><div class="inp"><input type="time" data-ct="horaInicio" value="${esc(c.horaInicio)}"></div></label>
+      <label class="fld"><span>Duración de cada turno <i class="q" tabindex="0" data-tip="Horas que dura el turno. Si lo dejas vacío se usan las «Horas de cada turno» del canal (o 24 h si tampoco están).">?</i></span><div class="inp"><input type="number" min="0" max="24" step="any" data-ct="horas" value="${esc(c.horas)}" placeholder="${n0(hDef, 1)}"><em>h</em></div></label></div>
+      <p class="muted small">${NOTA_CAL}</p>`;
+  }
+  A.calTurnosCardHtml = function (o) {
+    return card('Calendario de turnos del canal', `<div data-out="calturnos">${camposCal(o)}</div><div data-out="calturnos-res"></div>`, { cls: 'span2', id: 'card-cal-turnos' });
+  };
+  A.enlazarCalTurnos = function (el) {
+    const cont = $('[data-out="calturnos"]', el); if (!cont || cont._ct) return; cont._ct = true;
+    const P = A.P, o = P.oferta;
+    const ct = () => { if (!o.calTurnos) o.calTurnos = Object.assign({}, E.calTurnosCfg(o), { desde: '' }); return o.calTurnos; };
+    cont.addEventListener('change', e => {
+      const i = e.target, c = ct(); let redibujar = false;
+      if (i.dataset.ctDia !== undefined) { const d = +i.dataset.ctDia, cur = Array.isArray(c.dias) ? c.dias : []; c.dias = i.checked ? [...new Set([...cur, d])].sort() : cur.filter(x => x !== d); }
+      else if (i.dataset.ct === 'activo') { c.activo = i.checked; redibujar = true; }
+      else if (i.dataset.ct === 'tipo') { c.tipo = i.value === 'ciclo' ? 'ciclo' : 'dias'; if (c.tipo === 'ciclo' && !c.desde) c.desde = P.finca.inicio; redibujar = true; }
+      else if (i.dataset.ct === 'cadaDias') { const v = Math.round(num(i.value)); c.cadaDias = v >= 1 ? Math.min(v, 60) : 7; i.value = c.cadaDias; }
+      else if (i.dataset.ct === 'horas') { const v = num(i.value); c.horas = i.value === '' || !(v > 0) ? '' : Math.min(v, 24); if (c.horas === '') i.value = ''; }
+      else if (i.dataset.ct === 'horaInicio') { c.horaInicio = i.value || '08:00'; }
+      else if (i.dataset.ct === 'desde') { c.desde = i.value; }
+      else return;
+      if (redibujar) cont.innerHTML = camposCal(o);
+      A.cambio();
+    });
+  };
+  /** Tabla por semana y KPIs del balance de turnos (se llama cada vez que se recalcula) */
+  A.calTurnosSalida = function (el) {
+    const out = $('[data-out="calturnos-res"]', el); if (!out) return;
+    const R = A.R, o = A.P.oferta;
+    if (!o.calTurnos || !o.calTurnos.activo || !R || !R.sim) { out.innerHTML = ''; return; }
+    if (!R.sim.calendario) { out.innerHTML = '<p class="aviso sol small">Con estos datos no hay ninguna fecha de turno dentro de la temporada. Revisa los días de la semana, o la fecha del primer turno y cada cuántos días.</p>'; return; }
+    const rows = R.sim.rows, sem = R.semanas, of = R.of;
+    const llega = of.map(w => E.sum((w.turnos || []).map(t => t.m3))), T = E.sum(llega), pc = v => T > 0 ? n0(v / T * 100, 0) + '%' : '–';
+    const tr = rows.map((r, i) => `<tr><td>${esc(sem[i].label)} <small class="muted">${E.fmtCorta(sem[i].inicio)}</small></td><td>${(of[i].turnos || []).length ? of[i].turnos.map(t => `${E.fmtCorta(t.fecha)} ${t.horaInicio}`).join(', ') : '–'}</td><td>${n0(llega[i])}</td><td>${n0(r.directo)}</td><td>${n0(r.aTranque)}</td><td>${n0(r.perdidaTurno)}</td></tr>`).join('');
+    const sinMes = of.some(w => w.mesSinTurno) ? '<p class="muted small">En los meses sin ningún turno el volumen se reparte todos los días, como antes.</p>' : '';
+    out.innerHTML = `<h4>Balance de los turnos</h4><div class="kpis">
+      <div class="kpi agua">${ico('agua')}<div><small>Llega por canal</small><b>${n0(T)} m³</b><span>En turnos</span></div></div>
+      <div class="kpi verde">${ico('ok')}<div><small>Regado directo</small><b>${n0(R.sim.directo)} m³</b><span>${pc(R.sim.directo)} del agua que llega</span></div></div>
+      <div class="kpi lila">${ico('agua')}<div><small>Guardado en tranque</small><b>${n0(R.sim.aTranque)} m³</b><span>${pc(R.sim.aTranque)} del agua que llega</span></div></div>
+      <div class="kpi ${R.sim.perdidaTurno > 0.05 * T ? 'coral' : 'verde'}">${ico('clima')}<div><small>Se pierde</small><b>${n0(R.sim.perdidaTurno)} m³</b><span>${pc(R.sim.perdidaTurno)} del agua que llega</span></div></div></div>
+      <div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Semana</th><th>Turnos</th><th>m³ que llegan</th><th>Regado directo</th><th>Al tranque</th><th>Perdido</th></tr></thead><tbody>${tr}<tr class="tot"><td>Total</td><td></td><td>${n0(T)}</td><td>${n0(R.sim.directo)}</td><td>${n0(R.sim.aTranque)}</td><td>${n0(R.sim.perdidaTurno)}</td></tr></tbody></table></div>${sinMes}`;
+  };
   A.pintarTurnos = function (cont, R, i) {
     if (!cont || !R || !R.semanas[i]) return;
     let res; try { cont.innerHTML = A.turnosCardHtml(R, i); res = E.turnos(A.P, R.prog, i, { inicio: R.semanas[i].inicio }); }

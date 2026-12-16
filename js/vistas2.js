@@ -446,6 +446,7 @@
           </tbody></table></div>${o.modoCanal === 'm3' ? '<p class="small">Suma de la distribución: <span data-out="sumdist"></span></p>' : ''}
           <div class="row wrap"><button class="btn sm" data-todos="1">Aplicar el valor general a todos los meses</button></div>
           <h4>Compras, arriendos o entregas extra</h4><div id="extras"></div><button class="btn sm" id="b-extra">${ico('mas')} Agregar entrega</button>`, { cls: 'span2' })}
+        ${A.calTurnosCardHtml ? A.calTurnosCardHtml(o) : ''}
         ${card(`${ico('sondas')} Pozo profundo`, `<div class="fgrid">${fld('Usar pozo', 'oferta.pozo.activo', { type: 'checkbox' })}${fld('Caudal', 'oferta.pozo.ls', { unit: 'l/s', ph: 'Ej. 8' })}${fld('Horas de bombeo por día', 'oferta.pozo.horasDia', { unit: 'h', ph: 'Horas' })}${fld('Días por semana', 'oferta.pozo.diasSemana', { unit: 'd', ph: 'Días' })}
           ${fld('Cuándo usarlo', 'oferta.pozo.uso', { options: [['necesidad', 'Solo cuando falta agua'], ['siempre', 'Siempre (a plena capacidad)']] })}${fld('Máximo de la temporada', 'oferta.pozo.maxTemporada', { unit: 'm³', help: 'Derecho inscrito o límite para no sobreexplotar el acuífero. Vacío = sin límite.' })}${fld('Energía', 'oferta.pozo.kwhM3', { unit: 'kWh/m³', ph: 'Ej. 0,6' })}${fld('Costo energía', 'oferta.pozo.costoKwh', { unit: '$/kWh', ph: 'Ej. 160' })}</div>`)}
         ${card(`${ico('agua')} Tranque intrapredial`, `<div class="fgrid">${fld('Hay tranque', 'oferta.tranque.activo', { type: 'checkbox' })}${fld('Área del espejo de agua', 'oferta.tranque.area', { unit: 'm²', ph: 'Ej. 1500', help: 'A en la Ec. 1. Se usa para la evaporación.' })}${fld('Volumen máximo', 'oferta.tranque.volMax', { unit: 'm³', ph: 'Ej. 6000' })}${fld('Volumen al inicio de temporada', 'oferta.tranque.volIni', { unit: 'm³', ph: 'Ej. 3000' })}</div>
@@ -457,6 +458,7 @@
       $$('input[name=modo]', el).forEach(r => r.onchange = () => { o.modoCanal = r.value; A.cambio(); this.render(el); A.enlazar(el); });
       const bt = $('[data-todos]', el); if (bt) bt.onclick = () => { if ((o.modoCanal || 'turnos') === 'turnos') o.turnos = {}; else if (o.modoCanal === 'ls') { M.forEach(m => { o.prorrataMensual[m] = o.prorrataMensual[M[0]] ?? 100; o.diasTurnoMes[m] = ''; }); } A.cambio(); this.render(el); A.enlazar(el); toast('Meses igualados al valor general'); };
       $('#b-extra').onclick = () => { o.entregasExtra.push({ fecha: P.finca.inicio, m3: 1000, nota: 'Arriendo' }); this.extras(); A.cambio(); };
+      if (A.enlazarCalTurnos) A.enlazarCalTurnos(el);
       this.extras(); this.salidas(el);
     },
     extras() {
@@ -478,6 +480,7 @@
       const porMes = {}; R.clima.forEach(d => { const m = E.month(d.fecha); porMes[m] = (porMes[m] || 0) + E.ofertaCanalDia(d.fecha, o); });
       $$('[data-mes-m3]', el).forEach(td => td.innerHTML = `<b>${n0(porMes[td.dataset.mesM3] || 0)}</b>`);
       const qt = $('[data-out="qturno"]', el); if (qt) { const q = (+o.acciones || 0) * (+o.lsPorAccion || 1) * (+o.desmarque || 0) / 100 * ef * 3.6; qt.innerHTML = `<br>Con los valores generales: <b>Q = ${n0(q, 2)} m³/h</b> → <b>${n0(q * (+o.horasTurno || 0))} m³ por turno</b>`; }
+      if (A.calTurnosSalida) A.calTurnosSalida(el);
       const sd = $('[data-out="sumdist"]', el); if (sd) { const t = E.sum(mesesTemp().map(m => +o.distribMensual[m] || 0)); sd.innerHTML = `<b class="${Math.abs(t - 100) < 0.5 ? 'ok-t' : 'mal-t'}">${n0(t, 1)}%</b>`; }
       const ch = $('[data-out="ch"]', el);
       if (ch) C.chart(ch, { x: R.semanas.map(w => w.corta), xFull: R.semanas.map(w => `${w.label} · ${w.inicio}`), height: 280, yLabel: 'm³/semana', y2Label: 'm³ en tranque', stacked: true, unit: 'm³',
