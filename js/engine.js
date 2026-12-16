@@ -873,6 +873,15 @@
       sm.rows.forEach((r, i) => { if (r.sobrante > 0.5 && plan[i] < full[i] - 0.5) { plan[i] += Math.min(r.sobrante, full[i] - plan[i]); ch = true; } });
       if (!ch) break;
     }
+    // v2.38 · con calendario de turnos, parte de lo «sobrante» es agua perdida en el turno por falta de caudal de cabezal:
+    // subir la demanda no la recupera. Si la subida deja déficit en esa semana, se devuelve (sin bajar del plan base).
+    if (P.oferta && P.oferta.calTurnos && P.oferta.calTurnos.activo) {
+      for (let pass = 0; pass < 6; pass++) {
+        const sm = simular(P, of, plan); let ch = false;
+        sm.rows.forEach((r, i) => { if (r.deficit > 0.5 && plan[i] > best.dem[i] + 0.5) { plan[i] = Math.max(best.dem[i], plan[i] - r.deficit); ch = true; } });
+        if (!ch) break;
+      }
+    }
     best.factoresSem = secs.map((s, k) => demRes.semanas.map((w, i) => {
       const base = sum(secs.map((q, j) => q.semanas[i].m3 * best.factores[j])), gap = full[i] - base;
       const alpha = gap > 1e-9 ? clamp((plan[i] - base) / gap, 0, 1) : 0;
