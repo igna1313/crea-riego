@@ -33,7 +33,7 @@
   }
   /** v2.36: fechas de los mapas guardados (Sentinel-2 con escena conocida) que se calcularon con una sola escena, sin registro de cobertura (m.cob): se recalculan una vez con el mosaico */
   function mapasSinMosaico(P) {
-    const mp = (P.ndvi && P.ndvi.mapas) || {}; return Object.keys(mp).filter(f => { const m = mp[f]; return m && !m.cob && m.escena && m.escena.id && /^Sentinel/.test(m.fuente || ''); }).sort().reverse();
+    const mp = (P.ndvi && P.ndvi.mapas) || {}; return Object.keys(mp).filter(f => { const m = mp[f]; return m && (!m.cob || m.comp == null) && m.escena && m.escena.id && /^Sentinel/.test(m.fuente || ''); }).sort().reverse();
   }
   /** Escenas que hay que mirar, de la más reciente a la más antigua: sin revisar, con error (se reintenta) o «nublada» con un % menor al umbral actual (se subió el umbral) */
   function pendientes(escenas, au, umbral) {
@@ -139,7 +139,7 @@
     if (!faltan.length) { marcar(P, esc_, 'ok', null); return 'ok'; }
     if (esc_.cubre === false && !forzar) { marcar(P, esc_, 'fuera', esc_.nubes); return 'fuera'; }
     let sids, pct, res;
-    const opc = A.opcionesCalc(); if (opc.relleno && todas) opc.rellenoEscenas = Geo.vecinasRelleno(todas, esc_.fecha, RELLENO_DIAS, 3);
+    const opc = A.opcionesCalc(); if (opc.relleno && opc.compuestoDias > 0 && todas) opc.rellenoEscenas = Geo.vecinasRelleno(todas, esc_.fecha, opc.compuestoDias, 10, 85);   // v2.36.1: compuesto temporal (±15 días por defecto, hasta ±30)
     const pc = !forzar && !opc.relleno && precal[esc_.id] && precal[esc_.id].mos === MOSAICO_V ? precal[esc_.id] : null;   // v2.32 (C3): ya calculada por GitHub Actions con el mismo algoritmo (v2.36: solo si usó el mosaico de la fecha y sin relleno)
     if (pc && pc.umbral === cfg.umbral && pc.estado === 'nublada') { marcar(P, esc_, 'nublada', pc.pct); consumidas.push(pc); return 'nublada'; }
     if (pc && pc.estado === 'ok' && pc.res && pc.res.porSector && pc.firmas && (pc.dil == null || pc.dil === dil)) {
@@ -147,7 +147,7 @@
       if (ok.length) { const k = new Set(ok); res = pc.res; Object.keys(res.porSector).forEach(id => { if (!k.has(id)) delete res.porSector[id]; }); res.pix = (res.pix || []).filter(p => k.has(p.sid)); pct = pc.pct; consumidas.push(pc); }
     }
     if (!res) try {
-      const nub = await Geo.nubesSectoresEscena(esc_, faltan, dil);
+      const nub = await Geo.nubesSectoresEscena(esc_, faltan, opc);
       if (nub) { const ev = evaluarNubes(nub.porSector, cfg.umbral, MIN_PIX); pct = ev.pct; if (!ev.aceptada) { marcar(P, esc_, 'nublada', pct); return 'nublada'; } sids = new Set(ev.sids); }
       else { pct = esc_.nubes; if (pct > cfg.umbral) { marcar(P, esc_, 'nublada', pct); return 'nublada'; } sids = new Set(faltan.map(s => s.id)); }
     } catch (e) { console.warn('auto SCL', esc_.fecha, e.message); return 'error'; }
@@ -209,7 +209,7 @@
             try { r = await procesar(P, e, cfg, dil, todasEsc, e.forzar === true); } catch (er) { console.warn('auto', er); r = 'error'; }
             if (r === 'abortada' || A.P !== P) return;
             if (r === 'error') { errores.push(e); marcar(P, e, 'error', null); }
-            if (e.forzar && r !== 'ok' && r !== 'error') { const mm = P.ndvi.mapas && P.ndvi.mapas[e.fecha]; if (mm && !mm.cob) mm.cob = {}; }   // no se vuelve a intentar en cada pasada
+            if (e.forzar && r !== 'ok' && r !== 'error') { const mm = P.ndvi.mapas && P.ndvi.mapas[e.fecha]; if (mm && !mm.cob) mm.cob = {}; if (mm && mm.comp == null) mm.comp = 0; }   // no se vuelve a intentar en cada pasada
             T.hechas++; ui();
             if (r === 'ok') { A.cambio(); } else A.guardarLuego();
             if (++T.revisadas % 6 === 0 || r === 'ok' && !q.length) { espacio(P); if (T.lleno) { q.length = 0; return; } }

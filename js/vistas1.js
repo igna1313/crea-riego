@@ -396,7 +396,35 @@
   }
   /** Índice que se muestra en el mapa (si la fecha no lo tiene, NDVI) */
   A.indiceMapa = function (m) { const k = A.temp.indiceMapa || 'ndvi'; return k === 'ndvi' || (m && m.ind && m.ind[k]) ? k : 'ndvi'; };
-  function ultimaFechaMapa() { const ks = Object.keys(A.P.ndvi.mapas || {}).sort(); return A.temp.fechaMapa && A.P.ndvi.mapas[A.temp.fechaMapa] ? A.temp.fechaMapa : ks[ks.length - 1]; }
+  /* ---------- Cobertura y compuesto temporal (v2.36.1) ---------- */
+  /** Cobertura (0–1) del sector sid en el mapa m: píxeles con dato (de la fecha, del compuesto o interpolados) sobre los píxeles del sector sin el margen interior. null = el mapa no registra cobertura (importado o antiguo) */
+  function coberturaSector(m, sid) { const c = m && m.cob && m.cob[sid]; if (!c) return null; const den = c.t - (c.b || 0); return den > 0 ? Math.min(1, c.v / den) : null; }
+  /** Fecha por defecto del mapa: la más reciente con cobertura ≥ 95 % en TODOS los sectores indicados (por defecto, todos los que tienen polígono); si ninguna llega, la de mayor cobertura mínima (a igualdad, la más reciente). null si ningún mapa registra cobertura */
+  A.fechaMejorCobertura = function (sids) {
+    const P = A.P, mp = (P && P.ndvi && P.ndvi.mapas) || {}, ids = sids || (P.sectores || []).filter(s => s.geom).map(s => s.id), ks = Object.keys(mp).sort().reverse();
+    let mejor = null, mejorC = -1;
+    for (const f of ks) {
+      const m = mp[f]; if (!m || !m.cob || !Object.keys(m.cob).length) continue;
+      const cs = ids.map(id => coberturaSector(m, id)), c = cs.some(x => x == null) ? 0 : Math.min(...cs);
+      if (c >= 0.95) return f; if (c > mejorC + 1e-9) { mejorC = c; mejor = f; }
+    }
+    return mejor;
+  };
+  A.coberturaSector = coberturaSector;
+  /** Resumen del compuesto de un mapa (todo el campo o un sector): {total, principal, fechas:[{fecha, n}], interp} según el código de fecha de cada píxel (p[5]) */
+  A.compuestoResumen = function (m, sid) {
+    if (!m || !m.pix || !m.pix.length) return null; const si = sid ? m.sids.indexOf(sid) : -1, fu = m.fu || [], cuenta = {}; let total = 0, prin = 0, interp = 0;
+    m.pix.forEach(p => { if (sid && p[4] !== si) return; total++; const c = p[5] || 0; if (c < 0) interp++; else if (c > 0 && fu[c - 1]) cuenta[fu[c - 1]] = (cuenta[fu[c - 1]] || 0) + 1; else prin++; });
+    return total ? { total, principal: prin, fechas: Object.keys(cuenta).sort().map(f => ({ fecha: f, n: cuenta[f] })), interp } : null;
+  };
+  /** Texto «Compuesto: 92 % fecha X, 8 % fecha Y» (vacío si todo salió de la fecha principal) */
+  A.compuestoTxt = function (m, sid, fechaPrincipal) {
+    const r = A.compuestoResumen(m, sid); if (!r || (!r.fechas.length && !r.interp)) return '';
+    const pc = n => Math.max(n > 0 && n / r.total * 100 < 1 ? 1 : 0, Math.round(n / r.total * 100)) + ' %';
+    const partes = [`${pc(r.principal)} fecha ${fechaPrincipal || ''}`.trim()].concat(r.fechas.map(q => `${pc(q.n)} fecha ${q.fecha}`)); if (r.interp) partes.push(`${pc(r.interp)} interpolado`);
+    return 'Compuesto: ' + partes.join(', ');
+  };
+  function ultimaFechaMapa() { const ks = Object.keys(A.P.ndvi.mapas || {}).sort(); return A.temp.fechaMapa && A.P.ndvi.mapas[A.temp.fechaMapa] ? A.temp.fechaMapa : (A.fechaMejorCobertura() || ks[ks.length - 1]); }
   A.ultimaFechaMapa = ultimaFechaMapa;
 
   /** Resumen de zonas en la leyenda: por banda de vigor (menor / intermedio / mayor dentro de cada sector), media del índice y % de la superficie */
@@ -444,6 +472,8 @@
       else if (info.cap && info.cap.tipo === 'cem' && (info.ver === 'grupos' || info.ver === 'campo')) { const gr = Array.from({ length: 11 }, (_, i) => C.rampa(i / 10, rampaDe(D))).join(','); lg.innerHTML = `<b>${info.ver === 'campo' ? `Segmentos ${esc(D.nombre)} · k=${info.k}` : 'Zonas ' + esc(D.nombre)}</b><span>${esc(D.bajo)} · ${n0(D.rango[0], 1)}</span><i style="background:linear-gradient(90deg,${gr})"></i><span>${n0(D.rango[1], 1)}${uni} · ${esc(D.alto)}</span><span class="muted">· cada zona se pinta con la paleta según su media · k por silueta</span>${leyEscala(info.cap)}<span class="muted">${info.ver === 'campo' && info.cap.resumenCampo ? ' (S ' + n0(info.cap.resumenCampo.silueta, 2) + ')' : ''}</span>`; }
       else if (info.ver === 'grupos' || info.ver === 'campo') lg.innerHTML = `<b>${info.ver === 'campo' ? `Segmentos ${esc(D.nombre)} · k=${info.k}` : 'Grupos ' + esc(D.nombre)}</b><span class="pc-g"><i style="background:${A.colorCluster(0, 2, rp)}"></i>${esc(D.bajo)}</span>${info.ver === 'campo' && info.k === 2 ? '' : `<span class="pc-g"><i style="background:${A.colorCluster(1, 3, rp)}"></i>intermedio</span>`}<span class="pc-g"><i style="background:${A.colorCluster(1, 2, rp)}"></i>${esc(D.alto)}</span><span class="muted">· k por silueta${info.ver === 'campo' && info.cap.resumenCampo ? ' (S ' + n0(info.cap.resumenCampo.silueta, 2) + ')' : ''}</span>${info.ver === 'grupos' ? resumenZonasHtml(info) : ''}`;
       else if (info.ver === 'zonas') lg.innerHTML = `<b>Zonas de manejo · k=${info.zonas.k}</b>${info.zonas.clusters.map((c, i) => `<span class="pc-g"><i style="background:${C.CLUSTER_COLORS[(i + 2) % 7]}"></i>Z${i + 1}</span>`).join('')}<span class="muted">· ${esc(info.zonas.vars.join(' + '))} · S ${n0(info.zonas.silueta, 2)}</span>`;
+      const ct = info.hay && info.cap && info.cap.tipo === 'indice' ? A.compuestoTxt(P.ndvi.mapas[info.cap.fecha], null, info.cap.fecha) : '';
+      if (ct) lg.insertAdjacentHTML('beforeend', `<span class="pc-g leyenda-compuesto" title="Cada píxel sin dato en la fecha elegida (nube, sombra, borde de escena) usa la observación válida más cercana en el tiempo; lo que aún falta se interpola entre los píxeles vecinos del sector. Las series y el Kc siguen usando la fecha principal."><i class="comp"></i>${esc(ct)}</span>`);   // v2.36.1
       if (info.hay && info.huecos) lg.insertAdjacentHTML('beforeend', `<span class="pc-g leyenda-sindato" title="Píxeles sin dato en la fecha: nube, sombra o fuera de la escena / del barrido de la órbita"><i class="rayado"></i>Sin dato: nube/borde de escena</span>`);   // v2.36
     };
     box.querySelectorAll('[data-pc]').forEach(b => b.onclick = () => {
@@ -492,6 +522,7 @@
       try { const zs = zonasDe(cap, zver), lz = zs && zs.lab[i], zz = (zs && zs.zonas[cap.pix[i][2]]) || [], z = lz != null && zz.find(q => q.c === lz); if (z) zona = { lz, z, tot: E.sum(zz.map(q => q.areaHa)) || 0 }; } catch (er) { /* sin zonas */ }
       const fila = (t, v) => `<tr><th>${t}</th><td>${v}</td></tr>`, filas = [];
       filas.push(fila('Valor del píxel', val == null ? '–' : `<b>${n0(val, dec)}</b>${uni}`));
+      { const mm = !esCEM && P.ndvi.mapas[cap.fecha], cd = mm && mm.pix[i] && mm.pix[i][5]; if (mm) filas.push(fila('Fecha del dato', cd < 0 ? '<b>interpolado</b> (promedio ponderado de los píxeles vecinos del sector)' : cd > 0 && mm.fu && mm.fu[cd - 1] ? `<b>${esc(mm.fu[cd - 1])}</b> (compuesto: observación válida más cercana)` : esc(cap.fecha))); }   // v2.36.1
       if (zona) {
         const z = zona.z, nom = zver === 'campo' ? `Segmento ${zona.lz + 1}` : `Z${zona.lz + 1}`;
         filas.push(fila('Zona', `<b>${nom}</b> · media ${n0(z.media, dec)}${uni} (${n0(z.min, 2)} a ${n0(z.max, 2)})`));
@@ -676,8 +707,13 @@
             <label class="fld"><span>Zona mínima (% del sector)</span><input type="number" min="0" max="30" step="1" data-agr="minFracZona" value="${+(A.cfgAgrupar().minFrac * 100).toFixed(1)}"></label>
             <label class="fld"><span>Zona mínima (ha)</span><input type="number" min="0" max="2" step="0.01" data-agr="minHaZona" value="${A.cfgAgrupar().minHa}"></label>
             <label class="fld"><span>Margen interior (m)</span><input type="number" min="0" max="50" step="1" data-agr="margenM" value="${A.opcionesCalc().margenM}" title="Excluye los píxeles cuyo centro está a menos de B m del borde del polígono (0 = desactivado)"></label>
-            <label class="fld"><span>Dilatar nubes (píxeles de 20 m)</span><select data-agr="dilatarNubes">${[0, 1, 2].map(v => `<option value="${v}" ${A.opcionesCalc().dilatar === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
-            <label class="fld"><span>Rellenar sin dato con la fecha despejada más cercana (≤ 10 días)</span><select data-agr="rellenoFechas"><option value="no" ${A.opcionesCalc().relleno ? '' : 'selected'}>No (dejar sin dato)</option><option value="si" ${A.opcionesCalc().relleno ? 'selected' : ''}>Sí (marcar «relleno con fecha …»)</option></select></label></div>
+            <label class="fld"><span>Dilatar nubes (píxeles de 10 m; 0 = sin dilatar)</span><select data-agr="dilatarNubes">${[0, 1, 2].map(v => `<option value="${v}" ${A.opcionesCalc().dilatar === v ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
+            <label class="fld"><span>Compuesto temporal: cada píxel sin dato toma la observación válida más cercana en el tiempo</span><select data-agr="rellenoFechas"><option value="no" ${A.opcionesCalc().relleno ? '' : 'selected'}>No (dejar sin dato)</option><option value="si" ${A.opcionesCalc().relleno ? 'selected' : ''}>Sí (marcar la fecha usada de cada píxel)</option></select></label>
+            <label class="fld"><span>Ventana del compuesto (± días)</span><select data-agr="compuestoDias">${[5, 10, 15, 20, 25, 30].map(v => `<option value="${v}" ${A.opcionesCalc().compuestoDias === v ? 'selected' : ''}>± ${v}</option>`).join('')}</select></label>
+            <label class="fld"><span>Rellenar huecos chicos (&lt; 20 % del sector) por interpolación espacial</span><select data-agr="interpolarHuecos"><option value="si" ${A.opcionesCalc().interpolar ? 'selected' : ''}>Sí (marcar «interpolado»)</option><option value="no" ${A.opcionesCalc().interpolar ? '' : 'selected'}>No</option></select></label>
+            <label class="fld"><span>Excluir «sin clasificar» (SCL 7)</span><select data-agr="excluirSinClasificar"><option value="no" ${A.opcionesCalc().sin7 ? '' : 'selected'}>No (recomendado)</option><option value="si" ${A.opcionesCalc().sin7 ? 'selected' : ''}>Sí</option></select></label>
+            <label class="fld"><span>Excluir «área oscura» (SCL 2)</span><select data-agr="excluirOscuro"><option value="no" ${A.opcionesCalc().sin2 ? '' : 'selected'}>No (recomendado)</option><option value="si" ${A.opcionesCalc().sin2 ? 'selected' : ''}>Sí</option></select></label>
+            <label class="fld"><span>Confirmar nubes por reflectancia (B02 &gt; 0,2 y B04 &gt; 0,2 = nube)</span><select data-agr="testReflectancia"><option value="no" ${A.opcionesCalc().testRefl ? '' : 'selected'}>No</option><option value="si" ${A.opcionesCalc().testRefl ? 'selected' : ''}>Sí</option></select></label></div>
             <small class="muted">Margen y dilatación se aplican a las próximas imágenes que calcules. El número de zonas (k) lo decide la silueta entre 2 y k máximo; se descartan los k con alguna zona bajo la superficie mínima. Las medias y el NDVI del Kc usan siempre los píxeles Sentinel-2 originales. Cada sector puede fijarse a mano en su detalle.</small></details>
           <button class="btn primary" id="b-esc" ${P.sectores.some(s => s.geom) ? '' : 'disabled'}>${ico('lupa')} Buscar imágenes</button><div id="escenas"></div>`)}
         ${card('O importar NDVI desde archivo', `<p class="muted small">GeoTIFF de dron, Copernicus Browser o Auravant (1 banda NDVI o bandas roja/NIR), o CSV con puntos (lat, lon, ndvi) o con promedios por sector (fecha, sector, ndvi).</p><div class="row wrap"><button class="btn" id="b-tif">${ico('subir')} GeoTIFF</button><button class="btn" id="b-csvn">${ico('subir')} CSV / Excel</button></div>`)}
@@ -690,6 +726,8 @@
       $$('[data-agr]', el).forEach(i => i.onchange = () => {
         const k = i.dataset.agr, v = i.value, N = P.ndvi;
         if (k === 'rellenoFechas') { N.rellenoFechas = v === 'si'; A.cambio(); toast('Se aplicará a las próximas imágenes'); return; }
+        if (k === 'compuestoDias') { N.compuestoDias = Math.max(0, Math.min(30, Math.round(+v) || 15)); A.cambio(); toast('Se aplicará a las próximas imágenes'); return; }
+        if (k === 'interpolarHuecos' || k === 'excluirSinClasificar' || k === 'excluirOscuro' || k === 'testReflectancia') { N[k] = v === 'si'; A.cambio(); toast('Se aplicará a las próximas imágenes'); return; }
         if (k === 'margenM' || k === 'dilatarNubes') { N[k] = Math.max(0, Math.min(k === 'margenM' ? 50 : 2, Math.round(+v) || 0)); A.cambio(); toast('Se aplicará a las próximas imágenes'); return; }
         if (k === 'agruparSobre') N.agruparSobre = v; else if (k === 'kMax') N.kMax = Math.max(2, Math.min(8, Math.round(+v) || 8)); else if (k === 'minFracZona') N.minFracZona = Math.max(0, Math.min(0.3, (+v || 0) / 100)); else N.minHaZona = Math.max(0, +v || 0);
         const n = A.reagrupar(); A.cambio(); toast(n ? `Zonas recalculadas en ${n} sector(es)` : 'Se aplicará a las próximas imágenes'); this.repintar(); this.salidas(el);
@@ -828,9 +866,10 @@
   };
   /** Parámetros de agrupamiento (k lo decide la silueta; kMax y regla de superficie mínima son configurables en Satélite) */
   /** Opciones de lectura de imágenes: margen interior (m, 0 = sin margen) y dilatación de la máscara de nubes (píxeles SCL de 20 m, 0–2) */
-  A.opcionesCalc = () => { const n = (A.P && A.P.ndvi) || {}; return { margenM: Math.max(0, Math.min(50, +(n.margenM ?? 5))), dilatar: Math.max(0, Math.min(2, Math.round(+(n.dilatarNubes ?? 1)))), relleno: n.rellenoFechas === true }; };
+  A.opcionesCalc = () => { const n = (A.P && A.P.ndvi) || {}; return { margenM: Math.max(0, Math.min(50, +(n.margenM ?? 5))), dilatar: Math.max(0, Math.min(2, Math.round(+(n.dilatarNubes ?? 0)))), relleno: n.rellenoFechas !== false,
+    compuestoDias: Math.max(0, Math.min(30, Math.round(+(n.compuestoDias ?? 15)))), interpolar: n.interpolarHuecos !== false, sin7: n.excluirSinClasificar === true, sin2: n.excluirOscuro === true, testRefl: n.testReflectancia === true }; };
   /** v2.36: opciones de cálculo + las escenas de otras fechas (≤ 10 días) para rellenar lo que quede sin dato, si el usuario lo activó */
-  A.opcionesCalcFecha = (fecha, escenas) => { const o = A.opcionesCalc(); if (o.relleno && escenas && escenas.length) o.rellenoEscenas = Geo.vecinasRelleno(escenas, fecha, 10, 3); return o; };
+  A.opcionesCalcFecha = (fecha, escenas) => { const o = A.opcionesCalc(); if (o.relleno && o.compuestoDias > 0 && escenas && escenas.length) o.rellenoEscenas = Geo.vecinasRelleno(escenas, fecha, o.compuestoDias, 10, 85); return o; };
   A.cfgAgrupar = () => { const n = (A.P && A.P.ndvi) || {}; return { kMax: Math.max(2, Math.min(8, +n.kMax || 8)), minFrac: n.minFracZona ?? 0.05, minHa: n.minHaZona ?? 0.05, suave: n.agruparSobre !== 'orig', sigma: 1 }; };
   /** Contexto de agrupamiento de un mapa: valores originales y suavizados (gauss normalizado por sector) de cada índice, calculados una sola vez */
   function contextoAgrupar(m, cfg) {
@@ -876,21 +915,23 @@
   function registrarNDVI(r, fuente, opts) {
     const P = A.P; P.ndvi.porSector = P.ndvi.porSector || {}; P.ndvi.mapas = P.ndvi.mapas || {};
     const sids = P.sectores.map(s => s.id), cfg = A.cfgAgrupar();
-    const pix = r.pix.map(p => [Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10, p.v, 0, sids.indexOf(p.sid)]);
+    // v2.36.1 · compuesto temporal: fechas usadas por píxel. p[5] = 0/ausente: fecha principal · k > 0: fecha m.fu[k-1] (observación válida más cercana) · -1: interpolado de los vecinos del sector
     const claves = new Set((r.claves || []).filter(k => k !== 'ndvi')), prev = P.ndvi.mapas[r.fecha], cubiertos = new Set(Object.keys(r.porSector));
     const mantener = prev && prev.epsg === r.epsg && prev.res === r.res ? prev.pix.map((p, i) => ({ p, i })).filter(({ p }) => { const id = prev.sids[p[4]]; return !cubiertos.has(id) && sids.includes(id); }) : [];
     if (mantener.length && prev.ind) Object.keys(prev.ind).forEach(k => claves.add(k));
+    const fu = []; r.pix.forEach(p => { if (p.f && !fu.includes(p.f)) fu.push(p.f); }); if (mantener.length && prev.fu) mantener.forEach(({ p }) => { const f = p[5] > 0 && prev.fu[p[5] - 1]; if (f && !fu.includes(f)) fu.push(f); }); fu.sort();
+    const pix = r.pix.map(p => { const a = [Math.round(p.x * 10) / 10, Math.round(p.y * 10) / 10, p.v, 0, sids.indexOf(p.sid)], c = p.i ? -1 : p.f ? fu.indexOf(p.f) + 1 : 0; if (c) a.push(c); return a; });
     const indMapa = {}; claves.forEach(k => { indMapa[k] = r.pix.map(p => p.ind && p.ind[k] != null ? p.ind[k] : null).concat(mantener.map(({ i }) => prev.ind && prev.ind[k] ? prev.ind[k][i] : null)); });
     const grMapa = {}; claves.forEach(k => grMapa[k] = pix.map(() => null).concat(mantener.map(({ i }) => prev.gr && prev.gr[k] ? prev.gr[k][i] : null)));
-    mantener.forEach(({ p }) => pix.push([p[0], p[1], p[2], p[3], sids.indexOf(prev.sids[p[4]])]));
+    mantener.forEach(({ p }) => { const a = [p[0], p[1], p[2], p[3], sids.indexOf(prev.sids[p[4]])], c = p[5] > 0 ? fu.indexOf((prev.fu || [])[p[5] - 1]) + 1 : p[5] < 0 ? -1 : 0; if (c) a.push(c); pix.push(a); });
     // margen interior usado por sector (B en m; 0 = sin margen) y dilatación de nubes: se guardan en el mapa
     const margen = {}; if (mantener.length && prev.margen) mantener.forEach(({ p }) => { const id = prev.sids[p[4]]; if (prev.margen[id] != null) margen[id] = prev.margen[id]; });
     Object.keys(r.porSector).forEach(id => { const q = r.porSector[id]; if (q && q.margen) margen[id] = q.margen.B; });
     const m = { epsg: r.epsg, res: r.res, sids, pix, fuente: mantener.length ? prev.fuente : fuente, ind: claves.size ? indMapa : undefined, gr: claves.size ? grMapa : undefined, escena: mantener.length ? prev.escena : undefined, margen: r.opciones || Object.keys(margen).length ? margen : undefined, margenPedido: r.opciones ? r.opciones.margenM : (mantener.length ? prev.margenPedido : undefined), dilat: r.opciones ? r.opciones.dilatar : (mantener.length ? prev.dilat : undefined), margenSin: Object.keys(r.porSector).filter(id => r.porSector[id] && r.porSector[id].margen && r.porSector[id].margen.sinMargen) };
     // v2.36: cobertura del sector en esa fecha (píxeles válidos / total, con el mosaico de las escenas de la fecha) y fechas usadas para rellenar
     const cob = {}; if (mantener.length && prev.cob) Object.keys(prev.cob).forEach(id => { if (!cubiertos.has(id) && sids.includes(id)) cob[id] = prev.cob[id]; });
-    Object.keys(r.porSector).forEach(id => { const q = r.porSector[id]; if (!q || !q.total) return; cob[id] = { t: q.total, v: q.vals.length, n: q.nubes || 0, s: q.sinDato || 0, b: q.borde || 0 }; if (q.rellenados) { cob[id].r = q.rellenados; cob[id].f = Object.keys(q.relleno || {}).sort(); } });
-    m.cob = cob; if (r.escenasUsadas && r.escenasUsadas.length > 1) m.mos = r.escenasUsadas.length;
+    Object.keys(r.porSector).forEach(id => { const q = r.porSector[id]; if (!q || !q.total) return; cob[id] = { t: q.total, v: q.vals.length, n: q.nubes || 0, s: q.sinDato || 0, b: q.borde || 0 }; if (q.interpolados) cob[id].i = q.interpolados; if (q.rellenados) { cob[id].r = q.rellenados; cob[id].f = Object.keys(q.relleno || {}).sort(); } });
+    m.cob = cob; m.comp = 1; if (fu.length) m.fu = fu; if (r.opciones && r.opciones.relleno) m.compDias = r.compuestoDias; if (r.escenasUsadas && r.escenasUsadas.length > 1) m.mos = r.escenasUsadas.length;
     const ctx = contextoAgrupar(m, cfg);
     P.sectores.forEach((s, si) => {
       const d = r.porSector[s.id]; if (!d || !d.total) return;

@@ -1860,6 +1860,26 @@
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { let v = 0; for (let d = -r; d <= r && !v; d++) { const q = j + d; if (q >= 0 && q < h && tmp[q * w + i]) v = 1; } out[j * w + i] = v; }
     return out;
   }
+  /**
+   * v2.36.1 · Rellena huecos pequeños de UN sector con ponderación por inverso de la distancia (IDW, potencia 2) de los k píxeles válidos más cercanos del mismo sector.
+   * validos: [{x, y, ind:{clave:valor}}]; huecos: [{x, y}]; claves: índices a interpolar. Devuelve, por hueco, {clave: valor} (null si no hay valor finito) o null si no hay píxeles válidos.
+   * Solo se interpola si el hueco es menor que maxFrac (por defecto 0,20) del total del sector (total); si no, devuelve null para todos (el sector queda rayado «sin dato»).
+   */
+  function interpolarHuecos(validos, huecos, claves, op) {
+    op = op || {}; const k = op.k || 6, maxFrac = op.maxFrac == null ? 0.2 : op.maxFrac, total = op.total || (validos.length + huecos.length);
+    if (!huecos.length || !validos.length || validos.length < 3 || huecos.length / total >= maxFrac) return huecos.map(() => null);
+    return huecos.map(h => {
+      const cerca = []; // los k más cercanos (inserción en una lista corta ordenada)
+      for (const v of validos) { const d2 = (v.x - h.x) ** 2 + (v.y - h.y) ** 2; if (cerca.length < k || d2 < cerca[cerca.length - 1].d2) { let i = cerca.length; while (i > 0 && cerca[i - 1].d2 > d2) i--; cerca.splice(i, 0, { d2, v }); if (cerca.length > k) cerca.pop(); } }
+      const out = {};
+      claves.forEach(c => {
+        let sw = 0, sv = 0, ex = null;
+        for (const q of cerca) { const val = q.v.ind[c]; if (!(val != null && isFinite(val))) continue; if (q.d2 < 1e-6) { ex = val; break; } const w = 1 / q.d2; sw += w; sv += w * val; }
+        out[c] = ex != null ? ex : sw > 0 ? sv / sw : null;
+      });
+      return out;
+    });
+  }
   /** Porcentaje de nubes (clases SCL descartadas, ya dilatadas) entre los puntos de un sector: clases = valores SCL de cada punto (null = fuera de la imagen → cuenta como descartado) */
   function pctNubes(clases, descarte) { if (!clases.length) return null; let c = 0; clases.forEach(v => { if (v == null || descarte.includes(v)) c++; }); return c / clases.length * 100; }
 
@@ -2028,7 +2048,7 @@
     afBrote, iaf, kcIAF, kcNDVI, INDICES, INDICES_CLAVES, bandasIndices, calcIndices, statsIndice, interpolarIDW, etapa, ETAPAS, FENO, FENO_S, UMBRALES_GDD, GDD_METODOS, gddDia, fenologiaDia, FRIO_DEF, calorRequerido, FRIO_FUENTES, FRIO_NOTA, frioCfg, frioReq, frioAcumulado, anioFrio, brotacionVariedad, forzReqVar, gddDesdeBrotacion, etapaDesdeBrotacion, fasesVariedad, fenologiaPorVariedad, kcTabulado, valorEnFecha, sueloSector, balanceSuelo, turnoMes, reglasDefecto, pctEstrategia, kcDia, ppSistema, semanas, demanda,
     ofertaCanalDia, ofertaPozoDia, oferta, ofertaResumen, simular, optimizar, programa, capacidad, DIAS_SEM, diaSemana, intervalosEnteros, repartirRiegos, frecuenciaEntera, frecuenciaPlan, MODOS_FRECUENCIA, MODO_FREC_DEF, r15, umbralResto, EPS_EMPATE, CRITERIOS, posNum, factorDe, intervalosDe, planillaMetodo, frecuenciaEtapaEntera, frecuenciaHtml, NOTA_FRECUENCIA,
     kmeans, silhouette, ckmeans1d, silueta1D, suavizarPix, estandarizar, clusterAuto, idw, zonasSectores, agruparSectores, PALETAS, colorPaleta, clasesPresentes, kMaxClases, suavizarZonas, resumenZonas, bordesZonas, gaussNorm, bilineal, remuestrearBilineal, umbralesMedias, clasificarUmbrales, sieve, puntoInteriorGrilla,
-    claveCelda, mediasPorZona, etiquetasSuaves, distSegmento, distBorde, filtrarMargen, dilatarMascara, pctNubes, apilarTemporada, zonasTemporada, rampaDivergente, diferenciaCampos, puntosMuestreo, areaAnillo, simplificarDP, vectorizarZonas, laminaZona,
+    claveCelda, mediasPorZona, etiquetasSuaves, distSegmento, distBorde, filtrarMargen, dilatarMascara, interpolarHuecos, pctNubes, apilarTemporada, zonasTemporada, rampaDivergente, diferenciaCampos, puntosMuestreo, areaAnillo, simplificarDP, vectorizarZonas, laminaZona,
     procesarSonda, factorIrrigacion, frecuenciaSonda, tPareada, compararHistorico, recomendaciones, calcular,
     METODOS_RIEGO, eaSector, claseCU, METODOS_KC, KC_PROGRAMA, demandaMetodos, seleccionDemanda, ofertaDisponible, aplicadoRiego, clasificarEstrategia, recomendarEstrategia, metodoReferencia, eficienciaSector, filasExportDemanda, escalarOferta
   };

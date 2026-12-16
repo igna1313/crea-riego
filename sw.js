@@ -1,7 +1,7 @@
 /* CREA RIEGO · Service worker: la aplicación abre sin conexión (en el campo) y siempre prefiere la versión más nueva.
  * Estrategia: red primero (con 6 s de espera) y, si no hay conexión, la copia guardada.
  * Solo guarda archivos de este sitio; nunca datos de Firebase, mapas ni imágenes satelitales. */
-const VERSION = '2.36.0';
+const VERSION = '2.36.1';
 const CACHE = 'crea-riego-' + VERSION;
 const BASE = [
   './', 'index.html', 'config.js', 'manifest.webmanifest', 'css/style.css', 'css/v219.css', 'css/v220.css', 'css/v222.css', 'css/v224.css', 'css/v225.css', 'css/v233.css', 'css/v2351.css', 'css/v236.css', 'css/seguridad.css', 'privacidad.html', 'terminos.html', 'js/tema.js',

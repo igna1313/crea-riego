@@ -58,7 +58,7 @@
   const secCubre = (m, sid) => { const si = m.sids.indexOf(sid); return si >= 0 && m.pix.some(p => p[4] === si); };
   const fechasCalc = sid => Object.keys(A.P.ndvi.mapas || {}).filter(f => secCubre(A.P.ndvi.mapas[f], sid)).sort().reverse();
   const nubesSector = (sid, f) => { const e = A.entradaSerie(sid, f); return e && e.nubesPct != null ? e.nubesPct : null; };
-  const claveSCL = (sid, esc) => `${sid}|${esc.id}|${A.opcionesCalc().dilatar}`;
+  const claveSCL = (sid, esc) => { const o = A.opcionesCalc(); return `${sid}|${esc.id}|${o.dilatar}${o.sin7 ? 'a' : ''}${o.sin2 ? 'b' : ''}`; };
   const sclDe = (sid, esc) => ((A.temp.nubesSec || {})[claveSCL(sid, esc)]);
   /** % de nubes dentro del sector de una fila de la lista: el de la imagen calculada o, si no, el de la lectura de SCL; null = aún no se sabe */
   const pctFila = r => r.calc && r.nubesSec != null ? r.nubesSec : (r.scl != null ? r.scl : null);
@@ -74,7 +74,7 @@
     if (S) { if (S.sid === sid && opts && opts.seccion === 'muestreo') { S.irMuestreo = true; A.sp2.irAMuestreo(); } return; }
     const s = A.P.sectores.find(x => x.id === sid); if (!s) return;
     const cal = fechasCalc(sid), conNubes = cal.map(f => ({ fecha: f, nubes: nubesSector(sid, f) }));
-    const f0 = (sugerida(conNubes) || {}).fecha || cal[0] || null;
+    const f0 = A.fechaMejorCobertura ? (A.fechaMejorCobertura([sid]) || (sugerida(conNubes) || {}).fecha || cal[0] || null) : (sugerida(conNubes) || {}).fecha || cal[0] || null;   // v2.36.1: la más reciente con cobertura ≥ 95 % (tras el compuesto)
     S = { sid, fecha: f0, indice: A.temp.indiceMapa || 'ndvi', modo: 'zonas', zmodo: 'fecha', dias: 120, solo: true, soloDesp: false, orden: 'fecha', escenas: null, buscando: false, calculando: null, cambio: false, mapa: null, lyr: null, lyrP: null, tsel: null, irMuestreo: !!(opts && opts.seccion === 'muestreo'), puntosOn: false, difA: null, difB: null };
     const bg = document.createElement('div'); bg.className = 'sp-bg'; bg.id = 'sp-bg';
     bg.innerHTML = `<aside class="sp" role="dialog" aria-label="Sector ${esc(s.nombre)}"><div class="sp-h"><div class="grow"><b>${esc(s.nombre)}</b><small class="muted"> ${esc(s.variedad || '')} · ${n0(s.areaHa || Geo.areaHa(s.geom), 2)} ha<span id="sp-hkc"></span></small></div><button class="icon-btn" data-sp-ed title="Editar datos del sector" aria-label="Editar datos del sector">${ico('editar')}</button><button class="icon-btn" data-sp-eg title="Editar polígono (vértices)" aria-label="Editar polígono">${ico('campo')}</button><button class="icon-btn" data-sp-del title="Eliminar sector" aria-label="Eliminar sector">${ico('basura')}</button><button class="icon-btn" data-sp-x title="Cerrar" aria-label="Cerrar">${ico('x')}</button></div><div class="sp-b"><div class="sp-mapa" id="sp-mapa"></div><div id="sp-ctrl" class="sp-ctrl"></div><div id="sp-ley" class="sp-ley"></div><div id="sp-res"></div><div id="sp-extra"></div><h4 class="mt">Fechas disponibles</h4><div id="sp-fechas"></div></div></aside>`;
@@ -154,7 +154,7 @@
     if (hu && hu.sin) ley += ` <span class="pc-g leyenda-sindato"><i class="rayado"></i>Sin dato: nube/borde de escena</span>`;
     $('#sp-ley').innerHTML = ley;
     const cb = m.cob && m.cob[s.id], cobPct = hu && hu.total ? (hu.total - hu.sin) / hu.total * 100 : null;
-    const avisoCob = cobPct == null ? '' : `<span class="cob-sector"><span class="chip ${cobPct >= 90 ? 'verde' : cobPct >= 60 ? 'sol' : 'coral'} sm" title="Parte del sector (sin el margen interior) que tiene dato del índice en esta fecha">Cobertura del sector: ${n0(cobPct, 0)} %</span>${cb && cb.r ? `<span class="muted small">relleno con fecha ${esc((cb.f || []).join(', '))} (${n0(cb.r, 0)} píxeles)</span>` : ''}${m.mos ? `<span class="muted small">mosaico de ${m.mos} escenas</span>` : ''}</span>`;
+    const avisoCob = cobPct == null ? '' : `<span class="cob-sector"><span class="chip ${cobPct >= 90 ? 'verde' : cobPct >= 60 ? 'sol' : 'coral'} sm" title="Parte del sector (sin el margen interior) que tiene dato del índice en esta fecha">Cobertura del sector: ${n0(cobPct, 0)} %</span>${cb && cb.r ? `<span class="muted small">relleno con fecha ${esc((cb.f || []).join(', '))} (${n0(cb.r, 0)} píxeles)</span>` : ''}${(() => { const t = A.compuestoTxt(m, s.id, S.fecha); return t ? `<span class="muted small compuesto-sector" title="Las series y el Kc usan la fecha principal; las estadísticas del sector usan este compuesto">${esc(t)}</span>` : ''; })()}${m.mos ? `<span class="muted small">mosaico de ${m.mos} escenas</span>` : ''}</span>`;
     const e = A.entradaSerie(s.id, S.fecha), dom = e && e.ndviDom != null ? e : null, kcDom = dom ? A.kcDeNDVI(dom.ndviDom) : null;
     if (kcH && kcDom != null) kcH.innerHTML = ` · Kc←NDVI <b>${n0(kcDom, 2)}</b>`;
     const gm = S.modo === 'zonas' && g && S.zmodo === 'fecha' ? g : (S.modo === 'zonas' ? g : (x && x.grupos));
@@ -239,7 +239,7 @@
   }
   /** Lee en segundo plano SOLO la banda SCL (20 m, ventana del sector) de cada escena y guarda el % de nubes dentro del polígono (3 lecturas a la vez; caché por escena + sector + dilatación en A.temp) */
   async function escanearNubes() {
-    if (!S) return; const s = sector(), dil = A.opcionesCalc().dilatar, cache = A.temp.nubesSec = A.temp.nubesSec || {}, curso = A.temp.nubesCurso = A.temp.nubesCurso || new Set();
+    if (!S) return; const s = sector(), dil = A.opcionesCalc(), cache = A.temp.nubesSec = A.temp.nubesSec || {}, curso = A.temp.nubesCurso = A.temp.nubesCurso || new Set();
     const cola = (S.escenas || []).filter(e => e.assets && e.assets.SCL && cache[claveSCL(s.id, e)] === undefined && !curso.has(claveSCL(s.id, e)));
     if (!cola.length) return;
     S.escaneo = { hechas: 0, total: cola.length }; let tPend = null;

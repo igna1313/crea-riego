@@ -344,19 +344,24 @@
     const i = Math.floor((x - v.ox) / v.rx) - v.x0, j = Math.floor((y - v.oy) / v.ry) - v.y0;
     return (i >= 0 && j >= 0 && i < v.w && j < v.h) ? v.data[j * v.w + i] : null;
   }
-  const SCL_DESCARTE = [0, 1, 3, 8, 9, 10, 11]; // sin dato, saturado, sombra de nube, nubes media/alta, cirros, nieve
-  /** Función (x, y) → true si el punto cae en una clase SCL descartada (o fuera de la ventana), con las clases dilatadas `dilatar` píxeles de SCL (20 m) */
-  function mascaraNubes(scl, dilatar) {
-    const m = new Uint8Array(scl.w * scl.h); for (let i = 0; i < m.length; i++) m[i] = SCL_DESCARTE.includes(scl.data[i]) ? 1 : 0;
-    const d = root.Engine.dilatarMascara(m, scl.w, scl.h, dilatar);
-    return (x, y) => { const i = Math.floor((x - scl.ox) / scl.rx) - scl.x0, j = Math.floor((y - scl.oy) / scl.ry) - scl.y0; return !(i >= 0 && j >= 0 && i < scl.w && j < scl.h) || d[j * scl.w + i] === 1; };
+  /* ---------- Máscara de nubes (v2.36.1) ----------
+   * Por defecto solo se descartan los píxeles que la capa SCL marca como: 0 sin dato, 1 saturado, 3 sombra de nube, 8 nube media, 9 nube alta y 10 cirros.
+   * NO se descartan 7 (sin clasificar) ni 2 (área oscura) salvo opción (sin7 / sin2), ni 11 (nieve) salvo opción (nieve): en el Limarí son techos, paneles solares,
+   * suelo claro y sombras de relieve mal clasificados, no nubes. La SCL (20 m) se lleva a 10 m por vecino más cercano (cada píxel de 10 m hereda la clase del
+   * píxel de 20 m que lo contiene) y la dilatación opcional (0 por defecto, hasta 2) se cuenta en píxeles de 10 m, no de 20 m.
+   * `op` puede ser un número (dilatación) o {dilatar, sin7, sin2, nieve, testRefl}. */
+  const SCL_BASE = [0, 1, 3, 8, 9, 10], REFL_NUBE = 0.2;
+  const opMascara = op => { const o = op && typeof op === 'object' ? op : { dilatar: op }; const d = SCL_BASE.slice(); if (o.sin7) d.push(7); if (o.sin2) d.push(2); if (o.nieve) d.push(11);
+    return { dilatar: Math.max(0, Math.min(2, Math.round(+o.dilatar || 0))), descarte: d, testRefl: !!o.testRefl }; };
+  /** Clase de cada punto según la SCL llevada a 10 m (vecino más cercano): función (x, y) → 0 válido, 1 nube/sombra (con la dilatación), 2 sin dato (fuera de la ventana o SCL 0) */
+  function claseSCL(scl, op) {
+    const o = opMascara(op), f = Math.max(1, Math.round(Math.abs(scl.rx) / RES)), W = scl.w * f, H = scl.h * f, rx = scl.rx / f, ry = scl.ry / f, m = new Uint8Array(W * H);
+    for (let j = 0; j < H; j++) { const fila = Math.floor(j / f) * scl.w; for (let i = 0; i < W; i++) m[j * W + i] = o.descarte.includes(scl.data[fila + Math.floor(i / f)]) ? 1 : 0; }
+    const d = root.Engine.dilatarMascara(m, W, H, o.dilatar);
+    return (x, y) => { const i = Math.floor((x - scl.ox) / rx) - scl.x0 * f, j = Math.floor((y - scl.oy) / ry) - scl.y0 * f; if (!(i >= 0 && j >= 0 && i < W && j < H)) return 2; const k = j * W + i; return scl.data[Math.floor(j / f) * scl.w + Math.floor(i / f)] === 0 ? 2 : d[k] === 1 ? 1 : 0; };
   }
-  /** v2.36: clase de un punto según SCL: 0 = válido, 1 = nube/sombra (con la dilatación), 2 = sin dato (fuera de la ventana o de la escena: SCL 0). Misma máscara que mascaraNubes */
-  function claseSCL(scl, dilatar) {
-    const m = new Uint8Array(scl.w * scl.h); for (let i = 0; i < m.length; i++) m[i] = SCL_DESCARTE.includes(scl.data[i]) ? 1 : 0;
-    const d = root.Engine.dilatarMascara(m, scl.w, scl.h, dilatar);
-    return (x, y) => { const i = Math.floor((x - scl.ox) / scl.rx) - scl.x0, j = Math.floor((y - scl.oy) / scl.ry) - scl.y0; if (!(i >= 0 && j >= 0 && i < scl.w && j < scl.h)) return 2; const k = j * scl.w + i; return scl.data[k] === 0 ? 2 : d[k] === 1 ? 1 : 0; };
-  }
+  /** Función (x, y) → true si el punto cae en una clase SCL descartada (o fuera de la ventana). Misma máscara que claseSCL */
+  function mascaraNubes(scl, op) { const c = claseSCL(scl, op); return (x, y) => c(x, y) !== 0; }
 
   /* ---------- Mosaico de escenas de la misma fecha (v2.36) ----------
    * Un sector puede quedar repartido entre tiles vecinos (19JBG / 19JCG / 19JBF…, y 18J al oeste de 72° O) o caer en el borde del barrido de la órbita
@@ -388,7 +393,7 @@
     }));
     if (errRed) throw errRed; if (fuera || req.some(b => !v[b])) return null;
     const esc = {}; bandas.forEach(b => { if (g.assets[b]) esc[b] = escalaBanda(g.assets[b], g.baseline, g.offsetAplicado); });
-    return { g, v, esc, nombres: bandas.filter(b => g.assets[b]), mk: v.SCL ? claseSCL(v.SCL, dilatar) : null, conv: g.epsg === pr0.epsg ? null : (x, y) => { const [lo, la] = pr0.inv(x, y); return pg.fwd(lo, la); } };
+    return { g, v, esc, nombres: bandas.filter(b => g.assets[b]), mk: v.SCL ? claseSCL(v.SCL, dilatar) : null, testRefl: opMascara(dilatar).testRefl, conv: g.epsg === pr0.epsg ? null : (x, y) => { const [lo, la] = pr0.inv(x, y); return pg.fwd(lo, la); } };
   }
   /** Valor de un punto (x, y del CRS de la rejilla) en una escena abierta: número 1 = nube, 2 = sin dato, o el objeto de índices si es válido */
   function pixelEscena(sc, x, y, claves, E, refl) {
@@ -400,6 +405,8 @@
       if (!dn) { if (b === 'B04' || b === 'B08') return 2; refl[b] = NaN; continue; }
       refl[b] = dn * sc.esc[b].scale + sc.esc[b].offset;
     }
+    // v2.36.1 (opcional): confirmación por reflectancia. Un píxel que la SCL deja pasar pero con B02 > 0,2 y B04 > 0,2 (muy brillante en azul y rojo) se trata como nube
+    if (sc.testRefl && refl.B02 > REFL_NUBE && refl.B04 > REFL_NUBE) return 1;
     const ind = E.calcIndices(refl, claves); return isFinite(ind.ndvi) ? ind : 2;
   }
   /** Pone en cada escena abierta del grupo un nombre de proyección común: pr0.epsg */
@@ -415,9 +422,9 @@
     return ab;
   }
   /** Escenas vecinas en el tiempo (≤ dias) para rellenar píxeles sin dato, de la más cercana a la más lejana (a igual distancia, la de menos nubes) */
-  function vecinasRelleno(escenas, fecha, dias, max) {
-    dias = dias == null ? 10 : dias; const t0 = Date.parse(fecha);
-    return (escenas || []).filter(e => e.fecha !== fecha && Math.abs(Date.parse(e.fecha) - t0) / 864e5 <= dias && (e.nubes == null || e.nubes <= 70))
+  function vecinasRelleno(escenas, fecha, dias, max, maxNubes) {
+    dias = dias == null ? 10 : dias; const t0 = Date.parse(fecha), mn = maxNubes == null ? 70 : maxNubes;
+    return (escenas || []).filter(e => e.fecha !== fecha && Math.abs(Date.parse(e.fecha) - t0) / 864e5 <= dias && (e.nubes == null || e.nubes <= mn))
       .sort((a, b) => Math.abs(Date.parse(a.fecha) - t0) - Math.abs(Date.parse(b.fecha) - t0) || (a.nubes || 0) - (b.nubes || 0)).slice(0, max || 3);
   }
   /** % de nubes dentro del polígono de UN sector leyendo solo la banda SCL (20 m, ventana del sector). Devuelve {pct, total, nubes, sinDato} o null si la escena no trae SCL.
@@ -452,7 +459,7 @@
    * Devuelve {fecha, epsg, res, claves, pix:[{x,y,v (NDVI),sid,ind:{clave:valor},f?}], porSector:{sid:{vals,total,nubes,sinDato,rellenados,relleno:{fecha:n},ind:{clave:[valores]}}}}
    */
   async function indicesEscena(esc, sectores, claves, progreso, opts) {
-    const E = root.Engine; opts = opts || {}; const margenM = Math.max(0, +opts.margenM || 0), dilatar = Math.max(0, Math.min(2, Math.round(+opts.dilatar || 0)));
+    const E = root.Engine; opts = opts || {}; const margenM = Math.max(0, +opts.margenM || 0), dilatar = Math.max(0, Math.min(2, Math.round(+opts.dilatar || 0))), mop = { dilatar, sin7: !!opts.sin7, sin2: !!opts.sin2, nieve: !!opts.nieve, testRefl: !!opts.testRefl };
     claves = (claves && claves.length ? claves : ['ndvi']).filter(k => E.INDICES[k]);
     if (!claves.includes('ndvi')) claves.unshift('ndvi');
     if (!root.GeoTIFF) await IO.loadScript(IO.CDN.geotiff);
@@ -462,10 +469,10 @@
     if (!secsLL.length) throw new Error('No hay sectores dibujados');
     const secs = secsLL.map(s => ({ id: s.id, rings: s.ll.map(r => r.map(([lo, la]) => pr0.fwd(lo, la))) })); secs.forEach(q => q.bb = bbDeAnillos(q.rings));
     const bb = [Math.min(...secs.map(q => q.bb[0])), Math.min(...secs.map(q => q.bb[1])), Math.max(...secs.map(q => q.bb[2])), Math.max(...secs.map(q => q.bb[3]))];
-    const bandas = E.bandasIndices(claves), faltan = bandas.filter(b => !esc.assets[b]);
+    const bandas = E.bandasIndices(claves); if (mop.testRefl && !bandas.includes('B02')) bandas.push('B02'); const faltan = bandas.filter(b => !esc.assets[b]);
     if (faltan.includes('B04') || faltan.includes('B08')) throw new Error('La escena no trae las bandas roja e infrarroja');
     progreso && progreso('Leyendo bandas…');
-    const ab = await abrirGrupo(esc, puntosLL(secsLL), bandas, dilatar, pr0, (h, t) => progreso && progreso(`Bandas leídas: ${h} de ${t}`));
+    const ab = await abrirGrupo(esc, puntosLL(secsLL), bandas, mop, pr0, (h, t) => progreso && progreso(`Bandas leídas: ${h} de ${t}`));
     if (!ab.length) throw new Error('El campo queda fuera de la imagen');
     const porSector = {}, cands = {}, refl = {}, pend = [], usos = {};
     secs.forEach(s => { porSector[s.id] = { vals: [], total: 0, nubes: 0, sinDato: 0, borde: 0, rellenados: 0, relleno: {}, ind: {} }; cands[s.id] = []; claves.forEach(k => porSector[s.id].ind[k] = []); });
@@ -477,13 +484,14 @@
       usos[r.sc.g.id] = (usos[r.sc.g.id] || 0) + 1;
       cands[p.s.id].push({ x: p.x, y: p.y, ind: r.ind, d: margenM > 0 ? E.distBorde(p.x, p.y, p.s.rings) : Infinity });
     });
-    // relleno con la fecha despejada más cercana (≤ N días) para lo que sigue sin dato
-    let rellenadas = 0;
+    // COMPUESTO TEMPORAL (v2.36.1): cada píxel sin dato en la fecha principal toma la observación válida MÁS CERCANA en el tiempo (opts.rellenoEscenas, de la más cercana a la más lejana);
+    // la fecha principal siempre tiene prioridad (ya se evaluó arriba) y cada píxel rellenado queda marcado con su fecha (p.f)
+    let rellenadas = 0, falt = pend.slice();
+    secs.forEach(s => { porSector[s.id].principal = porSector[s.id].total - pend.filter(q => q.p.s.id === s.id).length; });
     if (pend.length && opts.rellenoEscenas && opts.rellenoEscenas.length) {
-      let falt = pend.slice();
       for (const eg of opts.rellenoEscenas) {
         if (!falt.length) break;
-        let ab2; try { ab2 = await abrirGrupo(eg, falt.map(q => pr0.inv(q.p.x, q.p.y)), bandas, dilatar, pr0); } catch (e) { console.warn('relleno', eg.fecha, e.message); continue; }
+        let ab2; try { ab2 = await abrirGrupo(eg, falt.map(q => pr0.inv(q.p.x, q.p.y)), bandas, mop, pr0); } catch (e) { console.warn('relleno', eg.fecha, e.message); continue; }
         const sigue = [];
         falt.forEach(q => {
           const r = evaluar(ab2, q.p); if (r.falla) { sigue.push(q); return; }
@@ -493,18 +501,30 @@
         falt = sigue;
       }
     }
+    // HUECOS PEQUEÑOS (v2.36.1): lo que sigue sin dato se rellena por interpolación espacial (IDW de los 6 píxeles válidos más cercanos del MISMO sector) solo si el hueco es < 20 % del sector;
+    // cada píxel interpolado queda marcado (c.i) y se cuenta aparte (interpolados). Si el sector no tiene observaciones válidas en la ventana temporal, queda sin dato (rayado).
+    let interpolados = 0;
+    if (opts.interpolar !== false && falt.length) secs.forEach(s => {
+      const hs = falt.filter(q => q.p.s.id === s.id); if (!hs.length) return;
+      const ps = porSector[s.id], vals = E.interpolarHuecos(cands[s.id], hs.map(q => q.p), claves, { total: ps.total, maxFrac: opts.maxHuecoFrac });
+      hs.forEach((q, i) => {
+        const v = vals[i]; if (!v || !isFinite(v.ndvi)) return;
+        if (q.k === 1) ps.nubes--; else ps.sinDato--; ps.interpolados = (ps.interpolados || 0) + 1; interpolados++;
+        cands[s.id].push({ x: q.p.x, y: q.p.y, ind: v, i: 1, d: margenM > 0 ? E.distBorde(q.p.x, q.p.y, q.p.s.rings) : Infinity });
+      });
+    });
     // margen interior: se excluyen los píxeles a menos de B m del borde del polígono (si quedarían < 10, se usa el sector completo y se avisa)
     const pix = [];
     secs.forEach(s => {
       const ps = porSector[s.id], f = E.filtrarMargen(cands[s.id], margenM, 10);
       ps.margen = { B: f.B, sinMargen: f.sinMargen, pedido: margenM }; ps.borde = f.excluidos;
       f.sel.forEach(c => {
-        const p = { x: c.x, y: c.y, v: +c.ind.ndvi.toFixed(4), sid: s.id, ind: {} }; if (c.f) p.f = c.f;
+        const p = { x: c.x, y: c.y, v: +c.ind.ndvi.toFixed(4), sid: s.id, ind: {} }; if (c.f) p.f = c.f; if (c.i) p.i = 1;
         claves.forEach(k => { const v = c.ind[k]; p.ind[k] = isFinite(v) ? +v.toFixed(4) : null; if (isFinite(v)) ps.ind[k].push(v); });
         pix.push(p); ps.vals.push(c.ind.ndvi);
       });
     });
-    return { fecha: esc.fecha, epsg: esc.epsg, res: RES, claves, faltan, pix, porSector, escenasUsadas: Object.keys(usos), opciones: { margenM, dilatar, relleno: !!(opts.rellenoEscenas && opts.rellenoEscenas.length) } };
+    return { fecha: esc.fecha, epsg: esc.epsg, res: RES, claves, faltan, pix, porSector, escenasUsadas: Object.keys(usos), opciones: { margenM, dilatar, sin7: mop.sin7, sin2: mop.sin2, testRefl: mop.testRefl, relleno: !!(opts.rellenoEscenas && opts.rellenoEscenas.length), interpolar: opts.interpolar !== false }, rellenadas, interpolados, compuestoDias: opts.compuestoDias };
   }
   /** Solo NDVI (compatibilidad) */
   function ndviEscena(esc, sectores, progreso) { return indicesEscena(esc, sectores, ['ndvi'], progreso); }
@@ -603,5 +623,5 @@
     return { fecha: op.fecha, epsg: epsgOut, res: resM, pix, porSector };
   }
 
-  root.Geo = { ordenarEtiquetas, capa: n => capas[n], LIB, STAC, areaHa, anillos, dentro, dentroGeom, bboxGeoms, centroide, ensureProj4, projector, epsgUTM, ensureLeaflet, pmActivo, initMap, dibujarSectores, editarSector, terminarEdicion, encuadrar, irA, capaPixeles, capaImagenes, capaLineas, capaPuntos, mostrarCapa, etiquetasSectores, rellenoSectores, buscarLugar, leerPoligonos, buscarEscenas, celdasSinDato, dibujarSinDato, capaSinDato, cubreUnion, vecinasRelleno, claseSCL, rejillaDe, ndviEscena, indicesEscena, nubesSectorEscena, nubesSectoresEscena, ndviDesdeArchivo, grillaSectores, puntosDesdeRaster, colorVariedad, get map() { return map; } };
+  root.Geo = { mascaraNubes, opMascara, ordenarEtiquetas, capa: n => capas[n], LIB, STAC, areaHa, anillos, dentro, dentroGeom, bboxGeoms, centroide, ensureProj4, projector, epsgUTM, ensureLeaflet, pmActivo, initMap, dibujarSectores, editarSector, terminarEdicion, encuadrar, irA, capaPixeles, capaImagenes, capaLineas, capaPuntos, mostrarCapa, etiquetasSectores, rellenoSectores, buscarLugar, leerPoligonos, buscarEscenas, celdasSinDato, dibujarSinDato, capaSinDato, cubreUnion, vecinasRelleno, claseSCL, rejillaDe, ndviEscena, indicesEscena, nubesSectorEscena, nubesSectoresEscena, ndviDesdeArchivo, grillaSectores, puntosDesdeRaster, colorVariedad, get map() { return map; } };
 })(window);

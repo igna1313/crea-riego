@@ -19,7 +19,7 @@ function escena(id, fecha, valido, nube, extra) {
 }
 const cuadrado = (xm, ym, lado) => { const [lo0, la0] = pr.inv(OX + xm, OY - ym), [lo1, la1] = pr.inv(OX + xm + lado, OY - ym - lado); return { type: 'Polygon', coordinates: [[[lo0, la0], [lo1, la0], [lo1, la1], [lo0, la1], [lo0, la0]]] }; };
 const SEC = [{ id: 's1', nombre: 'Sector 1', geom: cuadrado(2000, 2000, 1000) }];   // 1 km × 1 km = 10 000 píxeles
-const OPC = { margenM: 0, dilatar: 0 };
+const OPC = { margenM: 0, dilatar: 0, interpolar: false };   // v2.36.1: sin interpolar, para medir solo el mosaico y el relleno
 
 (async () => {
   // 1) Una sola escena con la mitad oeste sin dato: queda ~50 % de cobertura (el defecto de v2.35)
