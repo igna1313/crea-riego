@@ -136,6 +136,7 @@
       el.innerHTML = cab('Balance oferta – demanda', 'Cómo se cruza el agua que tienes con lo que piden tus viñas, semana a semana, y qué hacer con la diferencia.') +
         `<div data-out="kpis" class="kpis"></div>` +
         card('Dinámica de la dotación de agua (tipo Anexo 3)', '<div data-out="ch1"></div><p class="muted small">Referencia: ETc con el Kc de cada sector (100%). Optimizado: lo que la plataforma propone regar con el agua real. Ajustado: lo que tú definiste en el programa.</p>') +
+        (A.anexo3Html ? A.anexo3Html() : '') +
         `<div class="grid2">${card('Déficit acumulado', '<div data-out="ch2"></div>')}${card('Recomendaciones', '<div data-out="recs"></div>')}</div>` +
         card('Comparación de estrategias', '<div data-out="estr"></div>') +
         `<div class="grid2">${card('Resumen mensual', '<div data-out="mes"></div>')}${card('Reparto por sector', '<div data-out="sec"></div>')}</div>`;
@@ -159,6 +160,7 @@
         { name: 'Optimizado propuesto', type: 'line', color: COL.riego, width: 3.2, values: op.rows.map(r => r.riego) },
         { name: 'Ajustado por productor', type: 'line', color: COL.pozo, dash: '6 4', values: simAj.rows.map(r => r.riego) },
         ...(P.oferta.tranque.activo ? [{ name: 'Tranque', type: 'line', axis: 'y2', color: COL.tranque, dash: '2 3', values: op.rows.map(r => r.almacen) }] : [])] });
+      if (A.pintarAnexo3) A.pintarAnexo3(el);
       let a1 = 0, a2 = 0, a3 = 0;
       const c2 = $('[data-out="ch2"]', el);
       if (c2) C.chart(c2, { x, xFull: xf, height: 240, yLabel: 'm³ acumulados', unit: 'm³', series: [
