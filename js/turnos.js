@@ -52,10 +52,24 @@
     return L.map((c, i) => `<tr data-cab="${i}"><td><input type="text" maxlength="60" data-cf="nombre" value="${esc(c.nombre ?? '')}" aria-label="Nombre del cabezal"></td><td><input type="number" min="0" step="any" data-cf="caudalMax" value="${esc(c.caudalMax ?? '')}" placeholder="Sin límite" aria-label="Caudal máximo (m³/h)"></td><td><input type="text" inputmode="numeric" maxlength="5" data-cf="inicio" value="${esc(c.inicio ?? '00:00')}" placeholder="00:00" aria-label="Hora de inicio"></td><td><input type="text" inputmode="numeric" maxlength="5" data-cf="fin" value="${esc(c.fin ?? '24:00')}" placeholder="24:00" aria-label="Hora de término"></td><td><button class="icon-btn" type="button" data-cab-del="${i}" title="Quitar esta fila" aria-label="Quitar cabezal">${ico('basura')}</button></td></tr>`).join('');
   }
   A.cabezalesCardHtml = function () {
-    return `<div data-out="cabezales">${card('Operación de cabezales', `<p class="muted small">Cada cabezal (bomba y filtros) entrega un caudal máximo. Con él, la plataforma decide qué sectores pueden regar juntos en «Turnos de riego». Si dejas el caudal vacío, el límite es el número de sectores que riegan a la vez de «Criterios».</p>
+    const L0 = Array.isArray(A.P.programa && A.P.programa.cabezales) ? A.P.programa.cabezales : [], abierto = L0.length > 1 || L0.some(c => +c.caudalMax > 0);   // v2.39: abierto solo si ya hay caudal máximo o más de un cabezal
+    return `<div data-out="cabezales">${card('Operación de cabezales', `<details class="det-cab" ${abierto ? 'open' : ''}><summary class="link">Cabezales y bomba (opcional)</summary><p class="muted small">Cada cabezal (bomba y filtros) entrega un caudal máximo. Con él, la plataforma decide qué sectores pueden regar juntos en «Turnos de riego». Si dejas el caudal vacío, el límite es el número de sectores que riegan a la vez de «Criterios».</p>
       <div class="tabla-wrap"><table class="tbl edit cab-tbl"><thead><tr><th>Cabezal</th><th>Caudal máx. (m³/h)</th><th>Desde</th><th>Hasta</th><th></th></tr></thead><tbody data-cab-filas>${filasCab()}</tbody></table></div>
-      <div class="row wrap"><button class="btn sm" type="button" data-cab-add>${ico('mas')} Agregar cabezal</button>${A.fld('Minutos entre cerrar un sector y abrir otro', 'programa.cambioMin', { unit: 'min', step: 1, ph: '0', help: 'Tiempo que toma cerrar una llave y abrir la siguiente en el mismo cabezal. Con 0 se asume que el cambio es inmediato.' })}</div>`)}</div>`;
+      <div class="row wrap"><button class="btn sm" type="button" data-cab-add>${ico('mas')} Agregar cabezal</button>${A.fld('Minutos entre cerrar un sector y abrir otro', 'programa.cambioMin', { unit: 'min', step: 1, ph: '0', help: 'Tiempo que toma cerrar una llave y abrir la siguiente en el mismo cabezal. Con 0 se asume que el cambio es inmediato.' })}</div>
+      <h4>Horario punta eléctrico (opcional)</h4><p class="muted small">Si la bomba funciona con electricidad, puedes evitar regar en las horas punta de los meses que elijas. Los riegos de los sectores de ese cabezal se programan fuera de ese horario.</p><div data-punta-lista>${puntaHtml()}</div></details>`)}</div>`;
   };
+  const NOMBRE_MES = ['', 'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+  /** v2.39 · «Evitar horario punta» por cabezal: casilla + desde/hasta + meses */
+  function puntaHtml() {
+    const L = Array.isArray(A.P.programa && A.P.programa.cabezales) ? A.P.programa.cabezales : [CAB_DEF()], cfg = E.cabezalesCfg(A.P);
+    return L.map((c, i) => {
+      const p = E.puntaCfg(c.punta), hm_ = m => String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+      const act = !!(c.punta && c.punta.activo);
+      return `<div class="det-punta" data-punta="${i}"><label class="chk"><input type="checkbox" data-pu="activo" ${act ? 'checked' : ''}><span>Evitar horario punta eléctrico · ${esc(c.nombre || cfg[i] && cfg[i].nombre || 'Cabezal')}</span></label>
+        ${act ? `<div class="fgrid"><label class="fld"><span>Desde</span><div class="inp"><input type="time" data-pu="desde" value="${hm_(p.desde)}"></div></label><label class="fld"><span>Hasta</span><div class="inp"><input type="time" data-pu="hasta" value="${hm_(p.hasta)}"></div></label></div>
+        <div class="op-dias" role="group" aria-label="Meses con horario punta">${NOMBRE_MES.slice(1).map((m, k) => `<label class="chk"><input type="checkbox" data-pu-mes="${k + 1}" ${p.meses.includes(k + 1) ? 'checked' : ''}><span>${m}</span></label>`).join('')}</div>` : ''}</div>`;
+    }).join('');
+  }
   A.enlazarCabezales = function (el) {
     const cont = $('[data-out="cabezales"]', el); if (!cont || cont._cab) return; cont._cab = true;
     const norm = (v, def) => { const m = /^\s*(\d{1,2})(?::?(\d{2}))?\s*$/.exec(String(v)); if (!m) return null; const h = +m[1], mi = +(m[2] || 0); return mi > 59 || h * 60 + mi > 1440 ? null : String(h).padStart(2, '0') + ':' + String(mi).padStart(2, '0'); };
@@ -68,7 +82,17 @@
       A.cambio();
     });
     const hmMin = s => { const m = /^(\d+):(\d+)$/.exec(s || ''); return m ? +m[1] * 60 + +m[2] : 0; };
-    const redibujar = () => { $('[data-cab-filas]', cont).innerHTML = filasCab(); };
+    const redibujar = () => { $('[data-cab-filas]', cont).innerHTML = filasCab(); const pl = $('[data-punta-lista]', cont); if (pl) pl.innerHTML = puntaHtml(); };
+    cont.addEventListener('change', e => {   // v2.39 · horario punta por cabezal
+      const i = e.target, div = i.closest('[data-punta]'); if (!div) return;
+      const c = lista()[+div.dataset.punta]; if (!c) return;
+      const p = c.punta = Object.assign({ activo: false, desde: '18:00', hasta: '23:00', meses: E.PUNTA_MESES_DEF.slice() }, c.punta || {});
+      if (i.dataset.pu === 'activo') { p.activo = i.checked; const pl = $('[data-punta-lista]', cont); pl.innerHTML = puntaHtml(); }
+      else if (i.dataset.pu === 'desde' || i.dataset.pu === 'hasta') { if (!i.value) { i.value = p[i.dataset.pu]; return; } p[i.dataset.pu] = i.value; if (p.desde === p.hasta) toast('El horario punta debe tener hora de inicio y término distintas; mientras tanto no se aplica', 'error'); }
+      else if (i.dataset.puMes !== undefined) { const m = +i.dataset.puMes; p.meses = i.checked ? [...new Set([...p.meses, m])].sort((a, b) => a - b) : p.meses.filter(x => x !== m); }
+      else return;
+      A.cambio();
+    });
     cont.addEventListener('click', e => {
       const add = e.target.closest('[data-cab-add]'), del = e.target.closest('[data-cab-del]');
       if (add) { const L = lista(); L.push(Object.assign(CAB_DEF(), { nombre: 'Cabezal ' + (L.length + 1) })); redibujar(); A.cambio(); }
@@ -122,7 +146,7 @@
     }).join('');
     const sinRiego = res.dias.filter(d => !d.bloques.length).map(d => d.nombreDia.slice(0, 3)).join(', ');
     const conf = res.conflictos.length ? `<div class="aviso coral"><b>No caben ${res.conflictos.length} riego${res.conflictos.length === 1 ? '' : 's'}:</b><ul>${res.conflictos.map(c => `<li><b>${esc(c.sector)}</b> · ${esc(c.diaNombre)} ${E.fmtCorta(c.dia)}: ${esc(c.motivo)}. <i>${esc(c.sugerencia)}.</i></li>`).join('')}</ul></div>` : '';
-    const adv = res.advertencias.length === 1 ? `<div class="aviso sol small">${esc(res.advertencias[0].texto)}</div>` : res.advertencias.length ? `<div class="aviso sol small"><b>${res.advertencias.length} sectores necesitan más caudal que el máximo de su cabezal</b>, así que cada uno riega solo: ${esc(res.advertencias.map(a => a.sector).join(', '))}. Revisa el caudal máximo del cabezal o el caudal de esos sectores.</div>` : '';
+    const adv = res.advertencias.length === 1 ? `<div class="aviso sol small">${esc(res.advertencias[0].texto)}</div>` : res.advertencias.length ? `<div class="aviso sol small"><b>${res.advertencias.length} sectores tienen más caudal que el de su cabezal</b> y regarán con menos presión de la diseñada: ${esc(res.advertencias.map(a => a.sector).join(', '))}. Considera dividirlos en subsectores o revisar el caudal máximo.</div>` : '';
     const grupos = res.cabezales.map(c => { const g = res.gruposPosibles[c.nombre]; return g && g.de ? `<li><b>${esc(c.nombre)}</b>: hasta ${g.n} sector${g.n === 1 ? '' : 'es'} a la vez${g.n ? ' (' + esc(g.sectores.join(', ')) + ', ' + n0(g.caudal, 1) + ' m³/h)' : ''}</li>` : ''; }).join('');
     return card(`Turnos de riego · Semana ${i + 1}`, `<p class="aviso agua small"><b>Cómo se arma.</b> La frecuencia y la duración de cada riego salen del plan (criterio ETc máxima semanal). Esta tarjeta solo ordena <b>cuándo</b> riega cada sector dentro del día, para que los sectores que riegan juntos quepan en el caudal del cabezal y las llaves manuales se abran dentro de su horario. Configura los cabezales en «Operación de cabezales» y cada sector en Sectores → ficha → «Operación del riego».</p>
       ${kpis}${hay ? leyenda + dias : '<p class="muted">Esta semana no hay riegos que ordenar.</p>'}${hay && sinRiego ? `<p class="muted small">Sin riego: ${sinRiego}.</p>` : ''}${conf}${adv}

@@ -1178,6 +1178,67 @@
   /** v2.35 · Criterios para fijar la frecuencia de riego del Programa. 'etcmax' (por defecto) = criterio de la planilla del usuario */
   const MODOS_FRECUENCIA = { etcmax: 'ETc máxima semanal (planilla, dinámico)', suelo: 'Balance de suelo con agotamiento permitido (MAD)', lamina: 'Lámina máxima por riego' };
   const MODO_FREC_DEF = 'etcmax';
+  /** v2.39 · Tiempo mínimo por riego (h): sin valor = 1 h; 0 o vacío = apagado */
+  function tiempoMinRiego(pr) { const v = pr ? pr.tiempoMinRiego : undefined; if (v == null) return 1; const x = +v; return x > 0 && isFinite(x) ? x : 0; }
+  /** Elige n días de entre los de la tesis (o los reparte si faltan) lo más parejos posible dentro de la semana */
+  function elegirDias(offs, n, dias) {
+    const o = (offs || []).slice().sort((a, b) => a - b);
+    if (o.length < n) return repartirRiegos(n, dias);
+    if (o.length === n) return o;
+    let mejor = null, mejorC = Infinity;
+    const rec = (i, sel) => {
+      if (sel.length === n) { const c = intervalosEnteros(sel, dias).reduce((s, g) => s + (g - dias / n) ** 2, 0); if (c < mejorC - 1e-9) { mejorC = c; mejor = sel.slice(); } return; }
+      if (o.length - i < n - sel.length) return;
+      sel.push(o[i]); rec(i + 1, sel); sel.pop(); rec(i + 1, sel);
+    };
+    rec(0, []); return mejor || repartirRiegos(n, dias);
+  }
+  /** Plan práctico de una semana: mismas horas de agua, menos riegos y más largos si el riego de la tesis es más corto que tMin. null si no hace falta */
+  function practicoDe(x, tMin, diasSem) {
+    if (!(tMin > 0) || !x || !(x.riegos > 0) || !(x.tRiego > 0) || x.tRiego >= tMin - 1e-9) return null;
+    const dias = Math.max(1, Math.round(diasSem || (x.frec && x.frec.dias) || 7)), H = x.riegos * x.tRiego;
+    const n = Math.max(1, Math.floor(H / tMin + 1e-9)), offsets = elegirDias(x.frec && x.frec.offsets, n, dias);
+    return { riegos: n, tRiego: H / n, horas: H, frec: frecuenciaEntera({ riegos: n, dias, offsets }), corto: H < tMin - 1e-9, tMin };
+  }
+  /**
+   * v2.39 · Verificación del suelo con el agua aplicada (solo lectura; no cambia el plan).
+   * Por sector y día: Hw = mín(CC, Hw − ETc + agua aplicada), con CC = CC/100·Da·prof (igual que el balance de la planilla), ETc = la diaria del balance (etcAj)
+   * y agua aplicada = tiempo · PP · Ea · CU · Es en los días de riego del plan que seguirá el productor (ajuste de la semana > práctico > tesis).
+   * Umbral de estrés: el agotamiento permitido (MAD) si el sector o la finca lo definen (CC − (CC − PMP)·MAD); si no, 50 % de CC.
+   */
+  function verificarSuelo(P, R) {
+    if (!R || !R.dem || !R.prog) return { sectores: [] };
+    const aj = (P && P.programa && P.programa.ajustes) || {}, cfg = (P && P.demanda) || {};
+    const sectores = R.dem.sectores.map((d, k) => {
+      const ps = R.prog[k], su = d.suelo, sec = ((P && P.sectores) || []).find(x => x.id === d.id) || {}, cc = su.ccPerfil;
+      const madDef = posNum(sec.suelo && sec.suelo.mad) || posNum(cfg.sueloDef && cfg.sueloDef.mad);
+      const umbral = madDef ? su.nap : 0.5 * cc, fuente = madDef ? 'agotamiento permitido (MAD ' + String(Math.round(su.mad * 100) / 100).replace('.', ',') + ')' : '50 % de la capacidad de campo';
+      const ef = d.efTotal || 1, pp = d.pp || 0, ini = R.semanas[0].inicio;
+      // agua aplicada por día (mm): día → neto
+      const neto = {};
+      R.semanas.forEach((w, i) => {
+        const x = ps.semanas[i], a = aj[d.id + '|' + i]; if (!x) return;
+        let offs, t;
+        if (a && isFinite(+a.riegos) && isFinite(+a.tRiego)) { offs = frecuenciaPlan(x, w.inicio, a).offsets; t = +a.tRiego; }
+        else if (x.practico) { offs = x.practico.frec.offsets; t = x.practico.tRiego; }
+        else { offs = x.frec ? x.frec.offsets : []; t = x.tRiego; }
+        (offs || []).forEach(o => { neto[addDays(w.inicio, o)] = (neto[addDays(w.inicio, o)] || 0) + t * pp * ef; });
+      });
+      let hw = cc, min = Infinity, fMin = null, bajo = 0, n = 0; const semanal = [];
+      d.dias.forEach((dia, j) => {
+        if (j === 0 || dia.gdd === 0 || dia.etapaFeno === 'Dormancia') hw = cc;
+        else {
+          hw = Math.min(cc, hw - dia.etcAj + (neto[dia.fecha] || 0));
+          n++; if (hw < min) { min = hw; fMin = dia.fecha; } if (hw < umbral - 1e-9) bajo++;
+        }
+        const wi = Math.floor(diffDays(ini, dia.fecha) / 7), w = R.semanas[wi];
+        if (w && dia.fecha === w.fin) semanal.push({ i: wi, fecha: dia.fecha, hw });
+      });
+      if (!isFinite(min)) min = cc;
+      return { id: d.id, nombre: d.nombre, cc, umbral, umbralFuente: fuente, usaMad: !!madDef, hwMin: min, hwMinPct: cc > 0 ? min / cc * 100 : 0, fechaMin: fMin, diasBajo: bajo, dias: n, semanal };
+    });
+    return { sectores };
+  }
   function programa(P, demRes, factores, factoresSem) {
     const pr = P.programa || {};
     return demRes.sectores.map((s, k) => {
@@ -1206,6 +1267,9 @@
         const frec = frecuenciaEntera({ riegos: n, dias: w.diasSem || 7, offsets: n === w.riegosSuelo ? w.offsetsRiego : null });
         return { db, m3: db * s.area * 10, horas, riegos: n, tRiego: horas / n, intervalo: 7 / n, frec };
       });
+      // v2.39 · capa práctica opcional (no cambia el plan de la tesis): riegos muy cortos se juntan en menos riegos más largos con la misma agua
+      const tMin = tiempoMinRiego(pr);
+      sem.forEach((x, i) => { x.practico = practicoDe(x, tMin, s.semanas[i] && s.semanas[i].diasSem); });
       const totalM3 = sum(sem.map(w => w.m3));
       return { id: s.id, nombre: s.nombre, variedad: s.variedad, area: s.area, pp, lamMax, semanas: sem, totalHoras: sum(sem.map(w => w.horas)), totalM3, factor: s.totalM3 > 0 ? totalM3 / s.totalM3 : 1 };
     });
@@ -2175,12 +2239,25 @@
     const ok = i != null && f != null && f > i, dias = Array.isArray(w.dias) ? [...new Set(w.dias.map(Number).filter(d => d >= 0 && d <= 6))] : T_VENT_DEF.dias.slice();
     return { inicio: ok ? minHHMM(i) : T_VENT_DEF.inicio, fin: ok ? minHHMM(f) : T_VENT_DEF.fin, dias };
   }
+  /** v2.39 · Horario punta eléctrico de un cabezal (opcional): { activo, desde, hasta (minutos), meses (1–12) }; valores por defecto 18:00–23:00 de abril a septiembre */
+  const PUNTA_MESES_DEF = [4, 5, 6, 7, 8, 9];
+  function puntaCfg(p) {
+    p = p && typeof p === 'object' ? p : {};
+    const d = hhmmMin(p.desde, 1080), h = hhmmMin(p.hasta, 1380), meses = Array.isArray(p.meses) ? [...new Set(p.meses.map(Number).filter(m => m >= 1 && m <= 12))].sort((a, b) => a - b) : PUNTA_MESES_DEF.slice();
+    return { activo: !!p.activo && d !== h, desde: d, hasta: h, meses };
+  }
+  /** ¿El tramo [a, b) (minutos) de la fecha cae dentro del horario punta del cabezal? (soporta horarios que cruzan la medianoche) */
+  function enPunta(punta, fecha, a, b) {
+    if (!punta || !punta.activo || !punta.meses.includes(month(fecha))) return false;
+    const { desde, hasta } = punta;
+    return desde < hasta ? a < hasta && b > desde : (a < hasta || b > desde);
+  }
   /** Cabezales configurados (si no hay ninguno: «Cabezal principal» sin límite de caudal y todo el día) */
   function cabezalesCfg(P) {
     const pr = (P && P.programa) || {}, L = Array.isArray(pr.cabezales) ? pr.cabezales : [];
     const out = L.filter(c => c && typeof c === 'object').map(c => {
       const i = hhmmMin(c.inicio, 0), f = hhmmMin(c.fin, 1440), v = +c.caudalMax;
-      return { nombre: String(c.nombre || '').trim() || T_CAB_DEF, caudalMax: v > 0 ? v : 0, ini: f > i ? i : 0, fin: f > i ? f : 1440 };
+      return { nombre: String(c.nombre || '').trim() || T_CAB_DEF, caudalMax: v > 0 ? v : 0, ini: f > i ? i : 0, fin: f > i ? f : 1440, punta: puntaCfg(c.punta) };
     });
     return out.length ? out : [{ nombre: T_CAB_DEF, caudalMax: 0, ini: 0, fin: 1440 }];
   }
@@ -2201,7 +2278,7 @@
     }
     return out;
   }
-  const TXT_SUG = { manual: 'Amplía el horario de la llave manual', dividir: 'Divide el riego en dos turnos', caudal: 'Aumenta el caudal del cabezal o riega este sector en otro día' };
+  const TXT_SUG = { manual: 'Amplía el horario de la llave manual', dividir: 'Divide el riego en dos turnos', caudal: 'Aumenta el caudal del cabezal o riega este sector en otro día', punta: 'Acorta el riego, divídelo en dos turnos fuera de punta o desactiva el horario punta de este cabezal' };
   /**
    * Turnos de una semana del plan. P = proyecto (sectores, programa.cabezales/cambioMin/ajustes), prog = salida de programa(), semIdx = índice de semana.
    * opts.inicio: fecha ISO del primer día de la semana (si no, inicio de temporada + 7·semIdx).
@@ -2214,8 +2291,10 @@
     let nd = 0; const jobs = [];
     (prog || []).forEach((ps, k) => {
       const x = ps.semanas && ps.semanas[semIdx]; if (!x) return;
-      const a = aj[ps.id + '|' + semIdx], f = frecuenciaPlan(x, inicio, a); nd = Math.max(nd, f.dias || 7);
-      const t = a && isFinite(+a.tRiego) ? +a.tRiego : x.tRiego, dur = Math.round((+t || 0) * 60); if (!(dur > 0)) return;
+      // v2.39: si el plan tiene capa práctica (tiempo mínimo por riego) y el productor no ajustó la semana, se programan los riegos prácticos
+      const a = aj[ps.id + '|' + semIdx], pra = !a && x.practico ? x.practico : null;
+      const f = pra ? frecuenciaEntera({ riegos: pra.riegos, dias: pra.frec.dias, offsets: pra.frec.offsets, inicio }) : frecuenciaPlan(x, inicio, a); nd = Math.max(nd, f.dias || 7);
+      const t = a && isFinite(+a.tRiego) ? +a.tRiego : pra ? pra.tRiego : x.tRiego, dur = Math.round((+t || 0) * 60); if (!(dur > 0)) return;
       const sec = secs.find(s => s.id === ps.id) || {}, manual = sec.tipoLlave === 'manual', cab = cabezalDe(sec, cabs), vm = ventanaManual(sec);
       f.offsets.forEach(d => jobs.push({ k, sectorId: ps.id, nombre: ps.nombre || sec.nombre || ps.id, d, dur, manual, cab, caudal: caudalSector(sec), vm }));
     });
@@ -2240,8 +2319,13 @@
     const intentar = (j, d) => {
       const w = ventana(j, d); if (!w) return { r: 'dia' };
       if (j.dur > w[1] - w[0]) return { r: 'largo' };
-      for (let s = Math.ceil(w[0] / T_PASO) * T_PASO; s + j.dur <= w[1]; s += T_PASO) if (cabe(j, d, s)) return { s };
-      return { r: 'caudal' };
+      let hitPunta = false, hitCaudal = false;
+      for (let s = Math.ceil(w[0] / T_PASO) * T_PASO; s + j.dur <= w[1]; s += T_PASO) {
+        if (enPunta(j.cab.punta, fechas[d], s, s + j.dur)) { hitPunta = true; continue; }   // v2.39: horario punta eléctrico = tiempo bloqueado
+        if (cabe(j, d, s)) return { s };
+        hitCaudal = true;
+      }
+      return { r: hitPunta && !hitCaudal ? 'punta' : 'caudal' };
     };
     const orden = jobs.slice().sort((a, b) => (b.manual - a.manual) || (b.dur - a.dur) || (a.k - b.k) || (a.d - b.d));
     const bloques = [], conflictos = [], advertencias = [];
@@ -2253,18 +2337,18 @@
           if (c < 0 || c >= nd || diasSec[j.sectorId].has(c)) continue;
           const r = intentar(j, c);
           if (r.s != null) { res = r; d = c; movido = { de: fechas[j.d], a: fechas[c], deNombre: DIAS_NOMBRE[wd[j.d]], aNombre: DIAS_NOMBRE[wd[c]] }; diasSec[j.sectorId].add(c); break; }
-          if (r.r === 'caudal') causa = 'caudal';
+          if (r.r === 'caudal') causa = 'caudal'; else if (r.r === 'punta' && causa !== 'caudal') causa = 'punta';
         }
       }
       if (res.s == null) {
         const largo = causa === 'largo', dia = causa === 'dia';
         conflictos.push({ sector: j.nombre, sectorId: j.sectorId, dia: fechas[j.d], diaNombre: DIAS_NOMBRE[wd[j.d]], manual: j.manual,
-          motivo: largo ? 'El riego dura más que el horario disponible' : dia ? 'La llave manual no tiene un día habilitado cerca de este riego' : 'No hay caudal disponible en el cabezal dentro del horario permitido',
-          sugerencia: largo ? (j.manual ? TXT_SUG.manual : TXT_SUG.dividir) : dia ? TXT_SUG.manual : TXT_SUG.caudal });
+          motivo: largo ? 'El riego dura más que el horario disponible' : causa === 'punta' ? 'No cabe fuera del horario punta' : dia ? 'La llave manual no tiene un día habilitado cerca de este riego' : 'No hay caudal disponible en el cabezal dentro del horario permitido',
+          sugerencia: largo ? (j.manual ? TXT_SUG.manual : TXT_SUG.dividir) : causa === 'punta' ? TXT_SUG.punta : dia ? TXT_SUG.manual : TXT_SUG.caudal });
         return;
       }
       poner(j, d, res.s);
-      if (cabQ(j.cab) && j.caudal > cabQ(j.cab) && !advertencias.some(x => x.sectorId === j.sectorId)) advertencias.push({ sectorId: j.sectorId, sector: j.nombre, texto: `El caudal de ${j.nombre} (${String(Math.round(j.caudal * 10) / 10).replace('.', ',')} m³/h) supera el caudal máximo de ${j.cab.nombre}: solo puede regar solo.` });
+      if (cabQ(j.cab) && j.caudal > cabQ(j.cab) && !advertencias.some(x => x.sectorId === j.sectorId)) advertencias.push({ sectorId: j.sectorId, sector: j.nombre, texto: `${j.nombre} (${String(Math.round(j.caudal * 10) / 10).replace('.', ',')} m³/h; máximo de ${j.cab.nombre}: ${String(Math.round(cabQ(j.cab) * 10) / 10).replace('.', ',')} m³/h). El caudal del sector supera el del cabezal: regará con menos presión de la diseñada. Considera dividirlo en subsectores o revisar el caudal máximo.` });
       bloques.push({ sectorId: j.sectorId, nombre: j.nombre, cabezal: j.cab.nombre, iMin: res.s, fMin: res.s + j.dur, inicio: minHHMM(res.s), fin: minHHMM(res.s + j.dur), manual: j.manual, caudal: Math.round(j.caudal * 100) / 100, movido, dia: d, fecha: fechas[d], ventana: j.manual ? j.vm : null });
     });
     let maxSim = 0, picoTotal = 0; const pico = {}; cabs.forEach(c => { pico[c.nombre] = 0; });
@@ -2312,7 +2396,7 @@
     iso, ms, addDays, diffDays, doy, month, daysInMonth, rangeDays, fmtCorta, MESES, parseFecha, num, clamp, sum, mean, sd, quantile, interp,
     Ra, etoPM, etoHoraria, u2From, evapValiantzas, evapVolumen, completarDia, serieTemporada, pef,
     afBrote, iaf, kcIAF, kcNDVI, INDICES, INDICES_CLAVES, bandasIndices, calcIndices, statsIndice, interpolarIDW, etapa, ETAPAS, FENO, FENO_S, UMBRALES_GDD, GDD_METODOS, gddDia, fenologiaDia, FRIO_DEF, calorRequerido, FRIO_FUENTES, FRIO_NOTA, frioCfg, frioReq, frioAcumulado, anioFrio, brotacionVariedad, forzReqVar, gddDesdeBrotacion, etapaDesdeBrotacion, fasesVariedad, fenologiaPorVariedad, kcTabulado, valorEnFecha, sueloSector, balanceSuelo, turnoMes, reglasDefecto, pctEstrategia, kcDia, ppSistema, semanas, demanda,
-    ofertaCanalDia, ofertaPozoDia, oferta, ofertaResumen, simular, fechasTurnoCanal, calTurnosCfg, calTurnosHoras, caudalDirectoCanal, optimizar, programa, capacidad, DIAS_SEM, diaSemana, intervalosEnteros, repartirRiegos, frecuenciaEntera, frecuenciaPlan, MODOS_FRECUENCIA, MODO_FREC_DEF, r15, umbralResto, EPS_EMPATE, CRITERIOS, posNum, factorDe, intervalosDe, planillaMetodo, frecuenciaEtapaEntera, frecuenciaHtml, NOTA_FRECUENCIA,
+    ofertaCanalDia, ofertaPozoDia, oferta, ofertaResumen, simular, fechasTurnoCanal, calTurnosCfg, calTurnosHoras, caudalDirectoCanal, optimizar, programa, tiempoMinRiego, practicoDe, verificarSuelo, puntaCfg, PUNTA_MESES_DEF, capacidad, DIAS_SEM, diaSemana, intervalosEnteros, repartirRiegos, frecuenciaEntera, frecuenciaPlan, MODOS_FRECUENCIA, MODO_FREC_DEF, r15, umbralResto, EPS_EMPATE, CRITERIOS, posNum, factorDe, intervalosDe, planillaMetodo, frecuenciaEtapaEntera, frecuenciaHtml, NOTA_FRECUENCIA,
     turnos, caudalSector, caudalSectorAuto, ventanaManual, cabezalesCfg, turnosActivo, instruccionesDia, textoTurnos, csvTurnos, DIAS_NOMBRE,
     kmeans, silhouette, ckmeans1d, silueta1D, suavizarPix, estandarizar, clusterAuto, idw, zonasSectores, agruparSectores, PALETAS, colorPaleta, clasesPresentes, kMaxClases, suavizarZonas, resumenZonas, bordesZonas, gaussNorm, bilineal, remuestrearBilineal, umbralesMedias, clasificarUmbrales, sieve, puntoInteriorGrilla,
     claveCelda, mediasPorZona, etiquetasSuaves, distSegmento, distBorde, filtrarMargen, dilatarMascara, interpolarHuecos, pctNubes, apilarTemporada, zonasTemporada, rampaDivergente, diferenciaCampos, puntosMuestreo, areaAnillo, simplificarDP, vectorizarZonas, laminaZona,

@@ -92,7 +92,7 @@
         },
         reglas: E.reglasDefecto()
       },
-      programa: { modoFrecuencia: 'etcmax', modoFrec235: true, lamMaxRiego: 8, maxRiegosSemana: 7, minRiegosSemana: 1, horasDia: 20, sectoresSimultaneos: 3, aplicarOptimizacion: true },
+      programa: { modoFrecuencia: 'etcmax', modoFrec235: true, lamMaxRiego: 8, maxRiegosSemana: 7, minRiegosSemana: 1, horasDia: 20, sectoresSimultaneos: 3, aplicarOptimizacion: true, tiempoMinRiego: 1 },
       historico: []
     };
   }
