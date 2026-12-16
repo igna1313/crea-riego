@@ -39,9 +39,11 @@
     const i = sw.i, w = R.semanas[i], aj = (P.programa && P.programa.ajustes) || {};
     const sectores = R.prog.map((s, k) => {
       const x = s.semanas[i], a = aj[s.id + '|' + i], d = R.dem.sectores[k].semanas[i];
-      const riegos = a ? (+a.riegos || 0) : x.riegos, tRiego = a ? (+a.tRiego || 0) : x.tRiego;
+      const pr = !a && x.practico ? x.practico : null; // v2.39 · si el plan práctico junta riegos cortos, se informa ese (misma agua)
+      const riegos = a ? (+a.riegos || 0) : pr ? pr.riegos : x.riegos, tRiego = a ? (+a.tRiego || 0) : pr ? pr.tRiego : x.tRiego;
       const m3 = a ? riegos * tRiego * s.pp * s.area * 10 : x.m3;
-      return { id: s.id, nombre: s.nombre, variedad: s.variedad, etapa: E.ETAPAS[d.etapa] || '', riegos, tRiego, horas: riegos * tRiego, m3, mm: s.area > 0 ? m3 / (s.area * 10) : 0, ajustado: !!a, frec: E.frecuenciaPlan(x, w.inicio, a) };
+      const frec = pr ? E.frecuenciaEntera({ riegos: pr.riegos, dias: pr.frec.dias, offsets: pr.frec.offsets, inicio: w.inicio }) : E.frecuenciaPlan(x, w.inicio, a);
+      return { id: s.id, nombre: s.nombre, variedad: s.variedad, etapa: E.ETAPAS[d.etapa] || '', riegos, tRiego, horas: riegos * tRiego, m3, mm: s.area > 0 ? m3 / (s.area * 10) : 0, ajustado: !!a, frec };
     });
     const of = R.of[i] || {};
     return { i, semana: { label: w.label, inicio: w.inicio, fin: w.fin }, fueraTemporada: sw.fuera, clave: w.inicio, sectores, totalM3: sectores.reduce((a, s) => a + s.m3, 0), totalHoras: sectores.reduce((a, s) => a + s.horas, 0), ofertaM3: (of.canal || 0) + (of.pozo || 0), tranque: tranque(P, R, i) };

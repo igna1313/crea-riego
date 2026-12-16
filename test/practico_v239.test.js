@@ -58,7 +58,9 @@ assert.strictEqual(E.practicoDe({ riegos: 2, tRiego: 0.3, frec: { dias: 7, offse
   // sin ninguna agua aplicada el suelo se seca más que con el plan
   const Qn = clon(Q1); Qn.programa.ajustes = {}; R1.semanas.forEach((_, i) => R1.prog.forEach(s => { Qn.programa.ajustes[s.id + '|' + i] = { riegos: 0, tRiego: 0 }; }));
   const Vn = E.verificarSuelo(Qn, R1); assert(Vn.sectores.every((s, k) => s.hwMin <= V.sectores[k].hwMin + 1e-9));
-  assert(Vn.sectores.some((s, k) => s.hwMin < V.sectores[k].hwMin - 1), 'sin riego baja más');
+  // el suelo no baja del punto de marchitez; sin riego queda más ETc sin cubrir
+  V.sectores.concat(Vn.sectores).forEach(s => assert(s.hwMin >= s.pmp - 1e-9 && s.etcNoCubierta >= 0));
+  assert(Vn.sectores.some((s, k) => s.etcNoCubierta > V.sectores[k].etcNoCubierta + 1 || s.hwMin < V.sectores[k].hwMin - 1), 'sin riego se seca más');
 }
 
 // 6) horario punta: bloquea el horario en los meses elegidos; si no cabe, conflicto

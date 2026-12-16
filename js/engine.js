@@ -1225,17 +1225,20 @@
         (offs || []).forEach(o => { neto[addDays(w.inicio, o)] = (neto[addDays(w.inicio, o)] || 0) + t * pp * ef; });
       });
       let hw = cc, min = Infinity, fMin = null, bajo = 0, n = 0; const semanal = [];
+      const piso = posNum(su.pmpPerfil) ? Math.min(+su.pmpPerfil, cc) : 0; let enPmp = 0, noCub = 0;
       d.dias.forEach((dia, j) => {
         if (j === 0 || dia.gdd === 0 || dia.etapaFeno === 'Dormancia') hw = cc;
         else {
-          hw = Math.min(cc, hw - dia.etcAj + (neto[dia.fecha] || 0));
+          // v2.39 · el suelo no baja del punto de marchitez del perfil: lo que falta se cuenta como «ETc no cubierta»
+          const h = Math.min(cc, hw - dia.etcAj + (neto[dia.fecha] || 0));
+          if (h < piso) { noCub += piso - h; enPmp++; hw = piso; } else hw = h;
           n++; if (hw < min) { min = hw; fMin = dia.fecha; } if (hw < umbral - 1e-9) bajo++;
         }
         const wi = Math.floor(diffDays(ini, dia.fecha) / 7), w = R.semanas[wi];
         if (w && dia.fecha === w.fin) semanal.push({ i: wi, fecha: dia.fecha, hw });
       });
       if (!isFinite(min)) min = cc;
-      return { id: d.id, nombre: d.nombre, cc, umbral, umbralFuente: fuente, usaMad: !!madDef, hwMin: min, hwMinPct: cc > 0 ? min / cc * 100 : 0, fechaMin: fMin, diasBajo: bajo, dias: n, semanal };
+      return { id: d.id, nombre: d.nombre, cc, umbral, umbralFuente: fuente, usaMad: !!madDef, hwMin: min, hwMinPct: cc > 0 ? min / cc * 100 : 0, fechaMin: fMin, diasBajo: bajo, dias: n, semanal, pmp: piso, diasPmp: enPmp, etcNoCubierta: noCub };
     });
     return { sectores };
   }
