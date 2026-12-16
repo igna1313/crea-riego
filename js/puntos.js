@@ -159,6 +159,69 @@
     const n = secs.reduce((a, q) => a + q.set.puntos.length, 0); toast(`KMZ listo: ${n} puntos en ${secs.length} sector(es)`); return n;
   };
 
+  /* ---------- v2.36.2: un solo botón que genera los puntos de TODOS los sectores y descarga un único KMZ ---------- */
+  const ultN = () => { try { const v = +localStorage.getItem('crea_pm_nsec'); return v >= 1 && v <= 20 ? Math.floor(v) : 3; } catch (e) { return 3; } };
+  const archivoSeguro = t => String(t || 'finca').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9_.]+/g, '_').replace(/^[_.]+|[_.]+$/g, '') || 'finca';
+  /** Contexto de zonas vigente de un sector (fecha vigente del índice activo, zonas de temporada o CEM si es la capa activa): {ctx} | {motivo} */
+  A.ctxMuestreoSector = async function (s) {
+    if (!s.geom) return { motivo: 'sin polígono' };
+    const P = A.P;
+    if (A.temp.fuenteMapa === 'cem' && A.cemDescriptor) {
+      const cap = A.cemDescriptor(), zs = cap && A.zonasSuaves(cap, 'grupos'), si = cap ? cap.sids.indexOf(s.id) : -1;
+      if (zs && si >= 0 && zs.zonas[si] && zs.zonas[si].length) {
+        const c = (P.cem && P.cem.capas || []).find(q => q.id === cap.clave);
+        return { ctx: { sid: s.id, nombre: s.nombre, cap, zs, si, tipo: 'cem', etiqueta: c ? `Suelo · ${/cem/i.test(c.nombre) ? c.nombre : 'CEM ' + c.nombre}${c.profundidad ? ' (' + c.profundidad + ')' : ''}` : `${cap.D.nombre} · zonas del sector`, fecha: c ? (c.fecha || String(c.importado || new Date().toISOString()).slice(0, 10)) : new Date().toISOString().slice(0, 10), onPintar: () => { } } };
+      }
+      return { motivo: 'falta calcular las zonas de CEM' };
+    }
+    const ind = A.temp.indiceMapa || 'ndvi', f = A.ultimaFechaMapa && A.ultimaFechaMapa(), cap = f && A.capaActual({ fecha: f, indice: ind });
+    if (cap && cap.clave === ind) {
+      const zs = A.zonasSuaves(cap, 'grupos'), si = cap.sids.indexOf(s.id);
+      if (zs && si >= 0 && zs.zonas[si] && zs.zonas[si].length) return { ctx: { sid: s.id, nombre: s.nombre, cap, zs, si, tipo: 'fecha', etiqueta: `${cap.D.nombre} · ${f}`, fecha: f, onPintar: () => { } } };
+    }
+    if (A.sp2 && A.sp2.ctxTemporadaSector) { const c = await A.sp2.ctxTemporadaSector(s, ind); if (c) return { ctx: c }; }
+    return { motivo: 'falta calcular el índice' };
+  };
+  /** Genera (y guarda) los puntos de todos los sectores con zonas y descarga un único KMZ. opts = {n, contorno, progreso(i, total, nombre)} → {n, sectores, omitidos:[{nombre, motivo}], archivo} */
+  A.generarKMZTodos = async function (opts) {
+    opts = opts || {}; const P = A.P, n = Math.max(1, Math.min(20, Math.floor(+opts.n || 3))), sep = (A.temp.pm && A.temp.pm.sep) || 20, nums = X.numerosSector(P.sectores.map(s => s.nombre)), secs = [], omitidos = [];
+    for (let i = 0; i < P.sectores.length; i++) {
+      const s = P.sectores[i]; if (opts.progreso) opts.progreso(i, P.sectores.length, s.nombre); await new Promise(r => setTimeout(r, 0));
+      const r = await A.ctxMuestreoSector(s); if (!r.ctx) { omitidos.push({ nombre: s.nombre, motivo: r.motivo }); continue; }
+      try {
+        const ns = await A.generarMuestreo(r.ctx, { modo: 'mayor', n, sepM: sep }); A.guardarMuestreo(s.id, ns);
+        secs.push({ nombre: s.nombre, num: nums[i], color: X.COLORES_SECTOR[i % X.COLORES_SECTOR.length], geom: opts.contorno === false ? null : s.geom, set: ns });
+      } catch (e) { omitidos.push({ nombre: s.nombre, motivo: e.message }); }
+    }
+    if (opts.progreso) opts.progreso(P.sectores.length, P.sectores.length, '');
+    const out = { n: 0, sectores: secs.length, omitidos, archivo: null };
+    if (!secs.length) return out;
+    try { localStorage.setItem('crea_pm_nsec', String(n)); } catch (e) { /* sin almacenamiento */ }
+    const finca = (P.finca && P.finca.nombre) || P.nombre || 'finca', hoy = new Date().toISOString().slice(0, 10); out.archivo = `puntos_muestreo_${archivoSeguro(finca)}_${hoy}.kmz`;
+    IO.download(out.archivo, X.kmzMuestreo(secs, { nombre: `Puntos de muestreo ${finca}`, contorno: opts.contorno !== false }), 'application/vnd.google-earth.kmz');
+    out.n = secs.reduce((a, q) => a + q.set.puntos.length, 0); return out;
+  };
+  /** Control «Muestras por sector» + «Descargar KMZ de todos los sectores» (Satélite y Zonas y grupos) */
+  A.muestreoTodosUI = function (box) {
+    if (!box) return; const T = A.temp.pmt = A.temp.pmt || { n: ultN(), contorno: true, res: null };
+    const sinGeom = !A.P.sectores.some(s => s.geom), r = T.res;
+    const avisos = r ? `${r.archivo ? `<p class="small"><b>KMZ descargado:</b> ${esc(r.archivo)} · ${r.n} puntos en ${r.sectores} sector(es).</p>` : '<p class="small sol"><b>No se descargó nada:</b> ningún sector tiene zonas calculadas. Calcula un índice satelital (o importa CEM) para formar las zonas y vuelve a intentarlo.</p>'}${r.omitidos.length ? `<p class="small sol">${r.omitidos.map(o => `Sin puntos: ${esc(o.nombre)} (${esc(o.motivo)})`).join('<br>')}</p><div class="row wrap"><button class="btn sm" type="button" data-pmt="calc">Calcular índice</button></div>` : ''}` : '';
+    box.innerHTML = `<div class="pmt-caja" style="border:2px solid var(--verde,#2f6b4f);border-radius:10px;padding:10px 12px;margin:8px 0"><div class="row wrap" style="align-items:flex-end;gap:10px"><label class="fld inline"><span>Muestras por sector</span><input type="number" data-pmt="n" min="1" max="20" step="1" value="${T.n}" style="width:5.5em"></label><button class="btn primary" type="button" data-pmt="go" ${sinGeom ? 'disabled' : ''} title="Genera los puntos de muestreo de todos los sectores con zonas y descarga un solo KMZ con una carpeta por sector">Descargar KMZ de todos los sectores</button><label class="chk"><input type="checkbox" data-pmt="cont" ${T.contorno ? 'checked' : ''}><span>Incluir contorno de sectores</span></label></div><progress data-pmt="bar" value="0" max="1" hidden style="width:100%;margin-top:6px"></progress><div data-pmt="msg" class="muted small" aria-live="polite"></div><div data-pmt="res">${avisos}</div></div>`;
+    const q = k => box.querySelector(`[data-pmt="${k}"]`);
+    q('n').onchange = e => { T.n = Math.max(1, Math.min(20, Math.floor(+e.target.value || 1))); e.target.value = T.n; };
+    q('cont').onchange = e => { T.contorno = e.target.checked; };
+    const cb = q('calc'); if (cb) cb.onclick = () => { location.hash = 'satelite'; };
+    q('go').onclick = async () => {
+      const b = q('go'), bar = q('bar'), msg = q('msg'); T.n = Math.max(1, Math.min(20, Math.floor(+q('n').value || 1))); b.disabled = true; bar.hidden = false;
+      try {
+        T.res = await A.generarKMZTodos({ n: T.n, contorno: T.contorno, progreso: (i, t, nom) => { bar.max = t; bar.value = i; msg.textContent = nom ? `Generando ${nom} (${i + 1} de ${t})…` : 'Armando el KMZ…'; } });
+        if (T.res.archivo) toast(`KMZ listo: ${T.res.n} puntos en ${T.res.sectores} sector(es)`); else toast('Ningún sector tiene zonas calculadas', 'error');
+        if (A.pintarPuntosMapa) A.pintarPuntosMapa();
+      } catch (e) { console.error(e); toast('No se pudo crear el KMZ: ' + e.message, 'error'); T.res = null; }
+      if (box.isConnected) A.muestreoTodosUI(box);
+    };
+  };
+
   /* ---------- Interfaz de puntos de muestreo (panel del sector y vista Suelo) ---------- */
   A.temp.pm = A.temp.pm || { modo: 'mayor', n: 6, nz: 2, sep: 20 };
   /**

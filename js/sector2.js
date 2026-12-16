@@ -67,6 +67,12 @@
     A.spPintar();
   }
 
+  /** Contexto de zonas de temporada guardadas de un sector (para generar puntos de todos los sectores): ctx | null */
+  sp2.ctxTemporadaSector = async function (s, indice) {
+    const t = await capTemporada(s.id, indice); if (!t || t.error) return null;
+    const zs = A.zonasSuaves(t.cap, 'grupos'), si = t.cap.sids.indexOf(s.id); if (!zs || si < 0 || !zs.zonas[si] || !zs.zonas[si].length) return null;
+    return { sid: s.id, nombre: s.nombre, cap: t.cap, zs, si, tipo: 'temporada', etiqueta: `${t.cap.D ? t.cap.D.nombre : ''} · zonas de temporada (${t.fechas.length} fechas, hasta ${t.fechas[t.fechas.length - 1]})`, fecha: t.fechas[t.fechas.length - 1], onPintar: () => { } };
+  };
   /** Zonas que se muestran / exportan ahora: de la fecha elegida o de temporada. {cap, zs, g, si, tipo, fechas} | {error} | null */
   sp2.zonasActuales = async function () {
     const st = S(), s = A.spSector(); if (!st || !s) return null;

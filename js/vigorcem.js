@@ -145,7 +145,8 @@
       const hayGeom = P.sectores.some(s => s.geom);
       el.innerHTML = cab('Vigor + CEM · zonas y sectores parecidos', 'Un solo lugar para agrupar con el vigor (índice satelital) y el suelo (CEM) a la vez: zonas por píxel dentro de cada sector o en todo el campo y, además, sectores completos que se parecen para regarlos como grupo. El número de zonas lo decide el coeficiente silueta; puedes fijarlo a mano.',
         '<a class="btn sm" href="#suelo">Suelo · CEM y zonas</a><a class="btn sm" href="#satelite">Satélite e índices</a><a class="btn sm" href="#agrupar">Agrupar sectores</a>') +
-        '<div data-out="vc-estado"></div><div data-out="vc-ctrl"></div><div data-out="vc-zonas"></div><div data-out="vc-sim"></div><div data-out="vc-pm"></div>';
+        '<div data-out="vc-estado"></div><div data-out="vc-ctrl"></div><div data-out="vc-zonas"></div><div data-out="vc-sim"></div><div data-out="vc-pmt"></div><div data-out="vc-pm"></div>';
+      { const t = $('[data-out="vc-pmt"]', el); if (t && A.muestreoTodosUI) { if (!t.firstChild) t.innerHTML = '<div class="card"><h3>Puntos de muestreo de todos los sectores</h3><div data-in="pmt"></div></div>'; A.muestreoTodosUI(t.querySelector('[data-in="pmt"]')); } }
       if (!hayGeom) { $('[data-out="vc-estado"]', el).innerHTML = card('', `<div class="vacio">${ico('sectores', 'xl')}<h3>Primero dibuja los sectores</h3><p>Las zonas se forman dentro de los sectores. Dibújalos en la pestaña <a href="#campo">Polígonos</a> o impórtalos con un KMZ.</p></div>`); return; }
       if (todasCapas().length && !P.cem.grilla && A.construirCEM) { $('[data-out="vc-estado"]', el).innerHTML = '<div class="map-load">Calculando la grilla de suelo de 10 m…</div>'; A.construirCEM().then(() => { if (tok.n === mi && A.vista === 'vigorcem') this.render(el); }).catch(e => { console.error(e); toast('No se pudo calcular la grilla de CEM: ' + e.message, 'error'); }); return; }
       this.estado(el, mi);
