@@ -1,0 +1,8 @@
+/* CREA RIEGO v2.36 · Zonas sin dato (rayado gris) y botones de KMZ */
+.sin-dato { fill: url(#crea-rayado) !important; fill-opacity: 1 !important; pointer-events: none; }
+.rayado { display: inline-block; width: 14px; height: 14px; border: 1px solid #6b7280; border-radius: 2px; vertical-align: -2px; margin-right: 4px; background: repeating-linear-gradient(45deg, #e5e7eb 0 3px, #6b7280 3px 5px); }
+.cob-sector { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.cob-sector .chip { font-variant-numeric: tabular-nums; }
+.kmz-fila { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+.pc-g i.rayado, .leyenda-sindato i.rayado { display: inline-block !important; width: 14px !important; height: 14px !important; min-width: 14px; border: 1px solid #6b7280; border-radius: 2px; background: repeating-linear-gradient(45deg, #e5e7eb 0 3px, #6b7280 3px 5px) !important; }
+.kmz-fila .btn { white-space: normal; height: auto; min-height: 32px; line-height: 1.25; }

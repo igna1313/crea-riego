@@ -30,6 +30,8 @@ jobs:
         run: python3 -m py_compile scripts/actualizar_clima.py scripts/validar_frio.py && echo "py ok"
       - name: Actualización automática de Sentinel-2 (v2.10)
         run: node test/auto.test.js
+      - name: Mosaico de escenas, relleno y KMZ de puntos (v2.36)
+        run: node test/mosaico_v236.test.js
       - name: Pronóstico en el programa (v2.25)
         run: node test/pronostico.test.js
       - name: Comparar fincas o temporadas (v2.26)

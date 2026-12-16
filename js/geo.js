@@ -81,12 +81,12 @@
     capas.base = { 'Satélite': sat, 'Mapa calles': osm };
     capas.sectores = L.featureGroup().addTo(map);
     capas.ndvi = L.layerGroup(); capas.clusters = L.layerGroup(); capas.cem = L.layerGroup(); capas.zonas = L.layerGroup();
-    capas.etiquetas = L.layerGroup(); capas.bordes = L.layerGroup();
+    capas.etiquetas = L.layerGroup(); capas.bordes = L.layerGroup(); capas.sindato = L.layerGroup();
     // Puntos de muestreo y de referencia (calicatas): capas que el usuario puede ocultar; el estado se recuerda mientras la app está abierta
     const tmp = (root.APP && root.APP.temp) || {}; capas.muestreo = L.layerGroup(); capas.refs = L.layerGroup();
     if (tmp.verPM !== false) capas.muestreo.addTo(map); if (tmp.verRef !== false) capas.refs.addTo(map);
     map.on('overlayadd overlayremove', e => { const T = (root.APP && root.APP.temp); if (!T) return; if (e.layer === capas.muestreo) T.verPM = e.type === 'overlayadd'; if (e.layer === capas.refs) T.verRef = e.type === 'overlayadd'; });
-    capas.control = L.control.layers(capas.base, { 'Etiquetas': etiquetas, 'Sectores': capas.sectores, 'Índice (píxeles)': capas.ndvi, 'Clusters de vigor': capas.clusters, 'CEM suelo': capas.cem, 'Zonas de manejo': capas.zonas, 'Puntos de muestreo': capas.muestreo, 'Puntos de referencia (calicatas)': capas.refs }, { collapsed: true }).addTo(map);
+    capas.control = L.control.layers(capas.base, { 'Etiquetas': etiquetas, 'Sectores': capas.sectores, 'Índice (píxeles)': capas.ndvi, 'Clusters de vigor': capas.clusters, 'CEM suelo': capas.cem, 'Zonas de manejo': capas.zonas, 'Sin dato (rayado gris)': capas.sindato, 'Puntos de muestreo': capas.muestreo, 'Puntos de referencia (calicatas)': capas.refs }, { collapsed: true }).addTo(map);
     L.control.scale({ imperial: false }).addTo(map);
     try { map.pm.setLang('es'); } catch (e) { }
     map.pm.addControls({ position: 'topleft', drawMarker: false, drawCircleMarker: false, drawPolyline: false, drawCircle: false, drawText: false, drawRectangle: true, drawPolygon: true, editMode: true, dragMode: false, cutPolygon: false, removalMode: true, rotateMode: false });
@@ -136,6 +136,51 @@
     if (!map) return; const lyr = capas[nombre]; lyr.clearLayers();
     (imgs || []).forEach(im => L.imageOverlay(im.url, im.bounds, { opacity: 1, interactive: false, className: 'img-zonas', zIndex: z ?? -2 }).addTo(lyr));
     if (mostrar) { if (excl) Object.keys(capas).forEach(k => { if (['ndvi', 'clusters', 'zonas'].includes(k) && k !== nombre) map.removeLayer(capas[k]); }); lyr.addTo(map); } else map.removeLayer(lyr);
+  }
+  /* ---------- Zonas sin dato (v2.36) ----------
+   * Celdas de 10 m dentro del sector que el mapa guardado no tiene (nube, sombra, borde de escena o del barrido de la órbita). El margen interior (m.margen)
+   * no cuenta como «sin dato»: esos píxeles se excluyeron a propósito. Función pura salvo por el proyector (necesita proj4). */
+  function celdasSinDato(m, sectores) {
+    const out = { porSector: {}, total: 0, sin: 0 }; if (!m || !m.pix || !m.pix.length) return out;
+    const pr = projector(m.epsg), res = m.res || 10, h = res / 2, E = root.Engine, key = (x, y) => Math.round((x - h) / res) + '_' + Math.round((y - h) / res), con = {};
+    m.pix.forEach(p => { const sid = m.sids[p[4]]; (con[sid] = con[sid] || new Set()).add(key(p[0], p[1])); });
+    (sectores || []).forEach(sc => {
+      const set = con[sc.id]; if (!set || !sc.geom) return;
+      const rings = anillos(sc.geom).map(r => r.map(([lo, la]) => pr.fwd(lo, la))), bb = bbDeAnillos(rings), B = (m.margen && m.margen[sc.id]) || 0, celdas = []; let total = 0;
+      for (let y = Math.floor(bb[1] / res) * res + h; y <= bb[3]; y += res) for (let x = Math.floor(bb[0] / res) * res + h; x <= bb[2]; x += res) {
+        if (!dentroGeom(x, y, rings)) continue; if (B > 0 && E && E.distBorde(x, y, rings) < B) continue;
+        total++; if (!set.has(key(x, y))) celdas.push([x, y]);
+      }
+      out.porSector[sc.id] = { celdas, total, sin: celdas.length }; out.total += total; out.sin += celdas.length;
+    });
+    return out;
+  }
+  let hatchListo = false;
+  function ensureRayado() {
+    if (hatchListo || typeof document === 'undefined' || document.getElementById('crea-defs')) { hatchListo = true; return; }
+    const d = document.createElement('div'); d.innerHTML = '<svg id="crea-defs" width="0" height="0" style="position:absolute" aria-hidden="true"><defs><pattern id="crea-rayado" patternUnits="userSpaceOnUse" width="7" height="7" patternTransform="rotate(45)"><rect width="7" height="7" fill="#e5e7eb" fill-opacity="0.55"/><line x1="0" y1="0" x2="0" y2="7" stroke="#6b7280" stroke-width="2.4"/></pattern></defs></svg>';
+    document.body.appendChild(d.firstChild); hatchListo = true;
+  }
+  /** Dibuja en `grupo` (L.layerGroup) un polígono con rayado gris por sector sobre las celdas sin dato (celdas contiguas de una fila se unen). Devuelve {sin, total} */
+  function dibujarSinDato(grupo, m, sectores) {
+    grupo.clearLayers(); if (!root.L || !m) return { sin: 0, total: 0 };
+    ensureRayado(); const r = celdasSinDato(m, sectores), pr = projector(m.epsg), res = m.res || 10, h = res / 2, rend = L.svg({ padding: 0.3 });
+    Object.keys(r.porSector).forEach(sid => {
+      const celdas = r.porSector[sid].celdas; if (!celdas.length) return;
+      const filas = new Map(); celdas.forEach(([x, y]) => { const k = y; if (!filas.has(k)) filas.set(k, []); filas.get(k).push(x); });
+      const anil = [];
+      filas.forEach((xs, y) => { xs.sort((a, b) => a - b); let i = 0; while (i < xs.length) { let j = i; while (j + 1 < xs.length && Math.abs(xs[j + 1] - xs[j] - res) < 1e-6) j++; const a = xs[i] - h - 0.3, b = xs[j] + h + 0.3, e = h + 0.3; anil.push([[a, y - e], [b, y - e], [b, y + e], [a, y + e]].map(([X, Y]) => { const [lo, la] = pr.inv(X, Y); return [la, lo]; })); i = j + 1; } });
+      L.polygon(anil, { renderer: rend, className: 'sin-dato', stroke: false, smoothFactor: 0, noClip: true, fillColor: '#9ca3af', fillOpacity: 0.7, fillRule: 'nonzero', interactive: false }).addTo(grupo);
+    });
+    return { sin: r.sin, total: r.total };
+  }
+  /** Capa «Sin dato» del mapa principal: m = mapa guardado de la fecha mostrada (o null para quitarla). Devuelve el número de celdas sin dato */
+  function capaSinDato(m, sectores) {
+    if (!map || !capas.sindato) return 0; const lyr = capas.sindato;
+    if (!m) { lyr.clearLayers(); map.removeLayer(lyr); return 0; }
+    let r; try { r = dibujarSinDato(lyr, m, sectores); } catch (e) { console.warn('sin dato', e); lyr.clearLayers(); return 0; }
+    if (r.sin && map.hasLayer(capas.sectores)) lyr.addTo(map); if (capas.sectores.bringToFront) capas.sectores.bringToFront();
+    if (!r.sin) map.removeLayer(lyr); return r.sin;
   }
   /** Líneas finas sobre bordes de píxel (contornos de zonas): segs = [[x1, y1, x2, y2]] en el CRS epsg */
   async function capaLineas(nombre, segs, epsg, mostrar) {
@@ -218,6 +263,11 @@
     const b = bboxGeoms(sectores.filter(s => s.geom).map(s => s.geom));
     return { type: 'Polygon', coordinates: [[[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]], [b[0], b[1]]]] };
   }
+  /** ¿La caja bb [x0,y0,x1,y1] (lon/lat) queda cubierta por la unión de las cajas? (5 puntos de muestra: esquinas y centro) */
+  function cubreUnion(cajas, bb) {
+    const pts = [[bb[0], bb[1]], [bb[2], bb[1]], [bb[0], bb[3]], [bb[2], bb[3]], [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2]];
+    return pts.every(([x, y]) => cajas.some(c => c && c[0] <= x && c[1] <= y && c[2] >= x && c[3] >= y));
+  }
   async function buscarEscenas(sectores, desde, hasta, nubes, prov) {
     const S = STAC[prov] || STAC['earth-search'];
     const area = geomCampo(sectores);
@@ -243,10 +293,21 @@
       const it = { id: f.id, fecha, nubes: p['eo:cloud_cover'], epsg, cubre, baseline: p['s2:processing_baseline'], offsetAplicado: p['earthsearch:boa_offset_applied'] === true, tile: p['s2:mgrs_tile'] || p['mgrs:utm_zone'] + (p['mgrs:latitude_band'] || '') + (p['mgrs:grid_square'] || ''), proveedor: prov, assets: {} };
       Object.entries(S.bandas).forEach(([b, k]) => { if (f.assets[k]) it.assets[b] = { href: f.assets[k].href, 'raster:bands': f.assets[k]['raster:bands'] }; });
       it.assets.red = it.assets.B04; it.assets.nir = it.assets.B08; it.assets.scl = it.assets.SCL;
-      const prev = porFecha.get(fecha);
-      if (!prev || (it.cubre && !prev.cubre) || (it.cubre === prev.cubre && it.nubes < prev.nubes)) porFecha.set(fecha, it);
+      it.bbox = f.bbox || null; it.sinDatoPct = p['s2:nodata_pixel_percentage'];
+      if (!porFecha.has(fecha)) porFecha.set(fecha, []); porFecha.get(fecha).push(it);
     });
-    return [...porFecha.values()].sort((a, b) => b.fecha.localeCompare(a.fecha));
+    // v2.36: todas las escenas de la misma fecha (tiles vecinos o solapados) se combinan: la principal es la que cubre todo el campo (o la de menos nubes) y el resto va en .mosaico
+    const salida = [];
+    porFecha.forEach(lista => {
+      lista.sort((a, b) => (b.cubre ? 1 : 0) - (a.cubre ? 1 : 0) || (a.sinDatoPct || 0) - (b.sinDatoPct || 0) || a.nubes - b.nubes);
+      const pri = lista[0], otras = lista.slice(1).filter(o => o.epsg && o.id !== pri.id && !(o.tile && o.tile === pri.tile));
+      if (otras.length) {
+        pri.mosaico = otras; pri.mosaico.forEach(o => { delete o.mosaico; });
+        if (!pri.cubre) pri.cubre = cubreUnion(lista.map(o => o.bbox), bb);   // el campo puede quedar repartido entre varias escenas
+      }
+      salida.push(pri);
+    });
+    return salida.sort((a, b) => b.fecha.localeCompare(a.fecha));
   }
   let pcToken = null, pcTokenT = 0;
   async function firmar(href, prov) {
@@ -274,7 +335,7 @@
     const W = img.getWidth(), H = img.getHeight();
     const x0 = Math.max(0, Math.floor((bbox[0] - ox) / rx)), x1 = Math.min(W, Math.ceil((bbox[2] - ox) / rx));
     const y0 = Math.max(0, Math.floor((bbox[3] - oy) / ry)), y1 = Math.min(H, Math.ceil((bbox[1] - oy) / ry));
-    if (x1 <= x0 || y1 <= y0) throw new Error('El campo queda fuera de la imagen');
+    if (x1 <= x0 || y1 <= y0) { const er = new Error('El campo queda fuera de la imagen'); er.fuera = true; throw er; }
     const data = await img.readRasters({ window: [x0, y0, x1, y1], samples: [0], interleave: true });
     return { data, x0, y0, w: x1 - x0, h: y1 - y0, ox, oy, rx, ry };
   }
@@ -290,39 +351,105 @@
     const d = root.Engine.dilatarMascara(m, scl.w, scl.h, dilatar);
     return (x, y) => { const i = Math.floor((x - scl.ox) / scl.rx) - scl.x0, j = Math.floor((y - scl.oy) / scl.ry) - scl.y0; return !(i >= 0 && j >= 0 && i < scl.w && j < scl.h) || d[j * scl.w + i] === 1; };
   }
-  /** % de nubes dentro del polígono de UN sector leyendo solo la banda SCL (20 m, ventana del sector). Devuelve {pct, total} o null si la escena no trae SCL */
-  async function nubesSectorEscena(esc, sector, dilatar) {
-    if (!esc.assets || !esc.assets.SCL || !sector.geom) return null;
-    if (!root.GeoTIFF) await IO.loadScript(IO.CDN.geotiff);
-    await ensureProj4();
-    const pr = projector(esc.epsg), rings = anillos(sector.geom).map(r => r.map(([lo, la]) => pr.fwd(lo, la)));
-    let bb = [Infinity, Infinity, -Infinity, -Infinity]; rings.forEach(r => r.forEach(([x, y]) => { bb = [Math.min(bb[0], x), Math.min(bb[1], y), Math.max(bb[2], x), Math.max(bb[3], y)]; }));
-    const v = await leerVentana(await firmar(esc.assets.SCL.href, esc.proveedor), [bb[0] - 40, bb[1] - 40, bb[2] + 40, bb[3] + 40]), mk = mascaraNubes(v, dilatar);
-    let total = 0, nub = 0;
-    for (let x = Math.floor(bb[0] / 10) * 10 + 5; x <= bb[2]; x += 10) for (let y = Math.floor(bb[1] / 10) * 10 + 5; y <= bb[3]; y += 10) { if (!dentroGeom(x, y, rings)) continue; total++; if (mk(x, y)) nub++; }
-    return total ? { pct: nub / total * 100, total } : null;
+  /** v2.36: clase de un punto según SCL: 0 = válido, 1 = nube/sombra (con la dilatación), 2 = sin dato (fuera de la ventana o de la escena: SCL 0). Misma máscara que mascaraNubes */
+  function claseSCL(scl, dilatar) {
+    const m = new Uint8Array(scl.w * scl.h); for (let i = 0; i < m.length; i++) m[i] = SCL_DESCARTE.includes(scl.data[i]) ? 1 : 0;
+    const d = root.Engine.dilatarMascara(m, scl.w, scl.h, dilatar);
+    return (x, y) => { const i = Math.floor((x - scl.ox) / scl.rx) - scl.x0, j = Math.floor((y - scl.oy) / scl.ry) - scl.y0; if (!(i >= 0 && j >= 0 && i < scl.w && j < scl.h)) return 2; const k = j * scl.w + i; return scl.data[k] === 0 ? 2 : d[k] === 1 ? 1 : 0; };
   }
-  /** % de nubes (SCL) de VARIOS sectores leyendo una sola ventana de la banda SCL. Devuelve {porSector:{sid:{total, nubes}}} o null si la escena no trae SCL (v2.10, revisión automática) */
+
+  /* ---------- Mosaico de escenas de la misma fecha (v2.36) ----------
+   * Un sector puede quedar repartido entre tiles vecinos (19JBG / 19JCG / 19JBF…, y 18J al oeste de 72° O) o caer en el borde del barrido de la órbita
+   * (píxeles sin dato). Antes solo se leía UNA escena por fecha, así que lo que ella no cubría salía vacío. Ahora cada píxel de 10 m se toma de la primera
+   * escena de la fecha donde es válido (prefiere válido sobre nube y nube sobre sin dato). La rejilla es la de la escena principal. */
+  const RES = 10;
+  const rejillaDe = (secs, bb) => { // centros de píxel de 10 m dentro de los sectores (de norte a sur, de oeste a este)
+    const pts = [], x0 = Math.floor(bb[0] / RES) * RES + RES / 2, y1 = Math.floor(bb[3] / RES) * RES + RES / 2;
+    for (let y = y1; y <= y1 && y >= bb[1]; y -= RES) for (let x = x0; x <= bb[2]; x += RES) {
+      for (let k = 0; k < secs.length; k++) { const q = secs[k]; if (x < q.bb[0] || x > q.bb[2] || y < q.bb[1] || y > q.bb[3]) continue; if (dentroGeom(x, y, q.rings)) { pts.push({ x, y, s: q }); break; } }
+    }
+    return pts;
+  };
+  const bbDeAnillos = rings => { let b = [Infinity, Infinity, -Infinity, -Infinity]; rings.forEach(r => r.forEach(([x, y]) => { b = [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)]; })); return b; };
+  /** Caja (x min, y min, x max, y max) en el CRS de la escena g de una lista de puntos [lon, lat], con margen m */
+  function cajaEn(pg, llPts, m) { let b = [Infinity, Infinity, -Infinity, -Infinity]; llPts.forEach(([lo, la]) => { const [x, y] = pg.fwd(lo, la); b = [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)]; }); return [b[0] - m, b[1] - m, b[2] + m, b[3] + m]; }
+  const puntosLL = secsLL => { const o = []; secsLL.forEach(s => s.ll.forEach(r => r.forEach(p => o.push(p)))); return o; };
+  /** Abre las bandas de una escena para los puntos [lon,lat] dados. Devuelve null si la escena no llega a esa zona. Lanza si faltan B04/B08 por un error de red. */
+  async function abrirEscena(g, llPts, bandas, dilatar, pr0, progreso, req) {
+    req = req || ['B04', 'B08'];
+    const pg = projector(g.epsg), bb = cajaEn(pg, llPts, 40), v = {}, hechas = { n: 0 };
+    const lista = bandas.concat(g.assets.SCL ? ['SCL'] : []).filter(b => g.assets[b]);
+    if (req.some(b => !g.assets[b])) throw new Error('La escena no trae las bandas roja e infrarroja');
+    let fuera = false, errRed = null;
+    await Promise.all(lista.map(async b => {
+      try { v[b] = await leerVentana(await firmar(g.assets[b].href, g.proveedor), bb); }
+      catch (e) { if (req.includes(b)) { if (e.fuera) fuera = true; else errRed = errRed || e; } v[b] = null; }
+      hechas.n++; progreso && progreso(lista.length);
+    }));
+    if (errRed) throw errRed; if (fuera || req.some(b => !v[b])) return null;
+    const esc = {}; bandas.forEach(b => { if (g.assets[b]) esc[b] = escalaBanda(g.assets[b], g.baseline, g.offsetAplicado); });
+    return { g, v, esc, nombres: bandas.filter(b => g.assets[b]), mk: v.SCL ? claseSCL(v.SCL, dilatar) : null, conv: g.epsg === pr0.epsg ? null : (x, y) => { const [lo, la] = pr0.inv(x, y); return pg.fwd(lo, la); } };
+  }
+  /** Valor de un punto (x, y del CRS de la rejilla) en una escena abierta: número 1 = nube, 2 = sin dato, o el objeto de índices si es válido */
+  function pixelEscena(sc, x, y, claves, E, refl) {
+    let xs = x, ys = y; if (sc.conv) { const c = sc.conv(x, y); xs = c[0]; ys = c[1]; }
+    if (sc.mk) { const k = sc.mk(xs, ys); if (k) return k; }
+    for (const b of sc.nombres) {
+      const w = sc.v[b]; if (!w) { refl[b] = NaN; continue; }
+      const dn = muestra(w, xs, ys);
+      if (!dn) { if (b === 'B04' || b === 'B08') return 2; refl[b] = NaN; continue; }
+      refl[b] = dn * sc.esc[b].scale + sc.esc[b].offset;
+    }
+    const ind = E.calcIndices(refl, claves); return isFinite(ind.ndvi) ? ind : 2;
+  }
+  /** Pone en cada escena abierta del grupo un nombre de proyección común: pr0.epsg */
+  function proyectorBase(epsg) { const p = projector(epsg); return { fwd: p.fwd, inv: p.inv, epsg }; }
+  /** Abre todas las escenas de un grupo (principal + mosaico). Las que no llegan a la zona se omiten; si todas fallan por red se lanza el primer error */
+  async function abrirGrupo(esc, llPts, bandas, dilatar, pr0, progreso, req, soloConBanda) {
+    const grupo = [esc].concat(esc.mosaico || []).filter(g => !soloConBanda || (g.assets && g.assets[soloConBanda])), ab = [], errs = []; let hechas = 0, total = 0;
+    grupo.forEach(g => { total += bandas.filter(b => g.assets[b]).length + (g.assets.SCL ? 1 : 0); });
+    const prog = progreso && (() => { hechas++; progreso(hechas, total); });
+    await Promise.all(grupo.map(async g => { try { const a = await abrirEscena(g, llPts, bandas, dilatar, pr0, prog, req); if (a) ab.push(a); } catch (e) { errs.push(e); } }));
+    ab.sort((a, b) => grupo.indexOf(a.g) - grupo.indexOf(b.g));
+    if (!ab.length && errs.length && errs.some(e => !e.fuera)) throw errs.find(e => !e.fuera);
+    return ab;
+  }
+  /** Escenas vecinas en el tiempo (≤ dias) para rellenar píxeles sin dato, de la más cercana a la más lejana (a igual distancia, la de menos nubes) */
+  function vecinasRelleno(escenas, fecha, dias, max) {
+    dias = dias == null ? 10 : dias; const t0 = Date.parse(fecha);
+    return (escenas || []).filter(e => e.fecha !== fecha && Math.abs(Date.parse(e.fecha) - t0) / 864e5 <= dias && (e.nubes == null || e.nubes <= 70))
+      .sort((a, b) => Math.abs(Date.parse(a.fecha) - t0) - Math.abs(Date.parse(b.fecha) - t0) || (a.nubes || 0) - (b.nubes || 0)).slice(0, max || 3);
+  }
+  /** % de nubes dentro del polígono de UN sector leyendo solo la banda SCL (20 m, ventana del sector). Devuelve {pct, total, nubes, sinDato} o null si la escena no trae SCL.
+   *  pct = % no utilizable (nube o sin dato) tras combinar todas las escenas de la fecha */
+  async function nubesSectorEscena(esc, sector, dilatar) {
+    if (!sector.geom) return null;
+    const r = await nubesSectoresEscena(esc, [sector], dilatar); if (!r) return null; const q = r.porSector[sector.id];
+    return q && q.total ? { pct: (q.nubes + q.sinDato) / q.total * 100, total: q.total, nubes: q.nubes, sinDato: q.sinDato } : null;
+  }
+  /** % de nubes (SCL) de VARIOS sectores leyendo una sola ventana de la banda SCL por escena de la fecha. Un píxel solo cuenta como nube / sin dato si NINGUNA escena de la fecha lo ve válido.
+   *  Devuelve {porSector:{sid:{total, nubes, sinDato}}} o null si la escena no trae SCL (v2.10, revisión automática) */
   async function nubesSectoresEscena(esc, sectores, dilatar) {
-    const secs = sectores.filter(s => s.geom); if (!esc.assets || !esc.assets.SCL || !secs.length) return null;
+    const secs0 = sectores.filter(s => s.geom); if (!secs0.length || !(esc.assets && esc.assets.SCL) && !(esc.mosaico || []).some(g => g.assets && g.assets.SCL)) return null;
     if (!root.GeoTIFF) await IO.loadScript(IO.CDN.geotiff);
     await ensureProj4();
-    const pr = projector(esc.epsg), L = secs.map(s => ({ id: s.id, rings: anillos(s.geom).map(r => r.map(([lo, la]) => pr.fwd(lo, la))) }));
-    const bbDe = rings => { let b = [Infinity, Infinity, -Infinity, -Infinity]; rings.forEach(r => r.forEach(([x, y]) => { b = [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)]; })); return b; };
-    L.forEach(q => q.bb = bbDe(q.rings));
-    const bb = [Math.min(...L.map(q => q.bb[0])), Math.min(...L.map(q => q.bb[1])), Math.max(...L.map(q => q.bb[2])), Math.max(...L.map(q => q.bb[3]))];
-    const v = await leerVentana(await firmar(esc.assets.SCL.href, esc.proveedor), [bb[0] - 40, bb[1] - 40, bb[2] + 40, bb[3] + 40]), mk = mascaraNubes(v, dilatar), porSector = {};
-    L.forEach(q => {
-      let total = 0, nubes = 0;
-      for (let x = Math.floor(q.bb[0] / 10) * 10 + 5; x <= q.bb[2]; x += 10) for (let y = Math.floor(q.bb[1] / 10) * 10 + 5; y <= q.bb[3]; y += 10) { if (!dentroGeom(x, y, q.rings)) continue; total++; if (mk(x, y)) nubes++; }
-      porSector[q.id] = { total, nubes };
+    const pr0 = proyectorBase(esc.epsg), secsLL = secs0.map(s => ({ id: s.id, ll: anillos(s.geom) }));
+    const secs = secsLL.map(s => ({ id: s.id, rings: s.ll.map(r => r.map(([lo, la]) => pr0.fwd(lo, la))) })); secs.forEach(q => q.bb = bbDeAnillos(q.rings));
+    const bb = [Math.min(...secs.map(q => q.bb[0])), Math.min(...secs.map(q => q.bb[1])), Math.max(...secs.map(q => q.bb[2])), Math.max(...secs.map(q => q.bb[3]))];
+    const ab = await abrirGrupo(esc, puntosLL(secsLL), [], dilatar, pr0, null, ['SCL'], 'SCL'), porSector = {};
+    secs.forEach(q => { porSector[q.id] = { total: 0, nubes: 0, sinDato: 0 }; });
+    rejillaDe(secs, bb).forEach(p => {
+      const ps = porSector[p.s.id]; ps.total++; let mejor = 2;
+      for (const sc of ab) { const k = sc.mk(...(sc.conv ? sc.conv(p.x, p.y) : [p.x, p.y])); if (k < mejor) mejor = k; if (!mejor) break; }
+      if (mejor === 1) ps.nubes++; else if (mejor === 2) ps.sinDato++;
     });
     return { porSector };
   }
   /**
-   * Índices espectrales por píxel (10 m) para todos los sectores en una escena Sentinel-2 L2A.
+   * Índices espectrales por píxel (10 m) para todos los sectores en una escena Sentinel-2 L2A (con el mosaico de las escenas de la misma fecha: esc.mosaico).
    * claves: índices a calcular (ver Engine.INDICES). Las bandas de 20 m se toman del píxel que contiene al de 10 m.
-   * Devuelve {fecha, epsg, res, claves, pix:[{x,y,v (NDVI),sid,ind:{clave:valor}}], porSector:{sid:{vals,total,nubes,ind:{clave:[valores]}}}}
+   * opts.rellenoEscenas: escenas (con su mosaico) de otras fechas ≤ N días para rellenar lo que sigue sin dato por nubes; cada píxel rellenado queda marcado con la fecha (p.f).
+   * Devuelve {fecha, epsg, res, claves, pix:[{x,y,v (NDVI),sid,ind:{clave:valor},f?}], porSector:{sid:{vals,total,nubes,sinDato,rellenados,relleno:{fecha:n},ind:{clave:[valores]}}}}
    */
   async function indicesEscena(esc, sectores, claves, progreso, opts) {
     const E = root.Engine; opts = opts || {}; const margenM = Math.max(0, +opts.margenM || 0), dilatar = Math.max(0, Math.min(2, Math.round(+opts.dilatar || 0)));
@@ -330,58 +457,54 @@
     if (!claves.includes('ndvi')) claves.unshift('ndvi');
     if (!root.GeoTIFF) await IO.loadScript(IO.CDN.geotiff);
     await ensureProj4();
-    const pr = projector(esc.epsg);
-    const secs = sectores.filter(s => s.geom).map(s => ({ id: s.id, rings: anillos(s.geom).map(r => r.map(([lo, la]) => pr.fwd(lo, la))) }));
-    if (!secs.length) throw new Error('No hay sectores dibujados');
-    let bb = [Infinity, Infinity, -Infinity, -Infinity];
-    secs.forEach(s => s.rings.forEach(r => r.forEach(([x, y]) => { bb = [Math.min(bb[0], x), Math.min(bb[1], y), Math.max(bb[2], x), Math.max(bb[3], y)]; })));
-    bb = [bb[0] - 40, bb[1] - 40, bb[2] + 40, bb[3] + 40];
-    const nombres = E.bandasIndices(claves).filter(b => esc.assets[b]);
-    const faltan = E.bandasIndices(claves).filter(b => !esc.assets[b]);
+    const pr0 = proyectorBase(esc.epsg);
+    const secsLL = sectores.filter(s => s.geom).map(s => ({ id: s.id, ll: anillos(s.geom) }));
+    if (!secsLL.length) throw new Error('No hay sectores dibujados');
+    const secs = secsLL.map(s => ({ id: s.id, rings: s.ll.map(r => r.map(([lo, la]) => pr0.fwd(lo, la))) })); secs.forEach(q => q.bb = bbDeAnillos(q.rings));
+    const bb = [Math.min(...secs.map(q => q.bb[0])), Math.min(...secs.map(q => q.bb[1])), Math.max(...secs.map(q => q.bb[2])), Math.max(...secs.map(q => q.bb[3]))];
+    const bandas = E.bandasIndices(claves), faltan = bandas.filter(b => !esc.assets[b]);
     if (faltan.includes('B04') || faltan.includes('B08')) throw new Error('La escena no trae las bandas roja e infrarroja');
-    const leer = nombres.concat(esc.assets.SCL ? ['SCL'] : []);
-    let hechas = 0;
-    progreso && progreso(`Leyendo ${leer.length} bandas…`);
-    const ventanas = {};
-    await Promise.all(leer.map(async b => {
-      try { ventanas[b] = await leerVentana(await firmar(esc.assets[b].href, esc.proveedor), bb); }
-      catch (e) { if (b === 'B04' || b === 'B08') throw e; ventanas[b] = null; }
-      hechas++; progreso && progreso(`Bandas leídas: ${hechas} de ${leer.length}`);
-    }));
-    const esc_ = {}; nombres.forEach(b => esc_[b] = escalaBanda(esc.assets[b], esc.baseline, esc.offsetAplicado));
-    const ref = ventanas.B04, scl = ventanas.SCL;
-    const pix = [], porSector = {}, cands = {};
-    secs.forEach(s => { porSector[s.id] = { vals: [], total: 0, nubes: 0, borde: 0, ind: {} }; cands[s.id] = []; claves.forEach(k => porSector[s.id].ind[k] = []); });
-    const mascara = scl ? mascaraNubes(scl, dilatar) : null;
-    const refl = {};
-    for (let j = 0; j < ref.h; j++) for (let i = 0; i < ref.w; i++) {
-      const x = ref.ox + (ref.x0 + i + 0.5) * ref.rx, y = ref.oy + (ref.y0 + j + 0.5) * ref.ry;
-      const s = secs.find(q => dentroGeom(x, y, q.rings)); if (!s) continue;
-      const ps = porSector[s.id]; ps.total++;
-      if (mascara && mascara(x, y)) { ps.nubes++; continue; }
-      let ok = true;
-      for (const b of nombres) {
-        const w = ventanas[b]; if (!w) { refl[b] = NaN; continue; }
-        const dn = b === 'B04' ? ref.data[j * ref.w + i] : muestra(w, x, y);
-        if (!dn) { if (b === 'B04' || b === 'B08') { ok = false; break; } refl[b] = NaN; continue; }
-        refl[b] = dn * esc_[b].scale + esc_[b].offset;
+    progreso && progreso('Leyendo bandas…');
+    const ab = await abrirGrupo(esc, puntosLL(secsLL), bandas, dilatar, pr0, (h, t) => progreso && progreso(`Bandas leídas: ${h} de ${t}`));
+    if (!ab.length) throw new Error('El campo queda fuera de la imagen');
+    const porSector = {}, cands = {}, refl = {}, pend = [], usos = {};
+    secs.forEach(s => { porSector[s.id] = { vals: [], total: 0, nubes: 0, sinDato: 0, borde: 0, rellenados: 0, relleno: {}, ind: {} }; cands[s.id] = []; claves.forEach(k => porSector[s.id].ind[k] = []); });
+    const evaluar = (lista, p) => { let nube = false; for (const sc of lista) { const r = pixelEscena(sc, p.x, p.y, claves, E, refl); if (typeof r === 'object') return { ind: r, sc }; if (r === 1) nube = true; } return { falla: nube ? 1 : 2 }; };
+    rejillaDe(secs, bb).forEach(p => {
+      const ps = porSector[p.s.id]; ps.total++;
+      const r = evaluar(ab, p);
+      if (r.falla) { if (r.falla === 1) ps.nubes++; else ps.sinDato++; pend.push({ p, k: r.falla }); return; }
+      usos[r.sc.g.id] = (usos[r.sc.g.id] || 0) + 1;
+      cands[p.s.id].push({ x: p.x, y: p.y, ind: r.ind, d: margenM > 0 ? E.distBorde(p.x, p.y, p.s.rings) : Infinity });
+    });
+    // relleno con la fecha despejada más cercana (≤ N días) para lo que sigue sin dato
+    let rellenadas = 0;
+    if (pend.length && opts.rellenoEscenas && opts.rellenoEscenas.length) {
+      let falt = pend.slice();
+      for (const eg of opts.rellenoEscenas) {
+        if (!falt.length) break;
+        let ab2; try { ab2 = await abrirGrupo(eg, falt.map(q => pr0.inv(q.p.x, q.p.y)), bandas, dilatar, pr0); } catch (e) { console.warn('relleno', eg.fecha, e.message); continue; }
+        const sigue = [];
+        falt.forEach(q => {
+          const r = evaluar(ab2, q.p); if (r.falla) { sigue.push(q); return; }
+          const ps = porSector[q.p.s.id]; if (q.k === 1) ps.nubes--; else ps.sinDato--; ps.rellenados++; ps.relleno[eg.fecha] = (ps.relleno[eg.fecha] || 0) + 1; rellenadas++;
+          cands[q.p.s.id].push({ x: q.p.x, y: q.p.y, ind: r.ind, f: eg.fecha, d: margenM > 0 ? E.distBorde(q.p.x, q.p.y, q.p.s.rings) : Infinity });
+        });
+        falt = sigue;
       }
-      if (!ok) continue;
-      const ind = E.calcIndices(refl, claves);
-      if (!isFinite(ind.ndvi)) continue;
-      cands[s.id].push({ x, y, ind, d: margenM > 0 ? E.distBorde(x, y, s.rings) : Infinity });
     }
     // margen interior: se excluyen los píxeles a menos de B m del borde del polígono (si quedarían < 10, se usa el sector completo y se avisa)
+    const pix = [];
     secs.forEach(s => {
       const ps = porSector[s.id], f = E.filtrarMargen(cands[s.id], margenM, 10);
       ps.margen = { B: f.B, sinMargen: f.sinMargen, pedido: margenM }; ps.borde = f.excluidos;
       f.sel.forEach(c => {
-        const p = { x: c.x, y: c.y, v: +c.ind.ndvi.toFixed(4), sid: s.id, ind: {} };
+        const p = { x: c.x, y: c.y, v: +c.ind.ndvi.toFixed(4), sid: s.id, ind: {} }; if (c.f) p.f = c.f;
         claves.forEach(k => { const v = c.ind[k]; p.ind[k] = isFinite(v) ? +v.toFixed(4) : null; if (isFinite(v)) ps.ind[k].push(v); });
         pix.push(p); ps.vals.push(c.ind.ndvi);
       });
     });
-    return { fecha: esc.fecha, epsg: esc.epsg, res: Math.abs(ref.rx), claves, faltan, pix, porSector, opciones: { margenM, dilatar } };
+    return { fecha: esc.fecha, epsg: esc.epsg, res: RES, claves, faltan, pix, porSector, escenasUsadas: Object.keys(usos), opciones: { margenM, dilatar, relleno: !!(opts.rellenoEscenas && opts.rellenoEscenas.length) } };
   }
   /** Solo NDVI (compatibilidad) */
   function ndviEscena(esc, sectores, progreso) { return indicesEscena(esc, sectores, ['ndvi'], progreso); }
@@ -480,5 +603,5 @@
     return { fecha: op.fecha, epsg: epsgOut, res: resM, pix, porSector };
   }
 
-  root.Geo = { ordenarEtiquetas, capa: n => capas[n], LIB, STAC, areaHa, anillos, dentro, dentroGeom, bboxGeoms, centroide, ensureProj4, projector, epsgUTM, ensureLeaflet, pmActivo, initMap, dibujarSectores, editarSector, terminarEdicion, encuadrar, irA, capaPixeles, capaImagenes, capaLineas, capaPuntos, mostrarCapa, etiquetasSectores, rellenoSectores, buscarLugar, leerPoligonos, buscarEscenas, ndviEscena, indicesEscena, nubesSectorEscena, nubesSectoresEscena, ndviDesdeArchivo, grillaSectores, puntosDesdeRaster, colorVariedad, get map() { return map; } };
+  root.Geo = { ordenarEtiquetas, capa: n => capas[n], LIB, STAC, areaHa, anillos, dentro, dentroGeom, bboxGeoms, centroide, ensureProj4, projector, epsgUTM, ensureLeaflet, pmActivo, initMap, dibujarSectores, editarSector, terminarEdicion, encuadrar, irA, capaPixeles, capaImagenes, capaLineas, capaPuntos, mostrarCapa, etiquetasSectores, rellenoSectores, buscarLugar, leerPoligonos, buscarEscenas, celdasSinDato, dibujarSinDato, capaSinDato, cubreUnion, vecinasRelleno, claseSCL, rejillaDe, ndviEscena, indicesEscena, nubesSectorEscena, nubesSectoresEscena, ndviDesdeArchivo, grillaSectores, puntosDesdeRaster, colorVariedad, get map() { return map; } };
 })(window);

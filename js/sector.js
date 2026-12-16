@@ -89,7 +89,7 @@
       L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, crossOrigin: 'anonymous', attribution: 'Imágenes © Esri' }).addTo(S.mapa);
       S.mapa.fitBounds([[g[1], g[0]], [g[3], g[2]]], { padding: [12, 12], animate: false });
       L.geoJSON({ type: 'Feature', geometry: s.geom }, { style: { color: '#FFD166', weight: 2.5, fill: false }, interactive: false }).addTo(S.mapa);
-      S.lyr = L.layerGroup().addTo(S.mapa); S.lyrP = L.layerGroup().addTo(S.mapa);
+      S.lyr = L.layerGroup().addTo(S.mapa); S.lyrH = L.layerGroup().addTo(S.mapa); S.lyrP = L.layerGroup().addTo(S.mapa);
       S.mapa.on('click', clicMini);
       setTimeout(() => S.mapa && S.mapa.invalidateSize(), 120);
     } catch (e) { console.error(e); $('#sp-mapa').innerHTML = '<div class="map-load error">No se pudo cargar el mapa. Revisa tu conexión.</div>'; }
@@ -113,7 +113,7 @@
     const m = S.fecha && P.ndvi.mapas[S.fecha], ok = m && secCubre(m, s.id);
     const cemCs = A.cemCapasSector(s.id);
     if (cemCs.length && (S.fuente === 'cem' || !ok)) { S.fuente = 'cem'; return pintarCEM(s, tk, cemCs, ok); }
-    if (S.lyr) S.lyr.clearLayers(); if (S.lyrP) S.lyrP.clearLayers(); S.cur = null; S.leyenda = null;
+    if (S.lyr) S.lyr.clearLayers(); if (S.lyrH) S.lyrH.clearLayers(); if (S.lyrP) S.lyrP.clearLayers(); S.cur = null; S.leyenda = null;
     const kcH = $('#sp-hkc'); if (kcH) kcH.textContent = '';
     if (!ok) { $('#sp-ctrl').innerHTML = ''; $('#sp-ley').innerHTML = ''; stubMuestreo(s, fechasCalc(s.id).length ? 'Elige una fecha calculada (en el selector o en la lista de fechas) para tener zonas.' : 'Este sector aún no tiene imágenes calculadas, así que no hay zonas donde ubicar los puntos.'); $('#sp-res').innerHTML = `<div class="aviso agua small">${ fechasCalc(s.id).length ? 'Elige una fecha calculada abajo para ver el mapa de zonas.' : 'Este sector aún no tiene mapas. Elige una fecha de la lista y toca <b>Calcular</b>: se descargan las bandas Sentinel-2 del sector y se agrupan por silueta.'}</div>`; return; }
     const idx = ['ndvi'].concat(E.INDICES_CLAVES.filter(k => k !== 'ndvi' && m.ind && m.ind[k]));
@@ -149,13 +149,18 @@
       ley = `<b>${esc(D.nombre)}</b><span>${n0(lo, 2)}</span><i style="background:linear-gradient(90deg,${gs})"></i><span>${n0(hi, 2)}</span>`;
       S.leyenda = { titulo: `${D.nombre} · ${S.fecha}`, grad: gr, lo, hi };
     }
+    // v2.36: zonas sin dato (rayado gris) y cobertura del sector en esta fecha
+    let hu = null; if (S.lyrH && S.modo !== 'dif') { try { hu = Geo.dibujarSinDato(S.lyrH, m, [s]); } catch (er) { console.warn('sin dato', er); } }
+    if (hu && hu.sin) ley += ` <span class="pc-g leyenda-sindato"><i class="rayado"></i>Sin dato: nube/borde de escena</span>`;
     $('#sp-ley').innerHTML = ley;
+    const cb = m.cob && m.cob[s.id], cobPct = hu && hu.total ? (hu.total - hu.sin) / hu.total * 100 : null;
+    const avisoCob = cobPct == null ? '' : `<span class="cob-sector"><span class="chip ${cobPct >= 90 ? 'verde' : cobPct >= 60 ? 'sol' : 'coral'} sm" title="Parte del sector (sin el margen interior) que tiene dato del índice en esta fecha">Cobertura del sector: ${n0(cobPct, 0)} %</span>${cb && cb.r ? `<span class="muted small">relleno con fecha ${esc((cb.f || []).join(', '))} (${n0(cb.r, 0)} píxeles)</span>` : ''}${m.mos ? `<span class="muted small">mosaico de ${m.mos} escenas</span>` : ''}</span>`;
     const e = A.entradaSerie(s.id, S.fecha), dom = e && e.ndviDom != null ? e : null, kcDom = dom ? A.kcDeNDVI(dom.ndviDom) : null;
     if (kcH && kcDom != null) kcH.innerHTML = ` · Kc←NDVI <b>${n0(kcDom, 2)}</b>`;
     const gm = S.modo === 'zonas' && g && S.zmodo === 'fecha' ? g : (S.modo === 'zonas' ? g : (x && x.grupos));
     const mg = m.margen && m.margen[s.id], mp = m.margenPedido;
     const avisoMargen = mp > 0 ? (mg > 0 ? `<span class="muted small">Margen interior: ${n0(mg, 0)} m del borde excluidos.</span>` : `<span class="aviso sol small">Con margen de ${n0(mp, 0)} m quedaban menos de 10 píxeles: se usó el sector completo, sin margen.</span>`) : '';
-    $('#sp-res').innerHTML = `${filas}<div class="sp-sil"><div class="row wrap">${A.selectorK(s)}${e && e.nubesPct != null ? `<span class="muted small">Nubes en el sector: ${n0(e.nubesPct, 0)} %${e.nubosa ? ' · imagen nublada' : ''}${m.dilat != null ? ` · nubes dilatadas ${m.dilat} px` : ''}</span>` : ''}${avisoMargen}</div>
+    $('#sp-res').innerHTML = `${filas}<div class="sp-sil"><div class="row wrap">${A.selectorK(s)}${e && e.nubesPct != null ? `<span class="muted small">Nubes en el sector: ${n0(e.nubesPct, 0)} %${e.nubosa ? ' · imagen nublada' : ''}${m.dilat != null ? ` · nubes dilatadas ${m.dilat} px` : ''}</span>` : ''}${avisoMargen}${avisoCob}</div>
       ${gm && S.modo === 'zonas' ? `<p class="small">${A.textoSil(gm)}</p><div class="sil-wrap">${A.silSvg(gm)}</div>` : (x && x.grupos && S.modo !== 'dif' ? `<p class="small">${A.textoSil(x.grupos)}</p><div class="sil-wrap">${A.silSvg(x.grupos)}</div>` : '')}
       ${dom ? `<div class="sp-kc"><b>Kc ← NDVI</b>: grupo dominante (Z${dom.dominante + 1}, ${n0(dom.clusters[dom.dominante].areaHa, 2)} ha) con NDVI ${n0(dom.ndviDom, 3)} ⇒ Kc <b>${n0(kcDom, 2)}</b> <span class="muted small">(${s.metodoKc === 'ndvi' ? 'método de Kc de este sector' : 'método de Kc del sector: ' + esc(s.metodoKc || 'tabla') + '; el NDVI no entra al cálculo'})</span></div>` : ''}</div>`;
     A.enlazarK($('#sp-res'), () => { S.cambio = true; pintar(); pintarFechas(); });
@@ -166,7 +171,7 @@
   A.cemCapasSector = sid => ((A.P.cem && A.P.cem.capas) || []).filter(c => A.P.cem.grilla && A.P.cem.grilla.vals[c.id] && A.P.cem.porSector[sid] && A.P.cem.porSector[sid][c.id]);
   /** Panel del sector con una capa de CEM: zonas por silueta (suavizadas, color de la paleta según la media), valores, tabla de zonas y curva de silueta */
   async function pintarCEM(s, tk, cs, hayMapa) {
-    const P = A.P; if (S.lyr) S.lyr.clearLayers(); if (S.lyrP) S.lyrP.clearLayers(); S.cur = null; S.leyenda = null;
+    const P = A.P; if (S.lyr) S.lyr.clearLayers(); if (S.lyrH) S.lyrH.clearLayers(); if (S.lyrP) S.lyrP.clearLayers(); S.cur = null; S.leyenda = null;
     const kcH = $('#sp-hkc'); if (kcH) kcH.textContent = '';
     if (!cs.some(c => c.id === S.cemId)) S.cemId = cs[0].id;
     if (S.modo === 'dif') S.modo = 'zonas';
@@ -287,7 +292,7 @@
     prog(3, 'conectando con la imagen…'); const t0 = performance.now();
     try {
       const sectores = S.solo ? [s] : A.P.sectores;
-      const res = await Geo.indicesEscena(r.esc, sectores, A.P.ndvi.indicesSel || ['ndvi'], t => { const mm = /(\d+) de (\d+)/.exec(t); prog(mm ? 8 + +mm[1] / +mm[2] * 72 : 6, t); }, A.opcionesCalc());
+      const res = await Geo.indicesEscena(r.esc, sectores, A.P.ndvi.indicesSel || ['ndvi'], t => { const mm = /(\d+) de (\d+)/.exec(t); prog(mm ? 8 + +mm[1] / +mm[2] * 72 : 6, t); }, A.opcionesCalcFecha(fecha, S.escenas));
       prog(88, 'agrupando por silueta (k-medias óptimo)…'); await new Promise(r_ => setTimeout(r_, 15));
       const d = res.porSector[s.id];
       if (!d || d.vals.length < 3) { S.nublada = S.nublada || {}; S.nublada[fecha] = d && d.total ? d.nubes / d.total * 100 : 100; toast(`${fecha}: el sector no tiene píxeles sin nubes (${n0(S.nublada[fecha], 0)} % cubierto). Prueba otra fecha.`, 'error'); }

@@ -50,7 +50,7 @@ async function precalcularFinca(L, P, hoy, opts) {
     let r; try { r = await calcularEscena(L, P, e, cfg, dil, margenM); } catch (er) { console.warn('precalcular', e.id, er.message); continue; }
     if (r.estado !== 'ok' && r.estado !== 'nublada') continue;
     if (r.estado === 'ok' && !r.res) continue;
-    out.push({ id: e.id, fecha: e.fecha, estado: r.estado, json: JSON.stringify({ k: e.id, v: { estado: r.estado, pct: r.pct, res: r.res, firmas: r.firmas, umbral: cfg.umbral, dil, fecha: e.fecha, calculado: new Date().toISOString() } }) });
+    out.push({ id: e.id, fecha: e.fecha, estado: r.estado, json: JSON.stringify({ k: e.id, v: { estado: r.estado, pct: r.pct, res: r.res, firmas: r.firmas, umbral: cfg.umbral, dil, mos: Auto.MOSAICO_V, fecha: e.fecha, calculado: new Date().toISOString() } }) });
   }
   return out;
 }

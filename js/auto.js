@@ -6,7 +6,7 @@
  * Las funciones puras (sin DOM) se exportan para las pruebas de Node. */
 (function (root) {
   'use strict';
-  const UMBRAL_DEF = 20, MIN_PIX = 3, CADA_MS = 6 * 3600 * 1000, INICIO_MMDD = '07-01';
+  const UMBRAL_DEF = 20, MIN_PIX = 3, MAX_SIN_DATO = 0.5, RELLENO_DIAS = 10, MOSAICO_V = 1, CADA_MS = 6 * 3600 * 1000, INICIO_MMDD = '07-01';
   const iso = d => (d || new Date()).toISOString().slice(0, 10);
 
   /* ---------- Funciones puras ---------- */
@@ -26,9 +26,14 @@
    *  porSector: {sid:{total, nubes}} (píxeles de 10 m dentro del sector y cuántos son nube/sombra según SCL) */
   function evaluarNubes(porSector, umbral, minPix) {
     minPix = minPix == null ? MIN_PIX : minPix; let total = 0, nubes = 0; const sids = [];
-    Object.keys(porSector || {}).forEach(id => { const q = porSector[id]; if (!q || !(q.total > 0)) return; total += q.total; nubes += q.nubes; if (q.total - q.nubes >= minPix) sids.push(id); });
+    // v2.36: los píxeles SIN DATO (borde de escena / del barrido de la órbita) no son nubes: no entran al % de nubes, y un sector con más de la mitad sin dato en todas las escenas de la fecha no se calcula (saldría casi vacío)
+    Object.keys(porSector || {}).forEach(id => { const q = porSector[id]; if (!q || !(q.total > 0)) return; const sd = q.sinDato || 0; if (sd / q.total > MAX_SIN_DATO) return; total += q.total - sd; nubes += q.nubes; if (q.total - sd - q.nubes >= minPix) sids.push(id); });
     const pct = total ? nubes / total * 100 : 100;
     return { pct, sids, aceptada: total > 0 && pct <= umbral && sids.length > 0 };
+  }
+  /** v2.36: fechas de los mapas guardados (Sentinel-2 con escena conocida) que se calcularon con una sola escena, sin registro de cobertura (m.cob): se recalculan una vez con el mosaico */
+  function mapasSinMosaico(P) {
+    const mp = (P.ndvi && P.ndvi.mapas) || {}; return Object.keys(mp).filter(f => { const m = mp[f]; return m && !m.cob && m.escena && m.escena.id && /^Sentinel/.test(m.fuente || ''); }).sort().reverse();
   }
   /** Escenas que hay que mirar, de la más reciente a la más antigua: sin revisar, con error (se reintenta) o «nublada» con un % menor al umbral actual (se subió el umbral) */
   function pendientes(escenas, au, umbral) {
@@ -106,7 +111,7 @@
   }
   const conteo = au => { const c = { ok: 0, nublada: 0, error: 0, fuera: 0 }; Object.values((au && au.revisadas) || {}).forEach(v => { if (c[v] != null) c[v]++; }); return c; };
 
-  const API = { inicioTemporada, inicioTempAnterior, compactarEntrada, compactarAnteriores, compactarSiHaceFalta, resumenTemporadas, estimarHistorial, etiquetaTemporada, LIM_COMPACTAR, LIM_NUBE, LIM_LLENO, config, evaluarNubes, pendientes, firmaGeom, sectoresFaltantes, aplicarGeometrias, ultimaImagen, tamanoBytes, conteo, UMBRAL_DEF, MIN_PIX };
+  const API = { inicioTemporada, inicioTempAnterior, compactarEntrada, compactarAnteriores, compactarSiHaceFalta, resumenTemporadas, estimarHistorial, etiquetaTemporada, LIM_COMPACTAR, LIM_NUBE, LIM_LLENO, config, evaluarNubes, MAX_SIN_DATO, RELLENO_DIAS, MOSAICO_V, mapasSinMosaico, pendientes, firmaGeom, sectoresFaltantes, aplicarGeometrias, ultimaImagen, tamanoBytes, conteo, UMBRAL_DEF, MIN_PIX };
   if (typeof module !== 'undefined' && module.exports) { module.exports = API; return; }
   root.Auto = API;
 
@@ -115,7 +120,7 @@
   const { $, $$, esc, n0, toast, ico } = A;
   const T = A.temp.auto = { corriendo: false, hechas: 0, total: 0, rerun: false, error: null, reint: 0, lleno: false, t0: 0, revisadas: 0 };
   const pausa = ms => new Promise(r => setTimeout(r, ms));
-  let precal = {}, consumidas = [];   // resultados del precálculo en la nube leídos en esta pasada / ya incorporados (se borran de la nube al guardar)
+  let precal = {}, consumidas = [], todasEsc = [];   // resultados del precálculo en la nube leídos en esta pasada / ya incorporados (se borran de la nube al guardar)
   let tPasada = null, tGeom = null, tReint = null, cadena = Promise.resolve(), intervalo = null;
   /** v2.22: en una finca nueva (sin imágenes ni escenas revisadas) la primera búsqueda se confirma con el usuario */
   const esNueva = (P, au) => au.confirmado === undefined && !Object.keys(au.revisadas || {}).length && !Object.values(P.ndvi.porSector || {}).some(r => (r.serie || []).length);
@@ -129,12 +134,13 @@
   }
 
   /** Revisa una escena: lee las nubes de los sectores sin dato, calcula si está despejada y guarda la serie */
-  async function procesar(P, esc_, cfg, dil) {
-    const faltan = sectoresFaltantes(P, esc_.fecha);
+  async function procesar(P, esc_, cfg, dil, todas, forzar) {
+    const faltan = forzar ? (P.sectores || []).filter(s => s.geom) : sectoresFaltantes(P, esc_.fecha);
     if (!faltan.length) { marcar(P, esc_, 'ok', null); return 'ok'; }
-    if (esc_.cubre === false) { marcar(P, esc_, 'fuera', esc_.nubes); return 'fuera'; }
+    if (esc_.cubre === false && !forzar) { marcar(P, esc_, 'fuera', esc_.nubes); return 'fuera'; }
     let sids, pct, res;
-    const pc = precal[esc_.id];   // v2.32 (C3): ya calculada por GitHub Actions con el mismo algoritmo
+    const opc = A.opcionesCalc(); if (opc.relleno && todas) opc.rellenoEscenas = Geo.vecinasRelleno(todas, esc_.fecha, RELLENO_DIAS, 3);
+    const pc = !forzar && !opc.relleno && precal[esc_.id] && precal[esc_.id].mos === MOSAICO_V ? precal[esc_.id] : null;   // v2.32 (C3): ya calculada por GitHub Actions con el mismo algoritmo (v2.36: solo si usó el mosaico de la fecha y sin relleno)
     if (pc && pc.umbral === cfg.umbral && pc.estado === 'nublada') { marcar(P, esc_, 'nublada', pc.pct); consumidas.push(pc); return 'nublada'; }
     if (pc && pc.estado === 'ok' && pc.res && pc.res.porSector && pc.firmas && (pc.dil == null || pc.dil === dil)) {
       const ok = faltan.filter(s => pc.res.porSector[s.id] && pc.firmas[s.id] === firmaGeom(s.geom)).map(s => s.id);   // solo sectores cuya geometría no cambió
@@ -145,16 +151,17 @@
       if (nub) { const ev = evaluarNubes(nub.porSector, cfg.umbral, MIN_PIX); pct = ev.pct; if (!ev.aceptada) { marcar(P, esc_, 'nublada', pct); return 'nublada'; } sids = new Set(ev.sids); }
       else { pct = esc_.nubes; if (pct > cfg.umbral) { marcar(P, esc_, 'nublada', pct); return 'nublada'; } sids = new Set(faltan.map(s => s.id)); }
     } catch (e) { console.warn('auto SCL', esc_.fecha, e.message); return 'error'; }
-    if (!res) try { res = await Geo.indicesEscena(esc_, faltan.filter(s => sids.has(s.id)), P.ndvi.indicesSel || E.INDICES_CLAVES, null, A.opcionesCalc()); }
+    if (!res) try { res = await Geo.indicesEscena(esc_, faltan.filter(s => sids.has(s.id)), P.ndvi.indicesSel || E.INDICES_CLAVES, null, opc); }
     catch (e) { console.warn('auto índices', esc_.fecha, e.message); return 'error'; }
     return exclusivo(async () => {
       if (A.P !== P) return 'abortada';
-      const quedan = new Set(sectoresFaltantes(P, esc_.fecha).map(s => s.id)); // si mientras tanto otra pasada o persona lo guardó, no se duplica
+      const quedan = forzar ? new Set(faltan.map(s => s.id)) : new Set(sectoresFaltantes(P, esc_.fecha).map(s => s.id)); // si mientras tanto otra pasada o persona lo guardó, no se duplica
       Object.keys(res.porSector).forEach(id => { if (!quedan.has(id)) delete res.porSector[id]; });
       res.pix = res.pix.filter(p => quedan.has(p.sid));
       if (Object.keys(res.porSector).length) {
         A.registrarNDVI(res, 'Sentinel-2', { auto: true });
         const mp = P.ndvi.mapas[res.fecha]; if (mp) mp.escena = { id: esc_.id, tile: esc_.tile, nubes: esc_.nubes };
+        if (forzar) marcar(P, esc_, 'ok', pct);
       }
       marcar(P, esc_, 'ok', pct); await pausa(20); return 'ok';
     });
@@ -189,6 +196,7 @@
       const escenas = await Geo.buscarEscenas(secs, cfg.desde, iso(), 100, P.ndvi.proveedor || 'earth-search');
       if (A.P !== P) return;
       const dil = A.opcionesCalc().dilatar;
+      todasEsc = escenas;
       let cola = pendientes(escenas, au, cfg.umbral); T.total = cola.length; ui();
       precal = {}; consumidas = [];
       if (cola.length && au.precalcular && window.Auth && Auth.leerPrecalculo) precal = await Auth.leerPrecalculo(P.id);   // silencioso: sin reglas nuevas o sin datos devuelve {}
@@ -198,9 +206,10 @@
         const obrero = async () => {
           while (q.length && A.P === P && au.activo !== false) {
             const e = q.shift(); let r;
-            try { r = await procesar(P, e, cfg, dil); } catch (er) { console.warn('auto', er); r = 'error'; }
+            try { r = await procesar(P, e, cfg, dil, todasEsc, e.forzar === true); } catch (er) { console.warn('auto', er); r = 'error'; }
             if (r === 'abortada' || A.P !== P) return;
             if (r === 'error') { errores.push(e); marcar(P, e, 'error', null); }
+            if (e.forzar && r !== 'ok' && r !== 'error') { const mm = P.ndvi.mapas && P.ndvi.mapas[e.fecha]; if (mm && !mm.cob) mm.cob = {}; }   // no se vuelve a intentar en cada pasada
             T.hechas++; ui();
             if (r === 'ok') { A.cambio(); } else A.guardarLuego();
             if (++T.revisadas % 6 === 0 || r === 'ok' && !q.length) { espacio(P); if (T.lleno) { q.length = 0; return; } }
@@ -212,6 +221,8 @@
       };
       espacio(P); if (T.lleno) cola = [];
       let errores = await correr(cola);
+      // v2.36: los mapas guardados sin registro de cobertura se recalculan UNA vez con el mosaico de la fecha (solo los 4 mapas que se conservan)
+      if (!T.lleno && A.P === P) { const rehacer = mapasSinMosaico(P).map(f => escenas.find(x => x.fecha === f)).filter(Boolean).map(e => Object.assign({}, e, { forzar: true })); if (rehacer.length) { T.total += rehacer.length; ui(); errores = errores.concat(await correr(rehacer)); } }
       if (errores.length && A.P === P) { await pausa(15000); T.total += errores.length; errores = await correr(errores); } // un segundo intento tras una espera
       hayError = errores.length > 0;
       if (A.P === P) { espacio(P); au.ultimaRevision = new Date().toISOString(); A.guardarLuego(); }

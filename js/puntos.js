@@ -1,6 +1,6 @@
 /* CREA RIEGO · Puntos de muestreo (por sector y fecha, guardados en el proyecto) y puntos de referencia / calicatas.
  * Cálculo en js/muestreo.js. Aquí: guardado en P.muestreo / P.puntosRef, pines con número en el mapa principal y en el del sector,
- * tabla, comparación con calicatas y exportación (CSV, Excel, GPX, KML). */
+ * tabla, comparación con calicatas y exportación (CSV, Excel, GPX, KML, KMZ). */
 (function (root) {
   'use strict';
   const A = root.APP, Geo = root.Geo, IO = root.IO, X = root.Exportar, M = root.Muestreo;
@@ -139,6 +139,26 @@
     else if (tipo === 'kml') IO.download(nom + '.kml', A.kmlPuntos(pts, `Puntos de muestreo ${s.nombre}`), 'application/vnd.google-earth.kml+xml');
   };
 
+  /* ---------- KMZ de puntos de muestreo (v2.36): para usar en Map Marker / Google Earth mientras tanto ---------- */
+  /** Conjunto que se exporta de un sector: el pedido (activo en pantalla), si no el que está visible en el mapa, si no el más reciente. Los conjuntos antiguos (sin regenerar) no se exportan */
+  A.setParaKMZ = (sid, preferId) => {
+    const sets = (ML()[sid] || []).filter(x => !esAntiguo(x) && x.puntos && x.puntos.length);
+    return sets.find(x => x.id === preferId) || sets.find(x => x.ver) || sets.slice().sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)))[0] || null;
+  };
+  /** Arma los sectores para el KMZ. sid = un sector, o null = todos los que tengan puntos. Los números de sector (S3) salen de todos los sectores del proyecto, así son iguales en ambos botones */
+  A.sectoresKMZ = (sid, preferId, contorno) => {
+    const todos = A.P.sectores, nums = X.numerosSector(todos.map(s => s.nombre));
+    return todos.map((s, i) => ({ s, i })).filter(({ s }) => !sid || s.id === sid).map(({ s, i }) => ({ nombre: s.nombre, num: nums[i], color: X.COLORES_SECTOR[i % X.COLORES_SECTOR.length], geom: contorno === false ? null : s.geom, set: A.setParaKMZ(s.id, s.id === sid ? preferId : null) })).filter(q => q.set);
+  };
+  A.descargarKMZ = (sid, preferId) => {
+    const st = A.temp.pm || {}, secs = A.sectoresKMZ(sid, preferId, st.contorno);
+    if (!secs.length) { toast('No hay puntos de muestreo para exportar. Genera los puntos primero.', 'error'); return 0; }
+    const nombre = sid ? `Puntos de muestreo ${secs[0].nombre}` : `Puntos de muestreo ${(A.P.finca && A.P.finca.nombre) || A.P.nombre || 'todos los sectores'}`;
+    const arch = sid ? `puntos_muestreo_${slug(secs[0].nombre)}_${secs[0].set.fecha}.kmz` : `puntos_muestreo_todos_los_sectores_${new Date().toISOString().slice(0, 10)}.kmz`;
+    IO.download(arch, X.kmzMuestreo(secs, { nombre, contorno: st.contorno !== false }), 'application/vnd.google-earth.kmz');
+    const n = secs.reduce((a, q) => a + q.set.puntos.length, 0); toast(`KMZ listo: ${n} puntos en ${secs.length} sector(es)`); return n;
+  };
+
   /* ---------- Interfaz de puntos de muestreo (panel del sector y vista Suelo) ---------- */
   A.temp.pm = A.temp.pm || { modo: 'mayor', n: 6, nz: 2, sep: 20 };
   /**
@@ -161,6 +181,7 @@
     box.innerHTML = `<p class="muted small">Por defecto los puntos van <b>todos en la zona de mayor superficie</b> del sector (la que decide el riego), dentro de su mancha contigua más grande, agrupados, en puntos interiores y con valor cercano a la mediana de la zona; si no caben con la separación pedida se reduce hasta 10 m y se avisa. Los conjuntos creados con versiones anteriores se regeneran solos así. Las otras opciones, que solo rigen si las eliges tú: <b>Repartir por todas las zonas</b> (los puntos se reparten entre las zonas según su superficie, mínimo 1 por zona si alcanzan, cada uno en la mancha mayor de su zona) o <b>Por zona</b> (1–5 en cada zona).</p>
       <div class="row wrap"><label class="fld inline"><span>Cantidad</span><select data-pm="modo"><option value="mayor" ${st.modo === 'mayor' ? 'selected' : ''}>En la zona de mayor área</option><option value="total" ${st.modo === 'total' ? 'selected' : ''}>Repartir por todas las zonas</option><option value="zona" ${st.modo === 'zona' ? 'selected' : ''}>Por zona</option></select></label><label class="fld inline"><span>${st.modo === 'zona' ? 'Puntos por zona (1–5)' : st.modo === 'mayor' ? 'Puntos en la zona mayor (1–20)' : 'Puntos en el sector (1–20)'}</span>${nIn}</label><label class="fld inline"><span>Separación mínima (m)</span><input type="number" data-pm="sep" min="5" max="300" step="5" value="${st.sep}"></label><button class="btn sm primary" data-pm="gen" ${ctx ? '' : 'disabled'}>${set ? 'Generar de nuevo' : 'Generar puntos'}</button></div>
       ${ctx ? `<p class="muted small">Zonas: ${esc(ctx.etiqueta)}.</p>` : '<p class="muted small">Necesita zonas en pantalla para este sector (calcula el índice o importa CEM).</p>'}
+      <div class="kmz-fila"><button class="btn sm primary" type="button" data-kmz="sec" ${A.setParaKMZ(sid, st.act) ? '' : 'disabled'} title="KMZ con los puntos de este sector (nombres S&lt;sector&gt;-P&lt;n&gt;) para abrir en Map Marker o Google Earth">Descargar KMZ de puntos de muestreo</button><button class="btn sm" type="button" data-kmz="todos" ${A.sectoresKMZ(null).length ? '' : 'disabled'} title="Un solo KMZ con una carpeta por sector">Descargar KMZ · Todos los sectores</button><label class="chk"><input type="checkbox" data-kmz-cont ${st.contorno !== false ? 'checked' : ''}><span>Incluir el contorno del sector</span></label></div>
       ${sets.length ? `<div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Guardados en este sector</th><th>Fecha</th><th>Puntos</th><th>En el mapa</th><th></th></tr></thead><tbody>${sets.map(x => `<tr class="${x.id === st.act ? 'sel' : ''}" data-set="${esc(x.id)}"><td>${esc(x.etiqueta)}</td><td>${esc(x.fecha)}</td><td>${x.puntos.length} (${etqModo(x)}, ≥ ${(x.info && x.info.sepUsadaM) || x.sepM} m)${esAntiguo(x) ? ' · <span class="sol">antiguo: se regenera en la zona de mayor área</span>' : ''}</td><td><input type="checkbox" data-pver="${esc(x.id)}" ${x.ver ? 'checked' : ''}></td><td><span class="ed-acc"><button class="icon-btn" data-pedit="${esc(x.id)}" title="Editar nombre del conjunto" aria-label="Editar conjunto de puntos">${A.ico('editar')}</button><button class="icon-btn" data-pdel="${esc(x.id)}" title="Eliminar conjunto" aria-label="Eliminar conjunto de puntos">${A.ico('basura')}</button></span></td></tr>`).join('')}</tbody></table></div>` : ''}
       ${tabla}`;
     const rd = () => A.muestreoUI(box, ctx, sector);
@@ -181,6 +202,8 @@
     $$('[data-pped]', box).forEach(b => b.onclick = async e => { e.stopPropagation(); const p = set.puntos.find(q => q.n === +b.dataset.pped); if (!p) return; const r = await A.pedirCampos(`Editar punto ${p.n}`, [{ k: 'lat', label: 'Latitud', type: 'number', step: 'any', val: p.lat }, { k: 'lon', label: 'Longitud', type: 'number', step: 'any', val: p.lon }], 'Mover el punto cambia solo sus coordenadas; la zona y el valor se conservan.'); if (!r) return; const la = +r.lat, lo = +r.lon; if (!isFinite(la) || !isFinite(lo) || Math.abs(la) > 90 || Math.abs(lo) > 180) return toast('Coordenadas no válidas', 'error'); await Geo.ensureProj4(); const u = utm(lo, la); p.lat = +la.toFixed(7); p.lon = +lo.toFixed(7); p.huso = u.huso; p.este = u.este; p.norte = u.norte; if (set.epsg) { const [x, y] = Geo.projector(set.epsg).fwd(lo, la); p.x = +x.toFixed(1); p.y = +y.toFixed(1); } p.editado = true; A.cambio(); pintar(); rd(); toast('Punto actualizado'); });
     $$('[data-ir]', box).forEach(b => b.onclick = e => { e.stopPropagation(); A.irAlPunto(sid, set.id, +b.dataset.ir); });
     $$('[data-pn]', box).forEach(tr => tr.onclick = e => { if (e.target.closest('[data-ir],[data-pped],[data-ppdel]')) return; const p = set.puntos.find(q => q.n === +tr.dataset.pn); if (p && Geo.map && ctx && ctx.alMapa) ctx.alMapa(p); else if (p && Geo.map) Geo.map.setView([p.lat, p.lon], Math.max(Geo.map.getZoom(), 17)); });
+    $$('[data-kmz]', box).forEach(b => b.onclick = () => { try { A.descargarKMZ(b.dataset.kmz === 'sec' ? sid : null, st.act); } catch (e) { console.error(e); toast('No se pudo crear el KMZ: ' + e.message, 'error'); } });
+    $$('[data-kmz-cont]', box).forEach(c => c.onchange = () => { st.contorno = c.checked; });
     $$('[data-pmx]', box).forEach(b => b.onclick = async () => {
       if (b.dataset.pmx === 'cmp') return comparar(box.querySelector('[data-pmcmp]'), ctx, set, sector);
       try { await A.exportarMuestreo(set, sector, b.dataset.pmx); } catch (e) { toast('No se pudo exportar: ' + e.message, 'error'); }

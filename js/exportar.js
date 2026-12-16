@@ -117,6 +117,47 @@
     out.zip = zip([['shp', out.shp], ['shx', out.shx], ['dbf', out.dbf], ['prj', out.prj], ['cpg', out.cpg]].map(([e, d]) => ({ name: `${base}.${e}`, data: d })));
     return out;
   }
-  const API = { anillo, geojson, validarGeoJSON, kml, gpx, crc32, zip, shapefile, PRJ_WGS84 };
+  /* ---------- KMZ de puntos de muestreo (v2.36) ----------
+   * Para usar en apps de campo (Map Marker, Google Earth, Avenza…). doc.kml dentro de un ZIP; una carpeta por sector con sus puntos «S<sector>-P<n>»
+   * y, opcionalmente, el contorno del sector. Funciones puras (sin DOM). */
+  const COLORES_SECTOR = ['#E63946', '#2A9D8F', '#F4A261', '#457B9D', '#9B5DE5', '#06D6A0', '#FFB703', '#EF476F', '#118AB2', '#8AC926', '#FF6D00', '#7209B7'];
+  /** Número de sector para los nombres de punto: el primer número del nombre («Sector 3» → 3) si no se repite entre los sectores; si no, el orden (1, 2, 3…) */
+  function numerosSector(nombres) {
+    const n = nombres.map(t => { const m = /(\d+)/.exec(String(t || '')); return m ? +m[1] : null; });
+    const unico = n.every(v => v != null) && new Set(n).size === n.length;
+    return unico ? n : n.map((v, i) => i + 1);
+  }
+  const kmlColor = (h, a) => { const m = /^#?([0-9a-f]{6})$/i.exec(h || ''); const c = m ? m[1] : '888888'; return (a || 'ff') + c.slice(4, 6) + c.slice(2, 4) + c.slice(0, 2); };
+  const num = (v, d) => v == null || !isFinite(v) ? '' : (+v).toFixed(d).replace('.', ',');
+  /**
+   * sectores = [{nombre, num?, color?, geom?, set: {puntos:[{n, zona, zonaHa, lat, lon, valor}], etiqueta, fecha}}]; opts = {nombre, contorno (true por defecto)}.
+   * Devuelve el texto KML. Nombre de cada punto: S<sector>-P<n>.
+   */
+  function kmlMuestreo(sectores, opts) {
+    opts = opts || {}; const conContorno = opts.contorno !== false, nums = numerosSector(sectores.map(s => s.nombre));
+    const estilos = [], carpetas = sectores.map((s, i) => {
+      const color = s.color || COLORES_SECTOR[i % COLORES_SECTOR.length], sn = s.num != null ? s.num : nums[i], id = 'sec' + (i + 1), set = s.set || { puntos: [] };
+      estilos.push(`<Style id="${id}"><IconStyle><color>${kmlColor(color)}</color><scale>1.1</scale><Icon><href>https://maps.google.com/mapfiles/kml/paddle/wht-blank.png</href></Icon></IconStyle><LabelStyle><color>${kmlColor(color)}</color><scale>0.9</scale></LabelStyle></Style>`);
+      estilos.push(`<Style id="${id}c"><LineStyle><color>${kmlColor(color)}</color><width>2.5</width></LineStyle><PolyStyle><color>${kmlColor(color, '33')}</color></PolyStyle></Style>`);
+      const pts = (set.puntos || []).map(p => {
+        const nom = `S${sn}-P${p.n}`, lat = redondear(p.lat), lon = redondear(p.lon), zona = p.zona != null ? 'Z' + (p.zona + 1) : '', val = num(p.valor, 3);
+        const desc = [`Sector: ${s.nombre}`, zona ? `Zona: ${zona}` : '', p.zonaHa != null ? `Área de la zona: ${num(p.zonaHa, 2)} ha` : '', val ? `Valor (${set.etiqueta || 'índice'}): ${val}` : '', set.fecha ? `Fecha: ${set.fecha}` : '', `Lat/Lon: ${lat}, ${lon}`].filter(Boolean).join('\n');
+        const ed = [['sector', s.nombre], ['punto', nom], ['zona', zona], ['area_zona_ha', p.zonaHa != null ? +(+p.zonaHa).toFixed(3) : ''], ['valor', p.valor != null && isFinite(p.valor) ? +(+p.valor).toFixed(4) : ''], ['indice', set.etiqueta || ''], ['fecha', set.fecha || ''], ['lat', lat], ['lon', lon]].map(([k, v]) => `<Data name="${k}"><value>${xml(v)}</value></Data>`).join('');
+        return `<Placemark><name>${xml(nom)}</name><description>${xml(desc)}</description><styleUrl>#${id}</styleUrl><ExtendedData>${ed}</ExtendedData><Point><coordinates>${lon},${lat},0</coordinates></Point></Placemark>`;
+      }).join('');
+      let cont = '';
+      if (conContorno && s.geom) {
+        const polis = s.geom.type === 'MultiPolygon' ? s.geom.coordinates : s.geom.type === 'Polygon' ? [s.geom.coordinates] : [];
+        const co = r => anillo(r, true).map(q => `${redondear(q[0])},${redondear(q[1])},0`).join(' ');
+        const geo = polis.map(pl => `<Polygon><tessellate>1</tessellate><outerBoundaryIs><LinearRing><coordinates>${co(pl[0])}</coordinates></LinearRing></outerBoundaryIs>${pl.slice(1).map(h => `<innerBoundaryIs><LinearRing><coordinates>${anillo(h, false).map(q => `${redondear(q[0])},${redondear(q[1])},0`).join(' ')}</coordinates></LinearRing></innerBoundaryIs>`).join('')}</Polygon>`).join('');
+        if (polis.length) cont = `<Placemark><name>${xml(`Contorno ${s.nombre}`)}</name><styleUrl>#${id}c</styleUrl>${polis.length > 1 ? `<MultiGeometry>${geo}</MultiGeometry>` : geo}</Placemark>`;
+      }
+      return `<Folder><name>${xml(s.nombre)}</name><description>${xml(`${(set.puntos || []).length} puntos · ${set.etiqueta || ''} · ${set.fecha || ''}`)}</description>${cont}${pts}</Folder>`;
+    }).join('');
+    return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${xml(opts.nombre || 'Puntos de muestreo')}</name><description>${xml('Puntos de muestreo generados con CREA RIEGO')}</description>${estilos.join('')}${carpetas}</Document></kml>`;
+  }
+  /** KMZ (ZIP con doc.kml) de puntos de muestreo → Uint8Array */
+  function kmzMuestreo(sectores, opts) { return zip([{ name: 'doc.kml', data: utf8(kmlMuestreo(sectores, opts)) }]); }
+  const API = { anillo, geojson, validarGeoJSON, kml, gpx, crc32, zip, shapefile, PRJ_WGS84, kmlMuestreo, kmzMuestreo, numerosSector, COLORES_SECTOR };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Exportar = API;
 })(typeof window !== 'undefined' ? window : globalThis);
