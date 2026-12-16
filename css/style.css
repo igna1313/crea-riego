@@ -954,3 +954,33 @@ code { border-radius: 4px; background: var(--bg2); color: var(--ink2); }
 .chip.est-completo { background: var(--ok); border-color: var(--ok); color: #fff; font-weight: 600; }
 .chip.est-deficitario { background: var(--sol-s); border-color: var(--sol-b); color: var(--sol-t); font-weight: 600; }
 .chip.est-apagado { background: var(--err); border-color: var(--err); color: #fff; font-weight: 600; }
+
+/* v2.37 · Turnos de riego */
+.det-op { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line, #dde3ee); }
+.op-manual { margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: var(--sol-s, #FFF6DB); }
+.op-dias { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 6px 0 2px; }
+.cab-tbl input { width: 100%; min-width: 70px; }
+.tn-dia { margin: 14px 0 6px; }
+.tn-dia h4 { margin: 0 0 6px; }
+.gt-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.gt-in { min-width: 640px; }
+.gt-row { display: grid; grid-template-columns: 150px 1fr; align-items: center; min-height: 30px; }
+.gt-lab { font-size: .82rem; padding-right: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gt-track { position: relative; height: 26px; border-left: 1px solid var(--line, #dde3ee); background: repeating-linear-gradient(90deg, transparent 0, transparent calc(12.5% - 1px), var(--line, #e6eaf2) calc(12.5% - 1px), var(--line, #e6eaf2) 12.5%); }
+.gt-eje .gt-track { height: 18px; background: none; border-left: 0; }
+.gt-tick { position: absolute; top: 0; transform: translateX(-50%); font-size: .68rem; color: var(--muted); white-space: nowrap; }
+.gt-tick:first-child { transform: none; }
+.gt-tick:last-child { transform: translateX(-100%); }
+.gt-band { position: absolute; top: 0; bottom: 0; background: rgba(245, 180, 0, .18); border-left: 1px dashed rgba(200, 140, 0, .7); border-right: 1px dashed rgba(200, 140, 0, .7); }
+.gt-bar { position: absolute; top: 3px; bottom: 3px; border-radius: 6px; color: #fff; font-size: .7rem; font-weight: 600; display: flex; align-items: center; gap: 3px; padding: 0 5px; overflow: hidden; white-space: nowrap; min-width: 4px; }
+.gt-bar .ico { width: 12px; height: 12px; flex: none; }
+.gt-bar.man { box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .55); }
+.gt-ley { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.gt-sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+.tn-ins { line-height: 1.7; margin: 6px 0 0; }
+.tn-ins span.man b { color: #9A6500; }
+@media (max-width: 640px) { .gt-row { grid-template-columns: 110px 1fr; } }
+.gt-track { overflow: visible; }
+.gt-bar { overflow: visible; }
+.gt-bar span { position: absolute; left: calc(100% + 4px); color: var(--ink, #1d2433); font-weight: 600; }
+.gt-bar .ico { color: #fff; }

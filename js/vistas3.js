@@ -30,11 +30,14 @@
       if (A.temp.sem == null) A.temp.sem = A.semanaHoy();
       el.innerHTML = cab('Programa de riego', 'Tiempos y frecuencias de riego por sector y semana, ajustados al agua disponible. Puedes modificar cualquier semana a tu criterio: la plataforma recalcula el balance.', `<button class="btn" id="b-xls">${ico('bajar')} Descargar Excel</button>`) +
         card('Criterios', `<div class="fgrid">${fld('Frecuencia de riego según', 'programa.modoFrecuencia', { options: Object.entries(E.MODOS_FRECUENCIA), help: 'ETc máxima semanal (por defecto, tu planilla): cada día se descuenta del suelo lo que gastó el viñedo (ETc); se riega cuando lo que falta para llenar el suelo alcanza la ETc del día de más consumo de esa semana. Así los riegos son más seguidos en semanas de calor y más espaciados en las frescas, y cada riego dura lo que el día más exigente de la semana. Los riegos se cuentan por semanas numeradas desde el inicio de temporada: semana 1 = días 1–7, semana 2 = días 8–14. Balance de suelo (MAD): se riega solo cuando se agota la parte del agua útil que permites perder; da pocos riegos largos. Lámina máxima: riegos = lámina semanal / lámina máxima por riego.' })}${fld('Lámina máxima por riego', 'programa.lamMaxRiego', { unit: 'mm', help: 'Agua que cabe en el bulbo sin percolar (NLL − PR de la sonda). Si un sector tiene sonda, se usa la de su sonda.' })}${fld('Riegos máximos por semana', 'programa.maxRiegosSemana', { step: 1 })}${fld('Riegos mínimos por semana', 'programa.minRiegosSemana', { step: 1 })}${fld('Horas de operación del cabezal por día', 'programa.horasDia', { unit: 'h' })}${fld('Sectores que riegan a la vez', 'programa.sectoresSimultaneos', { step: 1, help: 'Según el caudal del cabezal o bomba.' })}${fld('Ajustar al agua disponible (plan optimizado)', 'programa.aplicarOptimizacion', { type: 'checkbox', help: 'Si falta agua, recorta la demanda según la prioridad de cada sector para que el plan sea factible.' })}</div>`) +
+        (A.cabezalesCardHtml ? A.cabezalesCardHtml() : '') +
         `<div data-out="semana"></div>` +
+        `<div data-out="turnos"></div>` +
         card('Referencia por etapa fenológica (no es el plan)', '<p class="aviso sol small"><b>¿Cuál tiempo de riego aplico?</b> El del <b>plan semanal</b> (tabla «Semana …» de arriba, columna «Duración c/u (plan)»): ya considera la demanda real de esa semana y el agua disponible. Esta tabla es solo una <b>referencia</b>: muestra el riego «tipo» de cada etapa con su ETc máxima y sin recortes, por eso sus tiempos y frecuencias no coinciden con los del plan.</p><p class="muted small">Como en la planilla: frecuencia = días de la etapa / riegos (balance de suelo); tiempo de cada riego = umbral / (pp · Ea · CU · Es); tiempo diario equivalente = ETc máxima de la etapa / (pp · Ea · CU · Es).</p><div data-out="etapas"></div>') +
         card('Temporada completa', '<p class="muted small">Cada celda: número de riegos × duración de cada riego (h:mm). Toca una semana para verla en detalle.</p><div data-out="matriz"></div>') +
         card('Horas de riego requeridas vs disponibles', '<div data-out="cap"></div>');
       $('#b-xls').onclick = () => exportarExcel();
+      if (A.enlazarCabezales) A.enlazarCabezales(el);
       this.salidas(el);
     },
     salidas(el) {
@@ -71,6 +74,7 @@
       }
       const fg = $('[data-gprog]', el); if (fg) fg.onchange = () => { A.temp.grupoProg = fg.value; this.salidas(el); };
       aplicarFiltroGrupo(el);
+      if (A.pintarTurnos) A.pintarTurnos($('[data-out="turnos"]', el), R, i);
       const cp = $('[data-out="cap"]', el);
       if (cp) C.chart(cp, { x: R.semanas.map(w => w.corta), height: 220, yLabel: 'horas/semana', unit: 'h', series: [{ name: 'Horas requeridas (suma de sectores)', type: 'bar', color: COL.agua, values: R.capacidad.map(c => c.req) }, { name: 'Horas disponibles', type: 'line', color: COL.deficit, dash: '6 4', values: R.capacidad.map(c => c.disp) }] });
     }
@@ -253,6 +257,9 @@
           <dt>Acción de agua</dt><dd>Cuota proporcional del caudal de un canal o embalse, transferible. En el Limarí ≈ 1 l/s.</dd>
           <dt>Prorrata</dt><dd>Porcentaje del derecho que la Junta de Vigilancia entrega según la disponibilidad.</dd>
           <dt>Desmarque</dt><dd>Volumen por acción asignado para la temporada desde el embalse.</dd>
+          <dt>Turno de riego</dt><dd>Grupo de sectores que riegan al mismo tiempo desde un cabezal, con hora de apertura y de cierre. Juntos no pueden superar el caudal máximo del cabezal.</dd>
+          <dt>Llave manual</dt><dd>Válvula de un sector que alguien debe abrir y cerrar en terreno. Solo se programa dentro del horario y los días en que hay operador.</dd>
+          <dt>Caudal del sector</dt><dd>Agua que consume un sector mientras riega (m³/h): emisores por hectárea × líneas por hilera × caudal del gotero × superficie.</dd>
           <dt>Eficiencia de conducción</dt><dd>Fracción del agua de bocatoma que llega al predio (pérdidas por infiltración).</dd>
           <dt>NDVI</dt><dd>Índice de vegetación (NIR − Rojo)/(NIR + Rojo). Más alto = más vigor.</dd>
           <dt>CEM / CEa</dt><dd>Conductividad electromagnética aparente del suelo; refleja textura, humedad y sales.</dd>

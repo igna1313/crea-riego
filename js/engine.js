@@ -1605,6 +1605,12 @@
     if ((P.demanda.cu ?? 0.9) < 0.8) out.push({ tipo: 'alerta', titulo: 'Uniformidad baja', texto: `Un CU de ${((P.demanda.cu) * 100).toFixed(0)}% obliga a regar más. Limpieza de goteros y revisión de presiones pueden subirlo a 85–90%.` });
     const sobre = (R.capacidad || []).filter(c => !c.ok).length;
     if (sobre) out.push({ tipo: 'alerta', titulo: 'Capacidad del cabezal', texto: `En ${sobre} semana(s) las horas de riego necesarias superan las disponibles. Aumenta sectores simultáneos u horas de operación, o adelanta riegos.` });
+    try {
+      if (turnosActivo(P) && R.prog && R.prog.length && R.semanas) {
+        let nSem = 0, nConf = 0; R.semanas.forEach((w, i) => { const t = turnos(P, R.prog, i, { inicio: w.inicio }); if (t.conflictos.length) { nSem++; nConf += t.conflictos.length; } });
+        if (nSem) out.push({ tipo: 'alerta', titulo: 'Turnos de riego', texto: `En ${nSem} semana(s) hay ${nConf} riego(s) que no caben en el horario de las llaves manuales o en el caudal del cabezal. Revisa «Turnos de riego» en el Programa.` });
+      }
+    } catch (e) { /* los turnos nunca deben impedir calcular las recomendaciones */ }
     if (est[actual] && actual !== 'completo') out.push({ tipo: 'info', titulo: 'Estrategia seleccionada', texto: `Estás usando ${nombre[actual] || actual}. Puedes cambiarla en "Demanda".` });
     return out;
   }
@@ -2042,11 +2048,169 @@
     return { etc, netaSem: neta, brutaSem: bruta, horasSem: horas, riegos: n, tRiego: n ? horas / n : 0 };
   }
 
+  /* ---------------------------------------------------------------
+     v2.37 · Turnos de riego: quién riega junto y a qué hora.
+     Ordena, dentro de cada día de la semana del plan, los riegos que el plan ya fijó (frecuencia y duración NO cambian) para que:
+       · la suma de caudales de los sectores abiertos a la vez no supere el caudal del cabezal (o, sin caudal, el N.º de sectores simultáneos);
+       · los sectores con llave manual se rieguen completos dentro de su horario y en los días en que hay alguien en terreno.
+     Algoritmo: listas de trabajos en casillas de 15 min, primero los manuales y luego por duración decreciente; cada riego (un solo bloque continuo) va a la primera hora factible.
+     --------------------------------------------------------------- */
+  const T_PASO = 15, T_NS = 96, DIAS_NOMBRE = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+  const T_CAB_DEF = 'Cabezal principal', T_VENT_DEF = { inicio: '08:00', fin: '18:00', dias: [1, 2, 3, 4, 5, 6] };
+  const hhmmMin = (s, def) => { const m = /^\s*(\d{1,2}):(\d{2})\s*$/.exec(String(s == null ? '' : s)); if (!m) return def; const v = +m[1] * 60 + +m[2]; return (+m[2] > 59 || v > 1440) ? def : v; };
+  const minHHMM = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+  /** Caudal automático del sector (m³/h): emisores por ha (10 000 / (entre hilera · distancia de goteros)) × líneas × caudal del gotero × área */
+  function caudalSectorAuto(sec) {
+    sec = sec || {}; const entre = +sec.entreHilera || 2.2, dist = +sec.distGotero || 0.8, q = +sec.caudalGotero || 4, lin = +sec.lineasPorHilera || 1;
+    return (+sec.areaHa || 0) * 10000 / (entre * dist) * lin * q / 1000;
+  }
+  /** Caudal del sector (m³/h): el que escribe el productor (caudalSector) o, si está vacío, el automático */
+  function caudalSector(sec) { const v = +(sec && sec.caudalSector); return v > 0 ? v : caudalSectorAuto(sec); }
+  /** Horario de la llave manual con valores por defecto (08:00–18:00, lunes a sábado) */
+  function ventanaManual(sec) {
+    const w = (sec && sec.ventanaManual) || {}, i = hhmmMin(w.inicio, null), f = hhmmMin(w.fin, null);
+    const ok = i != null && f != null && f > i, dias = Array.isArray(w.dias) ? [...new Set(w.dias.map(Number).filter(d => d >= 0 && d <= 6))] : T_VENT_DEF.dias.slice();
+    return { inicio: ok ? minHHMM(i) : T_VENT_DEF.inicio, fin: ok ? minHHMM(f) : T_VENT_DEF.fin, dias };
+  }
+  /** Cabezales configurados (si no hay ninguno: «Cabezal principal» sin límite de caudal y todo el día) */
+  function cabezalesCfg(P) {
+    const pr = (P && P.programa) || {}, L = Array.isArray(pr.cabezales) ? pr.cabezales : [];
+    const out = L.filter(c => c && typeof c === 'object').map(c => {
+      const i = hhmmMin(c.inicio, 0), f = hhmmMin(c.fin, 1440), v = +c.caudalMax;
+      return { nombre: String(c.nombre || '').trim() || T_CAB_DEF, caudalMax: v > 0 ? v : 0, ini: f > i ? i : 0, fin: f > i ? f : 1440 };
+    });
+    return out.length ? out : [{ nombre: T_CAB_DEF, caudalMax: 0, ini: 0, fin: 1440 }];
+  }
+  const cabezalDe = (sec, lista) => { const n = String((sec && sec.cabezal) || T_CAB_DEF).trim().toLowerCase(); return lista.find(c => c.nombre.toLowerCase() === n) || lista[0]; };
+  /** ¿Hay datos de turnos cargados? (llaves manuales, caudal de cabezal o caudal de sector) — solo entonces se avisa en las recomendaciones */
+  function turnosActivo(P) {
+    return (P.sectores || []).some(s => s && (s.tipoLlave === 'manual' || +s.caudalSector > 0)) || cabezalesCfg(P).some(c => c.caudalMax > 0);
+  }
+  const listaY = a => a.length <= 1 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' y ' + a[a.length - 1];
+  /** Intervalos máximos con el mismo conjunto de bloques abiertos (para las instrucciones «abrir / cerrar») */
+  function barrido(bloques) {
+    const ts = [...new Set(bloques.flatMap(b => [b.iMin, b.fMin]))].sort((a, b) => a - b), out = [];
+    for (let k = 0; k + 1 < ts.length; k++) {
+      const a = ts[k], b = ts[k + 1], act = bloques.filter(x => x.iMin <= a && x.fMin >= b);
+      if (!act.length) continue;
+      const clave = act.map(x => x.sectorId).sort().join('|'), ult = out[out.length - 1];
+      if (ult && ult.fMin === a && ult.clave === clave) ult.fMin = b; else out.push({ iMin: a, fMin: b, clave, bloques: act });
+    }
+    return out;
+  }
+  const TXT_SUG = { manual: 'Amplía el horario de la llave manual', dividir: 'Divide el riego en dos turnos', caudal: 'Aumenta el caudal del cabezal o riega este sector en otro día' };
+  /**
+   * Turnos de una semana del plan. P = proyecto (sectores, programa.cabezales/cambioMin/ajustes), prog = salida de programa(), semIdx = índice de semana.
+   * opts.inicio: fecha ISO del primer día de la semana (si no, inicio de temporada + 7·semIdx).
+   */
+  function turnos(P, prog, semIdx, opts) {
+    opts = opts || {}; P = P || {};
+    const pr = P.programa || {}, aj = pr.ajustes || {}, secs = P.sectores || [], cabs = cabezalesCfg(P);
+    const inicio = opts.inicio || addDays((P.finca || {}).inicio, 7 * semIdx);
+    const maxN = Math.max(1, Math.round(+pr.sectoresSimultaneos || 1)), camb = Math.max(0, Math.ceil((+pr.cambioMin || 0) / T_PASO));
+    let nd = 0; const jobs = [];
+    (prog || []).forEach((ps, k) => {
+      const x = ps.semanas && ps.semanas[semIdx]; if (!x) return;
+      const a = aj[ps.id + '|' + semIdx], f = frecuenciaPlan(x, inicio, a); nd = Math.max(nd, f.dias || 7);
+      const t = a && isFinite(+a.tRiego) ? +a.tRiego : x.tRiego, dur = Math.round((+t || 0) * 60); if (!(dur > 0)) return;
+      const sec = secs.find(s => s.id === ps.id) || {}, manual = sec.tipoLlave === 'manual', cab = cabezalDe(sec, cabs), vm = ventanaManual(sec);
+      f.offsets.forEach(d => jobs.push({ k, sectorId: ps.id, nombre: ps.nombre || sec.nombre || ps.id, d, dur, manual, cab, caudal: caudalSector(sec), vm }));
+    });
+    if (!nd) nd = 7;
+    const fechas = Array.from({ length: nd }, (_, d) => addDays(inicio, d)), wd = fechas.map(f => new Date(ms(f)).getUTCDay());
+    const diasSec = {}; jobs.forEach(j => { (diasSec[j.sectorId] = diasSec[j.sectorId] || new Set()).add(j.d); });
+    const occ = {}, ocup = (cab, d) => { const key = cab.nombre + '|' + d; return occ[key] || (occ[key] = { q: new Float64Array(T_NS), n: new Int16Array(T_NS) }); };
+    const cabQ = cab => cab.caudalMax > 0 ? cab.caudalMax : 0;
+    // ventana permitida de un job en un día: null si el día no está habilitado
+    const ventana = (j, d) => {
+      let lo = j.cab.ini, hi = j.cab.fin;
+      if (j.manual) { if (!j.vm.dias.includes(wd[d])) return null; lo = Math.max(lo, hhmmMin(j.vm.inicio, 0)); hi = Math.min(hi, hhmmMin(j.vm.fin, 1440)); }
+      return [lo, hi];
+    };
+    const cabe = (j, d, s0) => {
+      const o = ocup(j.cab, d), n = Math.ceil(j.dur / T_PASO), a = Math.floor(s0 / T_PASO), b = Math.min(T_NS, a + n + camb), lim = cabQ(j.cab);
+      for (let i = a; i < b; i++) { if (o.n[i] === 0) continue; if (lim ? o.q[i] + j.caudal > lim + 1e-9 : o.n[i] + 1 > maxN) return false; }
+      return true;
+    };
+    const poner = (j, d, s0) => { const o = ocup(j.cab, d), n = Math.ceil(j.dur / T_PASO), a = Math.floor(s0 / T_PASO), b = Math.min(T_NS, a + n + camb); for (let i = a; i < b; i++) { o.n[i]++; o.q[i] += j.caudal; } };
+    /** devuelve { s } si cabe, o { r: 'dia' | 'largo' | 'caudal' } */
+    const intentar = (j, d) => {
+      const w = ventana(j, d); if (!w) return { r: 'dia' };
+      if (j.dur > w[1] - w[0]) return { r: 'largo' };
+      for (let s = Math.ceil(w[0] / T_PASO) * T_PASO; s + j.dur <= w[1]; s += T_PASO) if (cabe(j, d, s)) return { s };
+      return { r: 'caudal' };
+    };
+    const orden = jobs.slice().sort((a, b) => (b.manual - a.manual) || (b.dur - a.dur) || (a.k - b.k) || (a.d - b.d));
+    const bloques = [], conflictos = [], advertencias = [];
+    orden.forEach(j => {
+      let d = j.d, res = intentar(j, d), movido = null, causa = res.r;
+      if (!res.s && j.manual && causa !== 'largo') {
+        const cand = []; for (let q = 1; q < nd; q++) { cand.push(j.d - q, j.d + q); }
+        for (const c of cand) {
+          if (c < 0 || c >= nd || diasSec[j.sectorId].has(c)) continue;
+          const r = intentar(j, c);
+          if (r.s != null) { res = r; d = c; movido = { de: fechas[j.d], a: fechas[c], deNombre: DIAS_NOMBRE[wd[j.d]], aNombre: DIAS_NOMBRE[wd[c]] }; diasSec[j.sectorId].add(c); break; }
+          if (r.r === 'caudal') causa = 'caudal';
+        }
+      }
+      if (res.s == null) {
+        const largo = causa === 'largo', dia = causa === 'dia';
+        conflictos.push({ sector: j.nombre, sectorId: j.sectorId, dia: fechas[j.d], diaNombre: DIAS_NOMBRE[wd[j.d]], manual: j.manual,
+          motivo: largo ? 'El riego dura más que el horario disponible' : dia ? 'La llave manual no tiene un día habilitado cerca de este riego' : 'No hay caudal disponible en el cabezal dentro del horario permitido',
+          sugerencia: largo ? (j.manual ? TXT_SUG.manual : TXT_SUG.dividir) : dia ? TXT_SUG.manual : TXT_SUG.caudal });
+        return;
+      }
+      poner(j, d, res.s);
+      if (cabQ(j.cab) && j.caudal > cabQ(j.cab) && !advertencias.some(x => x.sectorId === j.sectorId)) advertencias.push({ sectorId: j.sectorId, sector: j.nombre, texto: `El caudal de ${j.nombre} (${String(Math.round(j.caudal * 10) / 10).replace('.', ',')} m³/h) supera el caudal máximo de ${j.cab.nombre}: solo puede regar solo.` });
+      bloques.push({ sectorId: j.sectorId, nombre: j.nombre, cabezal: j.cab.nombre, iMin: res.s, fMin: res.s + j.dur, inicio: minHHMM(res.s), fin: minHHMM(res.s + j.dur), manual: j.manual, caudal: Math.round(j.caudal * 100) / 100, movido, dia: d, fecha: fechas[d], ventana: j.manual ? j.vm : null });
+    });
+    let maxSim = 0, picoTotal = 0; const pico = {}; cabs.forEach(c => { pico[c.nombre] = 0; });
+    const dias = fechas.map((fecha, d) => {
+      const bl = bloques.filter(b => b.dia === d).sort((a, b) => a.iMin - b.iMin || a.nombre.localeCompare(b.nombre, 'es', { numeric: true }));
+      const tn = barrido(bl).map(t => ({ inicio: minHHMM(t.iMin), fin: minHHMM(t.fMin), iMin: t.iMin, fMin: t.fMin, sectores: t.bloques.map(b => b.nombre), sectorIds: t.bloques.map(b => b.sectorId), caudal: Math.round(t.bloques.reduce((s, b) => s + b.caudal, 0) * 100) / 100 }));
+      tn.forEach(t => { maxSim = Math.max(maxSim, t.sectores.length); picoTotal = Math.max(picoTotal, t.caudal); });
+      cabs.forEach(c => barrido(bl.filter(b => b.cabezal === c.nombre)).forEach(t => { pico[c.nombre] = Math.max(pico[c.nombre], Math.round(t.bloques.reduce((s, b) => s + b.caudal, 0) * 100) / 100); }));
+      return { dia: d, fecha, nombreDia: DIAS_NOMBRE[wd[d]], bloques: bl, turnos: tn };
+    });
+    // cuántos sectores pueden regar juntos por cabezal (se juntan primero los de menor caudal)
+    const gruposPosibles = {};
+    cabs.forEach(c => {
+      const asig = secs.filter(s => cabezalDe(s, cabs) === c).map(s => ({ nombre: s.nombre, q: caudalSector(s) })).sort((a, b) => a.q - b.q), sel = []; let tot = 0;
+      for (const s of asig) { if (c.caudalMax > 0 ? tot + s.q > c.caudalMax + 1e-9 : sel.length >= maxN) break; sel.push(s.nombre); tot += s.q; }
+      gruposPosibles[c.nombre] = { n: sel.length, sectores: sel, caudal: Math.round(tot * 100) / 100, de: asig.length, caudalMax: c.caudalMax || null, sectoresMax: c.caudalMax > 0 ? null : maxN };
+    });
+    const manualesSem = new Set(bloques.filter(b => b.manual).map(b => b.sectorId)); conflictos.filter(c => c.manual).forEach(c => manualesSem.add(c.sectorId));
+    return { semana: semIdx, inicio, dias, conflictos, advertencias, maxSimultaneos: maxSim, picoTotal, picoCaudal: pico, gruposPosibles, llavesManuales: manualesSem.size,
+      cabezales: cabs.map(c => ({ nombre: c.nombre, caudalMax: c.caudalMax || null, sectoresMax: c.caudalMax > 0 ? null : maxN, pico: pico[c.nombre], inicio: minHHMM(c.ini), fin: minHHMM(c.fin) })) };
+  }
+  /** Instrucciones para el operador de un día: [{ hora, accion: 'abrir'|'cerrar', sectores:[nombres], manual }] (a la misma hora se cierra antes de abrir) */
+  function instruccionesDia(dia) {
+    const ev = {}; (dia.bloques || []).forEach(b => { [['abrir', b.iMin], ['cerrar', b.fMin]].forEach(([a, t]) => { const k = a + t; (ev[k] = ev[k] || { hora: minHHMM(t), t, accion: a, sectores: [], manual: false }); ev[k].sectores.push(b.nombre + (b.manual ? ' (llave manual)' : '')); ev[k].manual = ev[k].manual || b.manual; }); });
+    return Object.values(ev).sort((a, b) => a.t - b.t || (a.accion === 'cerrar' ? -1 : 1) - (b.accion === 'cerrar' ? -1 : 1)).map(e => ({ hora: e.hora, accion: e.accion, sectores: e.sectores, manual: e.manual, texto: `${e.hora} ${e.accion} ${listaY(e.sectores)}` }));
+  }
+  const fechaLarga = (d) => `${d.nombreDia.charAt(0).toUpperCase() + d.nombreDia.slice(1)} ${fmtCorta(d.fecha)}`;
+  /** Texto plano de la semana (para WhatsApp) */
+  function textoTurnos(res, titulo) {
+    const L = [titulo || `Turnos de riego · semana ${res.semana + 1}`, ''];
+    res.dias.forEach(d => { if (!d.bloques.length) return; L.push(fechaLarga(d)); instruccionesDia(d).forEach(i => L.push('  ' + i.texto)); L.push(''); });
+    if (L.length === 2) L.push('Sin riegos esta semana.');
+    if (res.conflictos.length) { L.push('Pendiente (no cabe en el horario o el caudal):'); res.conflictos.forEach(c => L.push(`  ${c.sector} · ${c.diaNombre} ${fmtCorta(c.dia)}: ${c.motivo}. ${c.sugerencia}`)); }
+    return L.join('\n').trim();
+  }
+  /** CSV de la semana: dia, fecha, sector, cabezal, llave, inicio, fin, caudal (separado por comas, decimales con punto) */
+  function csvTurnos(res) {
+    const q = v => { v = String(v); return /[",\n;]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    const rows = [['dia', 'fecha', 'sector', 'cabezal', 'llave', 'inicio', 'fin', 'caudal_m3h']];
+    res.dias.forEach(d => d.bloques.forEach(b => rows.push([d.nombreDia, d.fecha, b.nombre, b.cabezal, b.manual ? 'manual' : 'automática', b.inicio, b.fin, b.caudal])));
+    return rows.map(r => r.map(q).join(',')).join('\n');
+  }
+
   const API = {
     iso, ms, addDays, diffDays, doy, month, daysInMonth, rangeDays, fmtCorta, MESES, parseFecha, num, clamp, sum, mean, sd, quantile, interp,
     Ra, etoPM, etoHoraria, u2From, evapValiantzas, evapVolumen, completarDia, serieTemporada, pef,
     afBrote, iaf, kcIAF, kcNDVI, INDICES, INDICES_CLAVES, bandasIndices, calcIndices, statsIndice, interpolarIDW, etapa, ETAPAS, FENO, FENO_S, UMBRALES_GDD, GDD_METODOS, gddDia, fenologiaDia, FRIO_DEF, calorRequerido, FRIO_FUENTES, FRIO_NOTA, frioCfg, frioReq, frioAcumulado, anioFrio, brotacionVariedad, forzReqVar, gddDesdeBrotacion, etapaDesdeBrotacion, fasesVariedad, fenologiaPorVariedad, kcTabulado, valorEnFecha, sueloSector, balanceSuelo, turnoMes, reglasDefecto, pctEstrategia, kcDia, ppSistema, semanas, demanda,
     ofertaCanalDia, ofertaPozoDia, oferta, ofertaResumen, simular, optimizar, programa, capacidad, DIAS_SEM, diaSemana, intervalosEnteros, repartirRiegos, frecuenciaEntera, frecuenciaPlan, MODOS_FRECUENCIA, MODO_FREC_DEF, r15, umbralResto, EPS_EMPATE, CRITERIOS, posNum, factorDe, intervalosDe, planillaMetodo, frecuenciaEtapaEntera, frecuenciaHtml, NOTA_FRECUENCIA,
+    turnos, caudalSector, caudalSectorAuto, ventanaManual, cabezalesCfg, turnosActivo, instruccionesDia, textoTurnos, csvTurnos, DIAS_NOMBRE,
     kmeans, silhouette, ckmeans1d, silueta1D, suavizarPix, estandarizar, clusterAuto, idw, zonasSectores, agruparSectores, PALETAS, colorPaleta, clasesPresentes, kMaxClases, suavizarZonas, resumenZonas, bordesZonas, gaussNorm, bilineal, remuestrearBilineal, umbralesMedias, clasificarUmbrales, sieve, puntoInteriorGrilla,
     claveCelda, mediasPorZona, etiquetasSuaves, distSegmento, distBorde, filtrarMargen, dilatarMascara, interpolarHuecos, pctNubes, apilarTemporada, zonasTemporada, rampaDivergente, diferenciaCampos, puntosMuestreo, areaAnillo, simplificarDP, vectorizarZonas, laminaZona,
     procesarSonda, factorIrrigacion, frecuenciaSonda, tPareada, compararHistorico, recomendaciones, calcular,
