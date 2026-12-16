@@ -1214,15 +1214,18 @@
       const madDef = posNum(sec.suelo && sec.suelo.mad) || posNum(cfg.sueloDef && cfg.sueloDef.mad);
       const umbral = madDef ? su.nap : 0.5 * cc, fuente = madDef ? 'agotamiento permitido (MAD ' + String(Math.round(su.mad * 100) / 100).replace('.', ',') + ')' : '50 % de la capacidad de campo';
       const ef = d.efTotal || 1, pp = d.pp || 0, ini = R.semanas[0].inicio;
-      // agua aplicada por día (mm): día → neto
-      const neto = {};
+      // v2.40 · misma regla del criterio de la tesis: cada riego deja el suelo en capacidad de campo. Si el plan aplica menos agua que el criterio
+      // completo (recorte por falta de agua o ajuste del productor), ese riego repone solo esa fracción de lo que falta para llegar a CC.
+      const riegoDia = {}; // día → fracción de reposición (0–1)
       R.semanas.forEach((w, i) => {
         const x = ps.semanas[i], a = aj[d.id + '|' + i]; if (!x) return;
-        let offs, t;
-        if (a && isFinite(+a.riegos) && isFinite(+a.tRiego)) { offs = frecuenciaPlan(x, w.inicio, a).offsets; t = +a.tRiego; }
-        else if (x.practico) { offs = x.practico.frec.offsets; t = x.practico.tRiego; }
-        else { offs = x.frec ? x.frec.offsets : []; t = x.tRiego; }
-        (offs || []).forEach(o => { neto[addDays(w.inicio, o)] = (neto[addDays(w.inicio, o)] || 0) + t * pp * ef; });
+        let offs, hAplic;
+        if (a && isFinite(+a.riegos) && isFinite(+a.tRiego)) { offs = frecuenciaPlan(x, w.inicio, a).offsets; hAplic = +a.riegos * +a.tRiego; }
+        else if (x.practico) { offs = x.practico.frec.offsets; hAplic = x.horas; }
+        else { offs = x.frec ? x.frec.offsets : []; hAplic = x.horas; }
+        const hComp = x.tCompleto > 0 && x.riegos > 0 ? x.riegos * x.tCompleto : (x.recorte > 0 ? x.horas / x.recorte : x.horas);
+        const fr = hComp > 0 ? Math.max(0, Math.min(1, hAplic / hComp)) : (hAplic > 0 ? 1 : 0);
+        (offs || []).forEach(o => { riegoDia[addDays(w.inicio, o)] = fr; });
       });
       let hw = cc, min = Infinity, fMin = null, bajo = 0, n = 0; const semanal = [];
       const piso = posNum(su.pmpPerfil) ? Math.min(+su.pmpPerfil, cc) : 0; let enPmp = 0, noCub = 0;
@@ -1230,7 +1233,7 @@
         if (j === 0 || dia.gdd === 0 || dia.etapaFeno === 'Dormancia') hw = cc;
         else {
           // v2.39 · el suelo no baja del punto de marchitez del perfil: lo que falta se cuenta como «ETc no cubierta»
-          const h = Math.min(cc, hw - dia.etcAj + (neto[dia.fecha] || 0));
+          const h0 = hw - dia.etcAj, fr = riegoDia[dia.fecha], h = fr != null ? h0 + fr * Math.max(0, cc - h0) : h0;
           if (h < piso) { noCub += piso - h; enPmp++; hw = piso; } else hw = h;
           n++; if (hw < min) { min = hw; fMin = dia.fecha; } if (hw < umbral - 1e-9) bajo++;
         }
