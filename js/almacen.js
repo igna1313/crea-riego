@@ -1,4 +1,4 @@
-/* CREA RIEGO · Almacén por piezas (v2.26)
+/* Water Budget · Almacén por piezas (v2.26)
  * La finca ya no viaja como un solo bloque: lo pesado (mapas por píxel, series de temporadas anteriores, lecturas de sondas,
  * fotos y datos del CEM) se separa en «piezas» que se guardan como documentos propios, de menos de 900 KB cada uno
  * (fincas/{fid}/mapas|series|sondas|fotos|cem/{id}), comprimidos con gzip + base64 cuando el navegador puede.

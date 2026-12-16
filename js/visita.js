@@ -1,4 +1,4 @@
-/* CREA RIEGO · v2.24 · P24 · Modo «Visita a terreno» (celular).
+/* Water Budget · v2.24 · P24 · Modo «Visita a terreno» (celular).
  * Pantalla simple: mapa del sector con sus puntos de muestreo, «Ir al punto» (js/navegar.js) y un formulario rápido para anotar la medición del punto
  * (largo de brote, Ψ xilema, observación y foto opcional). Todo va al Cuaderno de campo (registros del sector); la foto se guarda en P.fotos[idRegistro]
  * solo si pesa menos de 500 KB (se reduce antes de guardar). Se abre desde Inicio y desde el panel del sector. */

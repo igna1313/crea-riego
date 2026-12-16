@@ -1,4 +1,4 @@
-/* CREA RIEGO · v2.25 · Importar la planilla TESIS_EXCEL (.xlsx) en el navegador (o en Node, para las pruebas).
+/* Water Budget · v2.25 · Importar la planilla TESIS_EXCEL (.xlsx) en el navegador (o en Node, para las pruebas).
  * Convierte el libro en dos cosas:
  *   · PROTOTIPO: entradas del proyecto (clima 2022–2025, sectores, NDVI, oferta) que usa Estado.prototipo()
  *   · REF: valores calculados por Excel (hoja TABULADO, OFERTA_2) con que valida.js compara el motor

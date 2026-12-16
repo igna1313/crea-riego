@@ -1,4 +1,4 @@
-/* CREA RIEGO · v2.24 · P21 · Plan vs aplicado.
+/* Water Budget · v2.24 · P21 · Plan vs aplicado.
  * En Programa de riego: por sector y semana, botón «Anotar riego aplicado» (un clic con lo planificado, o editable en horas o m³) que crea el registro
  * de riego en el cuaderno (A.agregarRegistro), y una tabla semanal plan vs aplicado con diferencia y acumulado.
  * El «aplicado» sale de los registros de riego del cuaderno (Engine.aplicadoRiego), igual que en Demanda; también se muestra en Demanda y en Comparar con histórico (temporada actual). */

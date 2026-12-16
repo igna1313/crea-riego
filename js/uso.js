@@ -1,4 +1,4 @@
-/* CREA RIEGO · Indicador de uso (v2.31): lecturas y escrituras estimadas de Firestore por día, comparadas con los límites del plan Spark.
+/* Water Budget · Indicador de uso (v2.31): lecturas y escrituras estimadas de Firestore por día, comparadas con los límites del plan Spark.
  * El cliente cuenta sus propias lecturas/escrituras y las suma, con incrementos atómicos, en plataforma/uso/dias/{AAAA-MM-DD}
  * (el panel de administración las lee). Es una estimación: no incluye lo que hace el servidor ni otras aplicaciones. */
 (function (root) {

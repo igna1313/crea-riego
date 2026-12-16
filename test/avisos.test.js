@@ -5,7 +5,7 @@ const P = S.demo(), R = E.calcular(S.paraMotor(P)), hoy = R.semanas[10].inicio;
 const s = JSON.stringify(P), partes = []; for (let i = 0; i < s.length; i += 700000) partes.push({ d: s.slice(i, i + 700000) });
 assert(partes.length >= 1); const Q = L.proyectoDesdePartes(partes);
 const a = L.aviso(Q, hoy), r = AV.resumen(P, R, hoy);
-assert.strictEqual(a.cuerpo, AV.cuerpoNotif(P, r)); assert.strictEqual(a.clave, r.clave); assert.strictEqual(a.titulo, 'CREA RIEGO · ' + P.finca.nombre); assert(/Semana S11/.test(a.cuerpo) && /m³/.test(a.cuerpo)); assert(/Total: /.test(a.texto));
+assert.strictEqual(a.cuerpo, AV.cuerpoNotif(P, r)); assert.strictEqual(a.clave, r.clave); assert.strictEqual(a.titulo, 'Water Budget · ' + P.finca.nombre); assert(/Semana S11/.test(a.cuerpo) && /m³/.test(a.cuerpo)); assert(/Total: /.test(a.texto));
 // finca sin sectores: no se avisa
 assert.strictEqual(L.aviso(S.proyectoVacio('Vacía'), hoy), null);
 // mensaje FCM v1: solo datos, con el token, la finca y el enlace

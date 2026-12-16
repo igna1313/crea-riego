@@ -1,4 +1,4 @@
-/* CREA RIEGO · aceptación de términos, privacidad, respaldo y seguridad de la cuenta */
+/* Water Budget · aceptación de términos, privacidad, respaldo y seguridad de la cuenta */
 .chk-legal { display: flex; align-items: flex-start; gap: 8px; font-size: .88rem; cursor: pointer; padding: 6px 0; line-height: 1.35; }
 .chk-legal input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--verde); flex: none; }
 .privacidad-legal { margin-top: 1rem; padding-top: .8rem; border-top: 1px solid var(--borde, #d6ddd7); }

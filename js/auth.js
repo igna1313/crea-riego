@@ -1,4 +1,4 @@
-/* CREA RIEGO · Cuentas (Google / correo con Firebase), fincas compartidas con permisos, bitácora en la nube y errores */
+/* Water Budget · Cuentas (Google / correo con Firebase), fincas compartidas con permisos, bitácora en la nube y errores */
 (function (root) {
   'use strict';
   const FB = 'https://www.gstatic.com/firebasejs/10.12.2/';
@@ -585,7 +585,7 @@
   /** Reúne todo lo que la plataforma guarda de la persona: perfil, fincas donde es dueña (completas, con bitácora) y datos básicos de las compartidas */
   async function misDatos() {
     if (!user) throw new Error('No has ingresado.');
-    const out = { exportado: new Date().toISOString(), aplicacion: 'CREA RIEGO', terminosVigentes: TERMINOS_VERSION, cuenta: { uid: user.uid, correo: user.email, nombre: user.nombre, proveedores: user.proveedores || [] }, perfil: null, fincasPropias: [], fincasCompartidas: [], fincasEnEsteNavegador: [] };
+    const out = { exportado: new Date().toISOString(), aplicacion: 'Water Budget', terminosVigentes: TERMINOS_VERSION, cuenta: { uid: user.uid, correo: user.email, nombre: user.nombre, proveedores: user.proveedores || [] }, perfil: null, fincasPropias: [], fincasCompartidas: [], fincasEnEsteNavegador: [] };
     if (nube()) {
       const d = await db.doc('usuarios/' + user.uid).get();
       if (d.exists) { const x = d.data(); out.perfil = Object.assign({}, x, { creado: isoFecha(x.creado), ultimoIngreso: isoFecha(x.ultimoIngreso), terminosFecha: isoFecha(x.terminosFecha) }); }

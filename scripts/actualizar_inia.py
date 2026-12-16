@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-CREA RIEGO · conector con la API oficial de la Red Agrometeorológica INIA (todo Chile).
+Water Budget · conector con la API oficial de la Red Agrometeorológica INIA (todo Chile).
 
 Corre SOLO en el servidor autorizado por INIA (IP fija), nunca en GitHub ni en el navegador.
 La clave se lee de la variable de entorno INIA_API_KEY (archivo privado ~/.config/crea-riego/inia.env)

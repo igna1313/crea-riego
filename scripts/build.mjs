@@ -1,4 +1,4 @@
-// CREA RIEGO · build (C4): minifica y agrupa los archivos de la aplicación en /dist, sin cambiar su comportamiento.
+// Water Budget · build (C4): minifica y agrupa los archivos de la aplicación en /dist, sin cambiar su comportamiento.
 //   · JS: cada archivo se minifica por separado (esbuild) y se concatenan en el MISMO orden de index.html → js/app.min.js
 //   · Carga diferida por vista: los módulos de CARGA_DIFERIDA salen del paquete inicial y se piden al abrir su vista (ver APP.ir en js/app.js)
 //   · CSS: una sola hoja minificada (css/app.min.css) con el orden original

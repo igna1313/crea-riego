@@ -1,4 +1,4 @@
-/* CREA RIEGO · temas de color (v2.17)
+/* Water Budget · temas de color (v2.17)
  * Tres paletas con fondo blanco. Los colores de la interfaz viven en css/style.css (html[data-tema]);
  * aquí están los de las series de los gráficos y la elección del usuario (localStorage, sin fallar si no hay acceso).
  * Las rampas científicas de los mapas (vigor, espectral CEM, agua, suelo) y los colores de zonas NO dependen del tema. */

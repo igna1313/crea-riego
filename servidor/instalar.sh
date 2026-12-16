@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CREA RIEGO · instalador del servidor de datos (Ubuntu en Oracle Cloud "Always Free")
+# Water Budget · instalador del servidor de datos (Ubuntu en Oracle Cloud "Always Free")
 #
 # Se ejecuta UNA vez en el servidor con:
 #   curl -fsSL https://raw.githubusercontent.com/igna1313/crea-riego/main/servidor/instalar.sh | bash

@@ -1,4 +1,4 @@
-# CREA RIEGO
+# Water Budget
 
 Plataforma web de soporte para la gestión del riego en viñedos bajo escasez hídrica estructural (Valle del Limarí).
 Desarrollada a partir del proyecto de AFE de Ignacio Palominos Figueroa (Magíster en Ciencias Agropecuarias, Universidad de Chile, 2026).
@@ -66,7 +66,7 @@ La página se publica en GitHub Pages (`https://igna1313.github.io/crea-riego/`)
    En **Configuración → Dominios autorizados** agrega `igna1313.github.io`. En **Plantillas**, idioma español.
 3. **Firestore Database → Crear base de datos** → modo producción → ubicación **southamerica-west1 (Santiago)**.
 4. **Firestore → Reglas**: pega el contenido de `firestore.rules` y **Publicar**.
-5. **⚙ Configuración del proyecto → Tus apps → Web (</>)** → registra «CREA RIEGO» y copia `firebaseConfig` en `config.js`
+5. **⚙ Configuración del proyecto → Tus apps → Web (</>)** → registra «Water Budget» y copia `firebaseConfig` en `config.js`
    (esa configuración es pública por diseño; la seguridad está en las reglas).
 6. Entra a la plataforma **antes que nadie** (quedas como usuario N° 1) → **Mi cuenta → Activar administración**.
 7. Opcional: en Google Cloud → APIs y servicios → Credenciales, restringe la «Browser key» a `https://igna1313.github.io/*`.

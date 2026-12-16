@@ -1,4 +1,4 @@
-/* CREA RIEGO · v2.34 · Núcleo del módulo de riego (sin DOM; funciona en navegador y en Node). Se AGREGA al motor: no cambia ninguna fórmula existente.
+/* Water Budget · v2.34 · Núcleo del módulo de riego (sin DOM; funciona en navegador y en Node). Se AGREGA al motor: no cambia ninguna fórmula existente.
  *
  *  A) ALGORITMO DE DECISIÓN según el agua disponible (cobertura C = oferta disponible / demanda bruta, por sector y para la finca):
  *       C_sem   = riego posible / demanda de la semana en curso (con tranque, pozo y evaporación, como «Agua disponible»)

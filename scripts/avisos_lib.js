@@ -1,4 +1,4 @@
-/* CREA RIEGO · F6 · Lógica pura de los avisos push semanales (se prueba en Node sin red ni Firebase).
+/* Water Budget · F6 · Lógica pura de los avisos push semanales (se prueba en Node sin red ni Firebase).
  * Reutiliza el motor: Engine.calcular → Aviso.resumen (el mismo «Esta semana» que ve el usuario en Inicio). */
 'use strict';
 const E = require('../js/engine.js'), S = require('../js/state.js'), AV = require('../js/aviso.js');
@@ -17,7 +17,7 @@ function aviso(P, hoy) {
   if (!P || !(P.sectores || []).length) return null;
   const R = E.calcular(S.paraMotor(P)), r = AV.resumen(P, R, hoy);
   if (!r) return null;
-  return { titulo: `CREA RIEGO · ${(P.finca && P.finca.nombre) || 'Mi viñedo'}`, cuerpo: AV.cuerpoNotif(P, r), clave: r.clave, semana: r.semana.label, texto: AV.texto(P, r) };
+  return { titulo: `Water Budget · ${(P.finca && P.finca.nombre) || 'Mi viñedo'}`, cuerpo: AV.cuerpoNotif(P, r), clave: r.clave, semana: r.semana.label, texto: AV.texto(P, r) };
 }
 /** Mensaje FCM HTTP v1 (solo datos: el service worker de la app arma la notificación) */
 function mensaje(token, av, fid, urlApp) {

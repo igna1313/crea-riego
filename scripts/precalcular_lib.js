@@ -1,4 +1,4 @@
-/* CREA RIEGO · Precálculo en la nube (C3): carga en Node EL MISMO código del navegador (js/engine.js, js/geo.js, js/auto.js, js/almacen.js)
+/* Water Budget · Precálculo en la nube (C3): carga en Node EL MISMO código del navegador (js/engine.js, js/geo.js, js/auto.js, js/almacen.js)
  * para que los índices por sector se calculen con exactamente el mismo algoritmo (máscara SCL dilatada, margen interior, offset BOA).
  * Solo se simulan las bibliotecas externas (geotiff, proj4 desde /vendor) y un IO mínimo. */
 const fs = require('fs'), path = require('path'), vm = require('vm');

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CREA RIEGO · guarda la clave de la API de INIA en un archivo privado del servidor
+# Water Budget · guarda la clave de la API de INIA en un archivo privado del servidor
 # (nunca se sube a GitHub). Uso:  bash ~/crea-riego/servidor/clave.sh
 set -euo pipefail
 CONF="$HOME/.config/crea-riego"

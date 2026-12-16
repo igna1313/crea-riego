@@ -1,4 +1,4 @@
-/* CREA RIEGO · v2.25 · F5 · Comparar fincas o temporadas lado a lado (tarjeta en «Balance y recomendaciones»).
+/* Water Budget · v2.25 · F5 · Comparar fincas o temporadas lado a lado (tarjeta en «Balance y recomendaciones»).
  * Elige 2 fincas de tu cuenta (cada una en su temporada) o 2 temporadas de la misma finca y muestra, en tabla y en un gráfico:
  * oferta, demanda (total y por método de Kc), agua aplicada, déficit, NDVI medio, rendimiento y productividad del agua (kg/m³), con la diferencia en % y una frase de lectura.
  * `metricas` y `comparar` no dependen de la interfaz (se prueban en Node). Todo se calcula con el motor y los datos de cada finca; no modifica nada. */

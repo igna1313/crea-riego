@@ -1,4 +1,4 @@
-/* CREA RIEGO · v2.22 · Reorganización de la interfaz (solo ordena, pliega y reúne: no se elimina ningún control).
+/* Water Budget · v2.22 · Reorganización de la interfaz (solo ordena, pliega y reúne: no se elimina ningún control).
  * Cada bloque «post-procesa» el DOM que ya dibujan las vistas, así los controles conservan sus identificadores y sus manejadores. */
 (function (root) {
   'use strict';

@@ -1,4 +1,4 @@
-/* CREA RIEGO v2.37 · Turnos de riego (interfaz): operación del riego por sector, cabezales y calendario por día.
+/* Water Budget v2.37 · Turnos de riego (interfaz): operación del riego por sector, cabezales y calendario por día.
  * El cálculo vive en Engine.turnos (js/engine.js). Aquí solo se piden y se muestran los datos. Con los campos nuevos vacíos todo funciona como antes. */
 (function (root) {
   'use strict';

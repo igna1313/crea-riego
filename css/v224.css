@@ -1,4 +1,4 @@
-/* CREA RIEGO v2.24 · asistente de inicio, aviso semanal, plan vs aplicado, xilema, reporte de temporada y visita a terreno.
+/* Water Budget v2.24 · asistente de inicio, aviso semanal, plan vs aplicado, xilema, reporte de temporada y visita a terreno.
    Solo usa las variables de color del tema activo (no define colores propios). */
 .asi-bg { position: fixed; inset: 0; z-index: 3100; background: rgba(15, 20, 35, .45); display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 12px; }
 .asi { background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; width: 100%; max-width: 760px; max-height: 94vh; display: flex; flex-direction: column; box-shadow: 0 12px 40px rgba(0, 0, 0, .22); }

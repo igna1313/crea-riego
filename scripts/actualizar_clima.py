@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-CREA RIEGO · Descarga diaria de estaciones meteorológicas de CEAZA-Met
+Water Budget · Descarga diaria de estaciones meteorológicas de CEAZA-Met
 (regiones de Atacama, Coquimbo y algunas del sur).
 
 Fuente: servicio web público de CEAZA-Met (www.ceazamet.cl), que publica las

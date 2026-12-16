@@ -1,4 +1,4 @@
-/* CREA RIEGO · Escritores de formatos (funciones puras, sin DOM): GeoJSON, KML, GPX, validación de GeoJSON, ZIP sin compresión y Shapefile mínimo.
+/* Water Budget · Escritores de formatos (funciones puras, sin DOM): GeoJSON, KML, GPX, validación de GeoJSON, ZIP sin compresión y Shapefile mínimo.
  * Se usan desde el panel del sector (js/sector2.js) y se prueban en Node (test/engine.test.js). */
 (function (root) {
   'use strict';
@@ -46,7 +46,7 @@
   }
   /** GPX 1.1 con puntos de muestreo: pts = [{lat, lon, nombre, desc}] */
   function gpx(pts, nombre) {
-    return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="CREA RIEGO" xmlns="http://www.topografix.com/GPX/1/1"><metadata><name>${xml(nombre || 'Puntos de muestreo')}</name></metadata>${pts.map(p => `<wpt lat="${redondear(p.lat)}" lon="${redondear(p.lon)}"><name>${xml(p.nombre)}</name><desc>${xml(p.desc || '')}</desc></wpt>`).join('')}</gpx>`;
+    return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Water Budget" xmlns="http://www.topografix.com/GPX/1/1"><metadata><name>${xml(nombre || 'Puntos de muestreo')}</name></metadata>${pts.map(p => `<wpt lat="${redondear(p.lat)}" lon="${redondear(p.lon)}"><name>${xml(p.nombre)}</name><desc>${xml(p.desc || '')}</desc></wpt>`).join('')}</gpx>`;
   }
 
   /* ---------- ZIP (sin compresión) y Shapefile ---------- */
@@ -154,7 +154,7 @@
       }
       return `<Folder><name>${xml(s.nombre)}</name><description>${xml(`${(set.puntos || []).length} puntos · ${set.etiqueta || ''} · ${set.fecha || ''}`)}</description>${cont}${pts}</Folder>`;
     }).join('');
-    return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${xml(opts.nombre || 'Puntos de muestreo')}</name><description>${xml('Puntos de muestreo generados con CREA RIEGO')}</description>${estilos.join('')}${carpetas}</Document></kml>`;
+    return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>${xml(opts.nombre || 'Puntos de muestreo')}</name><description>${xml('Puntos de muestreo generados con Water Budget')}</description>${estilos.join('')}${carpetas}</Document></kml>`;
   }
   /** KMZ (ZIP con doc.kml) de puntos de muestreo → Uint8Array */
   function kmzMuestreo(sectores, opts) { return zip([{ name: 'doc.kml', data: utf8(kmlMuestreo(sectores, opts)) }]); }

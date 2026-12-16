@@ -1,4 +1,4 @@
-/* CREA RIEGO · Estado por defecto del proyecto y datos de ejemplo */
+/* Water Budget · Estado por defecto del proyecto y datos de ejemplo */
 (function (root) {
   'use strict';
   const E = (typeof module !== 'undefined' && module.exports) ? require('./engine.js') : root.Engine;
@@ -238,13 +238,13 @@
   }
 
   /**
-   * Valida un respaldo importado (JSON). Lanza un error si no tiene la forma de un proyecto CREA RIEGO.
+   * Valida un respaldo importado (JSON). Lanza un error si no tiene la forma de un proyecto Water Budget.
    * Fuerza tipos básicos para que datos extraños no rompan la app.
    */
   function validarProyecto(N) {
     const esObj = x => x && typeof x === 'object' && !Array.isArray(x);
     const fecha = x => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x);
-    if (!esObj(N) || !esObj(N.finca) || !Array.isArray(N.sectores)) throw new Error('El archivo no es un respaldo de CREA RIEGO.');
+    if (!esObj(N) || !esObj(N.finca) || !Array.isArray(N.sectores)) throw new Error('El archivo no es un respaldo de Water Budget.');
     if (!fecha(N.finca.inicio) || !fecha(N.finca.fin) || N.finca.fin <= N.finca.inicio) throw new Error('Las fechas de la temporada del respaldo no son válidas.');
     if (N.sectores.length > 500) throw new Error('El respaldo tiene demasiados sectores (máximo 500).');
     const txt = (x, n) => String(x ?? '').slice(0, n || 120);

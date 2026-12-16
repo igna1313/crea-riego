@@ -1,4 +1,4 @@
-/* CREA RIEGO · v2.24 · P19 · Asistente de inicio en 5 pasos:
+/* Water Budget · v2.24 · P19 · Asistente de inicio en 5 pasos:
  * ubicación → sectores (dibujar o KML/KMZ) → agua disponible → clima (confirmar estación) → método de Kc.
  * No tiene lógica propia de cálculo: reutiliza la tarjeta de ubicación (ubicar.js), la importación de polígonos, los campos de «Agua disponible»,
  * la confirmación de estación y la guía de métodos de Kc (guia.js). Se ofrece al crear una finca, se reabre desde Inicio, se puede saltar y recuerda el avance

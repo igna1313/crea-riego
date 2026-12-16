@@ -1,4 +1,4 @@
-# CREA RIEGO · precálculo diario de índices Sentinel-2 (v2.32, C3). Corre el mismo algoritmo del navegador (js/geo.js, js/engine.js, js/auto.js)
+# Water Budget · precálculo diario de índices Sentinel-2 (v2.32, C3). Corre el mismo algoritmo del navegador (js/geo.js, js/engine.js, js/auto.js)
 # para las fincas que activaron «Calcular en la nube (precalcular)» en Satélite y deja los resultados en fincas/{id}/precalculo/.
 # Se salta solo si falta el secreto FIREBASE_SERVICE_ACCOUNT (cuenta de servicio con rol «Cloud Datastore User») o la variable FIREBASE_PROJECT.
 name: Índices en la nube

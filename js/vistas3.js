@@ -1,4 +1,4 @@
-/* CREA RIEGO · Vistas: Programa de riego, Balance, Histórico, Fórmulas, Cuenta */
+/* Water Budget · Vistas: Programa de riego, Balance, Histórico, Fórmulas, Cuenta */
 (function (root) {
   'use strict';
   const A = root.APP, E = root.Engine, S = root.Estado, C = root.Charts;

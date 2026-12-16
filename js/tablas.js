@@ -1,4 +1,4 @@
-/* CREA RIEGO v2.35.1 · formato de tablas (solo forma; no cambia ningún texto, cálculo ni control).
+/* Water Budget v2.35.1 · formato de tablas (solo forma; no cambia ningún texto, cálculo ni control).
  * Después de cada pintado, para cada tabla simple (una fila de encabezado, sin celdas combinadas):
  *   · columnas numéricas → clase «num» en encabezado y celdas (alineadas a la derecha, cifras tabulares por CSS);
  *   · la unidad que cierra un valor («193 m³») se envuelve en <span class="u"> para atenuarla (el texto es el mismo);

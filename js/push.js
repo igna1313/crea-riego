@@ -1,4 +1,4 @@
-/* CREA RIEGO · v2.28 · F6 · Avisos push con la app cerrada (preparado).
+/* Water Budget · v2.28 · F6 · Avisos push con la app cerrada (preparado).
  * Firebase Cloud Messaging en el cliente: permiso explícito del navegador, token guardado en el perfil (usuarios/{uid}.push) junto con las fincas suscritas,
  * y el service worker (sw.js) muestra la notificación aunque la app esté cerrada. El envío semanal lo hace .github/workflows/avisos.yml (scripts/avisos.js).
  * Requiere la clave pública VAPID en config.js (vapidKey): sin ella, el botón explica cómo obtenerla. */

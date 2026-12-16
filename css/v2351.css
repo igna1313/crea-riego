@@ -1,4 +1,4 @@
-/* CREA RIEGO v2.35.1 · forma: tablas tipo planilla, tarjetas con jerarquía y detalles tipográficos.
+/* Water Budget v2.35.1 · forma: tablas tipo planilla, tarjetas con jerarquía y detalles tipográficos.
  * Solo usa variables del tema (Viña, Cobalto y Tierra). No toca rampas científicas de mapas ni colores de zonas. */
 :root { --zeb: color-mix(in srgb, var(--bg2) 55%, var(--card)); --hov: color-mix(in srgb, var(--verde-s) 80%, var(--card)); --clave: color-mix(in srgb, var(--verde-s) 62%, var(--card)); }
 

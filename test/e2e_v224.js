@@ -18,7 +18,7 @@ async function recorrido(ancho, alto) {
   await p.evaluate(() => { APP.P.demanda.estrategia = 'rdc'; APP.recalc(); });
   // P20 · aviso semanal
   await p.evaluate(() => APP.ir('inicio')); await p.waitForSelector('#card-aviso'); await p.evaluate(() => document.querySelector('#card-aviso').scrollIntoView()); await cap('p20_aviso');
-  await p.click('#card-aviso [data-av=copiar]'); assert(/CREA RIEGO/.test(await p.evaluate(() => navigator.clipboard.readText())));
+  await p.click('#card-aviso [data-av=copiar]'); assert(/Water Budget/.test(await p.evaluate(() => navigator.clipboard.readText())));
   await p.click('#card-aviso [data-av=on]'); await p.waitForTimeout(600); assert.strictEqual(await p.evaluate(() => window.__notifs.length), 1);
   // P21 · plan vs aplicado
   await p.evaluate(() => APP.ir('programa')); await p.waitForSelector('[data-apl]'); await p.click('[data-apl]'); await p.waitForTimeout(600);

@@ -1,5 +1,5 @@
 /* =====================================================================
-   CREA RIEGO · Puntos de muestreo v2.6 (funciones puras, sin DOM; navegador y Node)
+   Water Budget · Puntos de muestreo v2.6 (funciones puras, sin DOM; navegador y Node)
    - repartir: número de puntos por zona en proporción a su superficie (método de restos mayores)
    - generarMayor (por defecto desde v2.14): todos los puntos en la zona de mayor superficie, en su mancha contigua mayor, agrupados
    - generar (modo "repartir por todas las zonas"): en cada zona usa la mancha contigua de mayor superficie (componentes conexas de 8 vecinos en la grilla); el punto es la celda

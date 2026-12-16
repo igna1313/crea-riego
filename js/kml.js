@@ -1,5 +1,5 @@
 /* =====================================================================
-   CREA RIEGO · Lectura de KMZ / KML para mapas de CEM
+   Water Budget · Lectura de KMZ / KML para mapas de CEM
    Funciones puras (sin DOM salvo DOMParser opcional). Funciona en navegador y en Node.
    - leerZip: lector ZIP mínimo (directorio central, métodos 0 y 8 con DecompressionStream('deflate-raw'))
    - parseKML: Placemark (Point, Polygon con huecos, MultiGeometry), ExtendedData, GroundOverlay (LatLonBox / gx:LatLonQuad)

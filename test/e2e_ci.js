@@ -62,7 +62,7 @@ async function sesion(ancho, alto) {
   await p.evaluate(() => APP.ir('perfil')); await p.waitForSelector('#b-mis-datos');
   assert(await p.$('a[href="privacidad.html"]'), 'enlace a la política en Mi cuenta');
   const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#b-mis-datos')]);
-  const datos = JSON.parse(fs.readFileSync(await dl.path(), 'utf8')); assert(datos.aplicacion === 'CREA RIEGO' && Array.isArray(datos.fincasEnEsteNavegador), 'descarga de datos');
+  const datos = JSON.parse(fs.readFileSync(await dl.path(), 'utf8')); assert(datos.aplicacion === 'Water Budget' && Array.isArray(datos.fincasEnEsteNavegador), 'descarga de datos');
   await p.evaluate(() => { document.querySelector('#priv-legal').scrollIntoView(); }); await p.screenshot({ path: '/tmp/s1_mis_datos.png' });
   // diálogo de borrar cuenta (con fincas simuladas, sin tocar ninguna nube)
   await p.evaluate(() => { Auth.resumenBorrado = async () => ({ propias: [{ id: 'a', nombre: 'Viña Norte', otros: ['Ana Pérez', 'Luis Soto'] }, { id: 'b', nombre: 'Viña Sur', otros: [] }], compartidas: [{ id: 'c', nombre: 'Fundo Lo Rojas', rol: 'editor' }] }); APP.user = Object.assign({}, APP.user, { proveedores: ['password'], nube: true }); });

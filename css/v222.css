@@ -1,4 +1,4 @@
-/* CREA RIEGO · v2.22 · reorganización de la interfaz */
+/* Water Budget · v2.22 · reorganización de la interfaz */
 .plegable222 { border: 1px solid var(--line); border-radius: 12px; background: #fff; margin: 10px 0; padding: 0 12px; }
 .plegable222 > summary { cursor: pointer; font-weight: 700; padding: 10px 2px; color: var(--ink2); }
 .plegable222[open] > summary { border-bottom: 1px solid var(--line); margin-bottom: 8px; }

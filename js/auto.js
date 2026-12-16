@@ -1,4 +1,4 @@
-/* CREA RIEGO · Actualización automática de índices Sentinel-2 (v2.10)
+/* Water Budget · Actualización automática de índices Sentinel-2 (v2.10)
  * Al abrir la finca (y cada 6 h, y tras dibujar o modificar un sector) busca las escenas de la temporada que aún no se han revisado,
  * lee el % de nubes DENTRO de los sectores con la banda SCL, calcula solo las despejadas y guarda la serie por fecha (media, dominante, k, silueta,
  * medias por zona, todos los índices). Los mapas por píxel siguen limitados a los 4 más recientes (ver registrarNDVI).

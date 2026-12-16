@@ -1,4 +1,4 @@
-/* CREA RIEGO · Administración de la plataforma (solo administradores) */
+/* Water Budget · Administración de la plataforma (solo administradores) */
 (function (root) {
   'use strict';
   const A = root.APP, IO = root.IO;

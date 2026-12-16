@@ -1,5 +1,5 @@
 /* =====================================================================
-   CREA RIEGO · v2.19 · Solver propio de programación lineal y entera mixta (sin DOM ni librerías; navegador y Node)
+   Water Budget · v2.19 · Solver propio de programación lineal y entera mixta (sin DOM ni librerías; navegador y Node)
    · Símplex DUAL con variables acotadas (tableau denso). Parte de la base de holguras; cada variable no básica se ubica en la cota que
      deja el punto «dual factible» (costo < 0 → cota superior), y el símplex dual elimina las infactibilidades primales.
    · Ramificación y acotamiento (branch-and-bound) en profundidad con ARRANQUE EN CALIENTE: al ramificar solo cambian cotas, así que el

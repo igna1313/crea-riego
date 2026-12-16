@@ -1,4 +1,4 @@
-/* CREA RIEGO · v2.16 · Frío invernal, brotación unificada y fases por variedad
+/* Water Budget · v2.16 · Frío invernal, brotación unificada y fases por variedad
    · Clima: horas frío base 7 °C (Weinberger) y unidades Utah (Richardson, 1974) acumuladas en el período (1 mayo–31 agosto, editable), GDD plataforma frente a CEAZA
    · Demanda y Kc: requerimientos de frío por variedad (editables, con fuentes), GDD de forzamiento, fecha de brotación observada y fechas estimadas de cada fase
    · Una sola fecha de brotación por variedad para todas las vistas (Engine.brotacionVariedad); A.fenoPrincipal() la entrega al resto de la aplicación.

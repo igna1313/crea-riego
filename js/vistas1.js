@@ -1,4 +1,4 @@
-/* CREA RIEGO · Vistas: Inicio, Mapa, Sectores, Satélite NDVI, Suelo CEM */
+/* Water Budget · Vistas: Inicio, Mapa, Sectores, Satélite NDVI, Suelo CEM */
 (function (root) {
   'use strict';
   const A = root.APP, E = root.Engine, S = root.Estado, C = root.Charts;
@@ -20,7 +20,7 @@
       const P = A.P, R = A.R, u = P.usuario || {};
       const hora = new Date().getHours(), saludo = hora < 12 ? 'Buenos días' : hora < 20 ? 'Buenas tardes' : 'Buenas noches';
       if (!P.sectores.length) {
-        el.innerHTML = `<div class="hero"><div><h2>${saludo}${u.nombre ? ', ' + esc(u.nombre.split(' ')[0]) : ''}</h2><p>Bienvenido a CREA RIEGO. En unos pasos tendrás tu programa de riego de la temporada.</p></div></div>
+        el.innerHTML = `<div class="hero"><div><h2>${saludo}${u.nombre ? ', ' + esc(u.nombre.split(' ')[0]) : ''}</h2><p>Bienvenido a Water Budget. En unos pasos tendrás tu programa de riego de la temporada.</p></div></div>
         ${P.finca.ubicada === false && A.cardUbicar ? A.cardUbicar() : ''}
         <div class="pasos">${pasos().map((p, i) => `<a class="paso ${p.ok ? 'ok' : ''}" href="#${p.v}"><span class="num">${p.ok ? ico('ok') : i + 1}</span><div><b>${p.t}</b><small>${p.d}</small></div></a>`).join('')}</div>
         ${card('¿Quieres ver cómo funciona?', `<p>Carga un viñedo de ejemplo en el Valle del Limarí (12 sectores, 33 ha, Chardonnay, Pinot Noir y Malbec) con clima, NDVI, CEM y una sonda sintéticos. Luego puedes borrarlo y crear el tuyo.</p><div class="row wrap"><button class="btn primary" id="btn-proto">Importar mi planilla (TESIS_EXCEL .xlsx)</button><button class="btn" id="btn-demo">Ejemplo sintético con mapa, NDVI y sonda</button></div><p class="muted small">"Importar mi planilla" lee tu archivo TESIS_EXCEL (.xlsx) en este navegador y arma la finca con sus sectores, el clima, el NDVI y la oferta de la hoja OFERTA_2. El archivo no se sube a ningún servidor.</p>`, { cls: 'destacado' })}`;

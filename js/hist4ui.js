@@ -1,4 +1,4 @@
-/* CREA RIEGO · v2.19 · Interfaz del Objetivo 4 de la tesis dentro de «Comparar con histórico» (se AGREGA debajo de lo que ya había).
+/* Water Budget · v2.19 · Interfaz del Objetivo 4 de la tesis dentro de «Comparar con histórico» (se AGREGA debajo de lo que ya había).
    Importar / ingresar riegos históricos de hasta 3 temporadas por sector, reconstruir la distribución semanal, ejecutar la plataforma con la oferta y el clima
    de cada temporada y cuantificar la reducción del déficit acumulado (mm, m³, %). Cálculo en js/hist4.js. */
 (function (root) {

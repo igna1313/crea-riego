@@ -1,4 +1,4 @@
-/* CREA RIEGO · v2.22 · Reportes (tarjeta en «Balance y recomendaciones»).
+/* Water Budget · v2.22 · Reportes (tarjeta en «Balance y recomendaciones»).
  * 1) Reporte semanal por sector tipo Anexo 3 de la tesis: referencia (100 % ETc con el Kc del sector), optimizado propuesto y ajustado por el productor.
  * 2) Resumen estadístico por método de Kc y sector: media, DE, mínimo, máximo y CV de la ETc y de la demanda bruta semanales, y semanas críticas de déficit.
  * Descarga en Excel y versión imprimible (PDF desde la ventana de impresión). El cálculo (construir) no depende de la interfaz. */
@@ -74,7 +74,7 @@
       table{border-collapse:collapse;width:100%;margin-bottom:6px;page-break-inside:auto} tr{page-break-inside:avoid} th,td{border:1px solid #bbb;padding:2px 4px;text-align:right} th{background:#eee} td:nth-child(1),td:nth-child(2),th:nth-child(1),th:nth-child(2){text-align:left}
       tr.aj td{background:#fff6e0} tr.tot td{font-weight:700;background:#f3f3f3} .n{color:#555} .barra{margin:10px 0}.barra button{font:inherit;padding:4px 10px} @media print{.barra{display:none} body{margin:8mm}}</style></head><body>
       <div class="barra"><button onclick="window.print()">Imprimir / guardar como PDF</button></div>
-      <h1>Reporte semanal por sector (tipo Anexo 3)</h1><p class="n">${esc(P.finca.nombre)} · temporada ${esc(P.finca.inicio)} a ${esc(P.finca.fin)} · generado el ${new Date().toLocaleDateString('es-CL')} · CREA RIEGO<br>Referencia = 100 % de la ETc con el Kc del sector; Optimizado = propuesta con el agua real; Ajustado = lo definido por el productor (filas amarillas).</p>
+      <h1>Reporte semanal por sector (tipo Anexo 3)</h1><p class="n">${esc(P.finca.nombre)} · temporada ${esc(P.finca.inicio)} a ${esc(P.finca.fin)} · generado el ${new Date().toLocaleDateString('es-CL')} · Water Budget<br>Referencia = 100 % de la ETc con el Kc del sector; Optimizado = propuesta con el agua real; Ajustado = lo definido por el productor (filas amarillas).</p>
       ${d.semanal.map(tabSec).join('')}${est}</body></html>`;
   }
   const API = { construir, semanal, resumenMetodos, hojas, htmlImpresion, estad };

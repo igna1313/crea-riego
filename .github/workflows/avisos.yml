@@ -1,4 +1,4 @@
-# CREA RIEGO · avisos push semanales (F6). Cada lunes calcula el resumen «Esta semana» de cada finca suscrita y lo envía por Firebase Cloud Messaging.
+# Water Budget · avisos push semanales (F6). Cada lunes calcula el resumen «Esta semana» de cada finca suscrita y lo envía por Firebase Cloud Messaging.
 # Solo funciona si existe el secreto FIREBASE_SERVICE_ACCOUNT (JSON de una cuenta de servicio del proyecto con permiso de lectura de Firestore y de enviar mensajes FCM:
 # roles «Cloud Datastore Viewer» y «Firebase Cloud Messaging Admin»). Sin el secreto, el trabajo se salta sin error.
 name: Avisos semanales (push)

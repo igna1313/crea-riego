@@ -1,4 +1,4 @@
-// CREA RIEGO · respaldo semanal: cifrado AES-256-GCM (clave derivada con scrypt) y armado del JSON. Sin dependencias (solo Node 18+).
+// Water Budget · respaldo semanal: cifrado AES-256-GCM (clave derivada con scrypt) y armado del JSON. Sin dependencias (solo Node 18+).
 // Formato del archivo .enc: "CRBK1" (5 bytes) + sal (16) + iv (12) + etiqueta GCM (16) + datos cifrados (JSON comprimido con gzip).
 'use strict';
 const crypto = require('crypto'), zlib = require('zlib');
@@ -12,7 +12,7 @@ function cifrar(obj, frase) {
   return Buffer.concat([MAGIA, sal, iv, c.getAuthTag(), datos]);
 }
 function descifrar(buf, frase) {
-  if (buf.length < 50 || !buf.subarray(0, 5).equals(MAGIA)) throw new Error('El archivo no es un respaldo de CREA RIEGO');
+  if (buf.length < 50 || !buf.subarray(0, 5).equals(MAGIA)) throw new Error('El archivo no es un respaldo de Water Budget');
   const sal = buf.subarray(5, 21), iv = buf.subarray(21, 33), tag = buf.subarray(33, 49), d = crypto.createDecipheriv('aes-256-gcm', claveDe(frase, sal), iv);
   d.setAuthTag(tag);
   try { return JSON.parse(zlib.gunzipSync(Buffer.concat([d.update(buf.subarray(49)), d.final()])).toString('utf8')); }

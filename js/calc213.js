@@ -1,5 +1,5 @@
 /* =====================================================================
-   CREA RIEGO · v2.13 · Cálculos nuevos (sin DOM; funciona en navegador y en Node)
+   Water Budget · v2.13 · Cálculos nuevos (sin DOM; funciona en navegador y en Node)
    Se agregan al motor (Engine): IAF/Costanza/Munitz con historial, intervalos NDVI,
    priorización de sectores con agua escasa, sondas (eventos, Kcs por balance, líneas de gestión)
    y balance de oferta (canal × prorrata × eficiencia + pozo − evaporación del tranque).

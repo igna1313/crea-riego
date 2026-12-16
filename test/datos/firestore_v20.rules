@@ -1,5 +1,5 @@
 rules_version = '2';
-// CREA RIEGO · Reglas de seguridad de Firestore
+// Water Budget · Reglas de seguridad de Firestore
 // Todo lo que no está permitido aquí está prohibido.
 //
 // usuarios/{uid}               perfil: número correlativo, nombre, correo (lo crea el propio usuario)

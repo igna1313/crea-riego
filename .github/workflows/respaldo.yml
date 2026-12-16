@@ -1,4 +1,4 @@
-# CREA RIEGO · respaldo semanal de Firestore (perfiles y fincas) cifrado con AES-256-GCM y guardado en un repositorio PRIVADO.
+# Water Budget · respaldo semanal de Firestore (perfiles y fincas) cifrado con AES-256-GCM y guardado en un repositorio PRIVADO.
 # Se salta solo si faltan los secretos: FIREBASE_SERVICE_ACCOUNT (cuenta de servicio con rol «Cloud Datastore Viewer»),
 # RESPALDO_CLAVE (frase de 12+ caracteres), RESPALDO_REPO («usuario/repositorio-privado») y RESPALDO_TOKEN (token con permiso de escritura
 # en ese repositorio), y la variable FIREBASE_PROJECT. Conserva los últimos 12 respaldos (12 semanas).

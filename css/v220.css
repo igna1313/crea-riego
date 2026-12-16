@@ -1,4 +1,4 @@
-/* CREA RIEGO · v2.20 · Vigor + CEM, editar y eliminar siempre disponible */
+/* Water Budget · v2.20 · Vigor + CEM, editar y eliminar siempre disponible */
 .toast-acc { display: flex; align-items: center; gap: 12px; }
 .toast-acc .btn { padding: 2px 10px; }
 .menu-sector { position: fixed; z-index: 3000; min-width: 210px; background: #fff; color: var(--ink, #1D3B33); border: 1px solid #c9d8d1; border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, .25); padding: 4px; display: flex; flex-direction: column; }

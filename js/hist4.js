@@ -1,5 +1,5 @@
 /* =====================================================================
-   CREA RIEGO · v2.19 · Objetivo 4 de la tesis (sin DOM; navegador y Node): comparación de la distribución hídrica de la plataforma con los riegos
+   Water Budget · v2.19 · Objetivo 4 de la tesis (sin DOM; navegador y Node): comparación de la distribución hídrica de la plataforma con los riegos
    históricos de hasta 3 temporadas, por sector y para la finca, con la misma oferta y el mismo clima de cada temporada.
    · Riegos históricos: volumen (m³) o frecuencia × tiempo de riego (riegos × horas × pp × área) → distribución semanal por sector.
    · Para cada temporada se desplaza la finca (fechas) y se ejecuta la plataforma con el clima de esa temporada y su oferta (registros reales de canal y pozo

@@ -1,4 +1,4 @@
-/* CREA RIEGO · Puntos de muestreo (por sector y fecha, guardados en el proyecto) y puntos de referencia / calicatas.
+/* Water Budget · Puntos de muestreo (por sector y fecha, guardados en el proyecto) y puntos de referencia / calicatas.
  * Cálculo en js/muestreo.js. Aquí: guardado en P.muestreo / P.puntosRef, pines con número en el mapa principal y en el del sector,
  * tabla, comparación con calicatas y exportación (CSV, Excel, GPX, KML, KMZ). */
 (function (root) {

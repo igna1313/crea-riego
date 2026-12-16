@@ -25,7 +25,7 @@ const Q = S.demo(); Q.oferta.tranque.activo = false; assert.strictEqual(AV.resum
 assert.strictEqual(AV.minPct({ aviso: { tranqueMinPct: 'x' } }), AV.MIN_DEF); assert.strictEqual(AV.minPct({}), 25); assert.strictEqual(AV.minPct({ aviso: { tranqueMinPct: 40 } }), 40);
 // texto para compartir
 P.aviso = { tranqueMinPct: 100 }; const tx = AV.texto(P, AV.resumen(P, R, R.semanas[kb].inicio)); const hoyTx = R.semanas[kb];
-assert(tx.startsWith('CREA RIEGO · ' + P.finca.nombre)); assert(tx.includes('Semana ' + hoyTx.label)); assert(/Total: /.test(tx)); assert(/ALERTA/.test(tx)); assert(tx.split('\n').length >= P.sectores.length + 3);
+assert(tx.startsWith('Water Budget · ' + P.finca.nombre)); assert(tx.includes('Semana ' + hoyTx.label)); assert(/Total: /.test(tx)); assert(/ALERTA/.test(tx)); assert(tx.split('\n').length >= P.sectores.length + 3);
 // notificación: una sola vez por semana
 assert(AV.debeNotificar(null, '2026-10-10')); assert(AV.debeNotificar('2026-10-03', '2026-10-10')); assert(!AV.debeNotificar('2026-10-10', '2026-10-10')); assert(!AV.debeNotificar(null, ''));
 // finca sin sectores

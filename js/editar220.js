@@ -1,4 +1,4 @@
-/* CREA RIEGO · v2.20 · Editar y eliminar siempre disponible.
+/* Water Budget · v2.20 · Editar y eliminar siempre disponible.
  * Núcleo común: confirmar antes de eliminar, «Deshacer» por unos segundos (foto del proyecto antes de borrar), limpieza de los datos derivados
  * (series, mapas, zonas, puntos de muestreo) y las acciones de sectores: editar datos, editar polígono, eliminar y menú con clic derecho.
  * Las demás vistas (CEM, referencias, muestreo, satélite, sondas, brotes, histórico, clima) llaman a A.eliminar220 / A.ed desde sus propias tarjetas. */

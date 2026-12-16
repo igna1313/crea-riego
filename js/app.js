@@ -1,4 +1,4 @@
-/* CREA RIEGO · Núcleo de la aplicación */
+/* Water Budget · Núcleo de la aplicación */
 (function (root) {
   'use strict';
   const E = root.Engine, S = root.Estado;
@@ -328,7 +328,7 @@
     const fbOk = Auth.configurado();
     const w = $('#login'); w.style.display = 'flex'; $('#shell').style.display = 'none';
     w.innerHTML = `<div class="login-card">
-      <div class="login-brand">${logo(56)}<div><h1>CREA RIEGO</h1><p>Plataforma de soporte para la gestión del riego</p></div></div>
+      <div class="login-brand">${logo(56)}<div><h1>Water Budget</h1><p>Plataforma de soporte para la gestión del riego</p></div></div>
       <p class="login-lead">Planifica tus riegos con el agua que <b>realmente</b> tienes: oferta, demanda, NDVI satelital, suelo y sondas en un solo lugar.</p>
       ${msg ? `<div class="aviso coral">${esc(msg)}</div>` : ''}
       ${fbOk ? `<button class="btn google" id="lg-google"><svg viewBox="0 0 48 48" width="20" height="20"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>Continuar con Google</button>
@@ -369,7 +369,7 @@
   function pantallaAviso(u, err) {
     const w = $('#login'); w.style.display = 'flex'; $('#shell').style.display = 'none';
     const verif = err.code === 'sin-verificar';
-    w.innerHTML = `<div class="login-card"><div class="login-brand">${logo(56)}<div><h1>CREA RIEGO</h1><p>${esc(u.email || '')}</p></div></div>
+    w.innerHTML = `<div class="login-card"><div class="login-brand">${logo(56)}<div><h1>Water Budget</h1><p>${esc(u.email || '')}</p></div></div>
       ${verif ? `<h3>Verifica tu correo</h3><p>Te enviamos un enlace a <b>${esc(u.email)}</b>. Ábrelo (revisa también spam) y luego toca «Ya lo verifiqué».</p><div class="row2"><button class="btn primary" id="av-ok">Ya lo verifiqué</button><button class="btn" id="av-re">Reenviar correo</button></div>`
         : `<div class="aviso coral">${esc(err.message)}</div>`}
       <button class="btn ghost w100" id="av-salir">Salir</button></div>`;
@@ -382,7 +382,7 @@
   /** Pantalla obligatoria de aceptación; devuelve false si la persona prefiere salir */
   async function pedirAceptacion() {
     for (;;) {
-      const v = await modal({ titulo: 'Política de privacidad y Términos de uso', fijo: true, html: `<p>Para usar CREA RIEGO con tu cuenta necesitas aceptar la <a href="privacidad.html" target="_blank" rel="noopener">Política de privacidad</a> y los <a href="terminos.html" target="_blank" rel="noopener">Términos de uso</a> (versión ${esc(Auth.TERMINOS_VERSION)}).</p><label class="chk-legal"><input type="checkbox" id="acp-ok"> <span>He leído y acepto ambos textos.</span></label><p class="muted small">Quedará registrada la versión y la fecha en tu perfil. Si no los aceptas, puedes salir sin que se guarde nada más.</p>`, botones: [{ txt: 'Salir', v: 'salir', cls: 'ghost' }, { txt: 'Aceptar y continuar', v: 'ok', cls: 'primary' }], validar: (val, w) => { if (val === 'ok' && !w.querySelector('#acp-ok').checked) { toast('Marca la casilla para continuar.', 'error'); return false; } } });
+      const v = await modal({ titulo: 'Política de privacidad y Términos de uso', fijo: true, html: `<p>Para usar Water Budget con tu cuenta necesitas aceptar la <a href="privacidad.html" target="_blank" rel="noopener">Política de privacidad</a> y los <a href="terminos.html" target="_blank" rel="noopener">Términos de uso</a> (versión ${esc(Auth.TERMINOS_VERSION)}).</p><label class="chk-legal"><input type="checkbox" id="acp-ok"> <span>He leído y acepto ambos textos.</span></label><p class="muted small">Quedará registrada la versión y la fecha en tu perfil. Si no los aceptas, puedes salir sin que se guarde nada más.</p>`, botones: [{ txt: 'Salir', v: 'salir', cls: 'ghost' }, { txt: 'Aceptar y continuar', v: 'ok', cls: 'primary' }], validar: (val, w) => { if (val === 'ok' && !w.querySelector('#acp-ok').checked) { toast('Marca la casilla para continuar.', 'error'); return false; } } });
       if (v === 'ok') { try { await Auth.aceptarTerminos(); return true; } catch (e) { toast('No se pudo guardar tu aceptación: ' + e.message, 'error'); continue; } }
       await A.salir(); return false;
     }
@@ -402,7 +402,7 @@
     if (err && err.code && ['sin-verificar', 'cupo', 'cerrado', 'bloqueado'].includes(err.code)) return false;
     if (navigator.onLine !== false && !(err && /unavailable|offline|network|conexi/i.test((err.code || '') + ' ' + (err.message || '')))) return false;
     const ses = await Auth.sesionOffline().catch(() => null); if (!ses) return false;
-    toast('Sin conexión: abriste CREA RIEGO con la copia de este equipo. Lo que anotes se sube solo al volver internet.');
+    toast('Sin conexión: abriste Water Budget con la copia de este equipo. Lo que anotes se sube solo al volver internet.');
     await iniciarSesion(ses); return true;
   }
   window.addEventListener('online', async () => { if (A.user && A.user.sesionOffline) { try { await guardarYa(); } catch (e) { /* queda en este equipo */ } toast('Volvió internet: se vuelve a abrir con tu cuenta para subir lo anotado.'); setTimeout(() => location.reload(), 1500); } });
@@ -423,13 +423,13 @@
 
   function logo(sz) {
     // marca plana: gota de agua en azul petróleo con un pámpano (sarmiento) en arcilla
-    return `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" class="logo" role="img" aria-label="CREA RIEGO"><path d="M32 6c9 10.5 15 18.5 15 27a15 15 0 0 1-30 0C17 24.500 23 16.500 32 6z" style="fill:var(--verde)"/><path d="M32 48V30" stroke="#fff" stroke-width="2.600" stroke-linecap="round" fill="none"/><path d="M32 38c-6 0-9.500-3.500-9.500-9 6 0 9.500 3.500 9.500 9z" fill="#fff"/><path d="M32 33c5 0 8-2.800 8-7.500-5 0-8 2.800-8 7.500z" style="fill:var(--verde-b)"/><path d="M12 56h40" style="stroke:var(--coral)" stroke-width="3.500" stroke-linecap="round"/></svg>`;
+    return `<svg width="${sz}" height="${sz}" viewBox="0 0 64 64" class="logo" role="img" aria-label="Water Budget"><path d="M32 6c9 10.5 15 18.5 15 27a15 15 0 0 1-30 0C17 24.500 23 16.500 32 6z" style="fill:var(--verde)"/><path d="M32 48V30" stroke="#fff" stroke-width="2.600" stroke-linecap="round" fill="none"/><path d="M32 38c-6 0-9.500-3.500-9.500-9 6 0 9.500 3.500 9.500 9z" fill="#fff"/><path d="M32 33c5 0 8-2.800 8-7.500-5 0-8 2.800-8 7.500z" style="fill:var(--verde-b)"/><path d="M12 56h40" style="stroke:var(--coral)" stroke-width="3.500" stroke-linecap="round"/></svg>`;
   }
   A.logo = logo;
 
   /* ---------- Arranque ---------- */
   A.enlacesMapa = el => { if (!el || el.querySelector('#b-a-vigorcem')) return; const pp = el.querySelector('.vh p'); if (pp && !pp.querySelector('a[href="#agrupar"]')) pp.insertAdjacentHTML('beforeend', ' <a href="#agrupar">Agrupar sectores por suelo y vigor</a>.'); const vh = el.querySelector('.vh'), lk = '<a class="btn primary" id="b-a-vigorcem" href="#vigorcem">Combinar con vigor/CEM →</a>'; if (vh) { const ac = vh.querySelector('.vh-acc'); if (ac) ac.insertAdjacentHTML('beforeend', lk); else vh.insertAdjacentHTML('beforeend', '<div class="vh-acc">' + lk + '</div>'); } };
-  A.VERSION = '2.39.1';
+  A.VERSION = '2.40.0';
   window.addEventListener('error', e => { if (Auth.logError && e.message && !/ResizeObserver|Script error/.test(e.message)) Auth.logError({ msg: e.message, stack: e.error && e.error.stack, v: A.VERSION, vista: A.vista }); });
   window.addEventListener('unhandledrejection', e => { const r = e.reason || {}; if (Auth.logError && !/abort|cancel/i.test(String(r.message || r))) Auth.logError({ msg: 'Promesa: ' + (r.message || String(r)), stack: r.stack, v: A.VERSION, vista: A.vista }); });
   /* ---------- Versión nueva y aplicación sin conexión ---------- */
@@ -439,7 +439,7 @@
       const v = (await r.json()).version;
       if (v && v !== A.VERSION && !$('#aviso-version')) {
         const d = document.createElement('div'); d.id = 'aviso-version'; d.className = 'aviso-version';
-        d.innerHTML = `<span>Hay una versión nueva de CREA RIEGO (${esc(v)}).</span><button class="btn sm primary">Actualizar</button>`;
+        d.innerHTML = `<span>Hay una versión nueva de Water Budget (${esc(v)}).</span><button class="btn sm primary">Actualizar</button>`;
         d.querySelector('button').onclick = async () => { try { await guardarYa(); } catch (e) { } location.reload(); };
         document.body.appendChild(d);
       }
@@ -452,7 +452,7 @@
   setInterval(revisarVersion, 30 * 60000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') revisarVersion(); });
   async function arrancar() {
-    $('#brand').innerHTML = `${logo(36)}<div><b>CREA RIEGO</b><small>Gestión del riego</small></div>`;
+    $('#brand').innerHTML = `${logo(36)}<div><b>Water Budget</b><small>Gestión del riego</small></div>`;
     $('#menu-btn').innerHTML = ico('menu');
     $('#menu-btn').onclick = () => document.body.classList.toggle('nav-open');
     $('#scrim').onclick = () => document.body.classList.remove('nav-open');
@@ -473,7 +473,7 @@
     document.addEventListener('focusin', e => { const q = e.target.closest('[data-tip]'); if (q) mostrarTip(q); });
     document.addEventListener('mouseout', e => { if (e.target.closest('[data-tip]')) $('#tip').style.display = 'none'; });
     revisarVersion();
-    if (navigator.onLine === false) { const ses = await Auth.sesionOffline().catch(() => null); if (ses) { toast('Sin conexión: abriste CREA RIEGO con la copia de este equipo. Lo que anotes se sube solo al volver internet.'); await iniciarSesion(ses); return; } }
+    if (navigator.onLine === false) { const ses = await Auth.sesionOffline().catch(() => null); if (ses) { toast('Sin conexión: abriste Water Budget con la copia de este equipo. Lo que anotes se sube solo al volver internet.'); await iniciarSesion(ses); return; } }
     let fbOk = false;
     try { fbOk = await Auth.initFirebase(); } catch (e) { console.warn(e); toast('No se pudo conectar con el servicio de cuentas. Puedes usar el modo local.', 'error'); }
     if (fbOk) {

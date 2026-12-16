@@ -1,4 +1,4 @@
-# CREA RIEGO · actualiza cada hora los datos horarios (últimas 48 h) y cada día los diarios de las estaciones CEAZA-Met
+# Water Budget · actualiza cada hora los datos horarios (últimas 48 h) y cada día los diarios de las estaciones CEAZA-Met
 # (CEAZA-Met, incluye la red INIA de Agrometeorología). No necesita claves.
 name: Actualizar clima de estaciones
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// CREA RIEGO · exporta Firestore (perfiles, plataforma y fincas) a un JSON cifrado.
+// Water Budget · exporta Firestore (perfiles, plataforma y fincas) a un JSON cifrado.
 // Uso: GOOGLE_APPLICATION_CREDENTIALS=cuenta.json RESPALDO_CLAVE=... node scripts/respaldo.js <proyecto> <salida.enc>
 'use strict';
 const fs = require('fs'), { cifrar, armar } = require('./respaldo_lib.js');

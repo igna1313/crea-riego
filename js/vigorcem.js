@@ -1,4 +1,4 @@
-/* CREA RIEGO · v2.20 · Pestaña «Vigor + CEM» de «Mapa del campo».
+/* Water Budget · v2.20 · Pestaña «Vigor + CEM» de «Mapa del campo».
  * Un solo lugar para formar zonas con el vigor (índice satelital) y el suelo (CEM) a la vez:
  *   · a nivel de PÍXEL (grilla de 10 m), dentro de cada sector o en todo el campo, sobre variables estandarizadas (z) con ponderación opcional (50/50 por defecto);
  *   · k-means++ (semilla fija) con k de 2 a 8 elegido por el coeficiente silueta y la regla de superficie mínima de Satélite; k manual opcional;

@@ -1,6 +1,6 @@
 {
-  "name": "CREA RIEGO · gestión del riego",
-  "short_name": "CREA RIEGO",
+  "name": "Water Budget · gestión del riego",
+  "short_name": "Water Budget",
   "description": "Plataforma para planificar el riego con el agua disponible: clima, satélite, suelo, sondas y programa de riego.",
   "lang": "es-CL",
   "start_url": "./",

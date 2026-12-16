@@ -1,4 +1,4 @@
-/* CREA RIEGO · v2.24 · P23 · Reporte de temporada imprimible / PDF.
+/* Water Budget · v2.24 · P23 · Reporte de temporada imprimible / PDF.
  * Una página para el dueño o la profesora, con CSS de impresión: finca, sectores, oferta de agua, demanda por método de Kc, plan vs aplicado,
  * déficit, comparación con el histórico (si existe) y zonas. Reutiliza js/reportes.js (misma ventana imprimible) y los cálculos del motor.
  * `construir` y `html` no dependen de la interfaz (se prueban en Node). */
@@ -106,8 +106,8 @@
       .n { color: #555; } .barra { margin: 0 0 12px; } .barra button { font: inherit; padding: 5px 12px; } .pie { margin-top: 14px; color: #666; font-size: 10px; border-top: 1px solid #ccc; padding-top: 4px; }
       @media print { .barra { display: none; } body { margin: 0; max-width: none; } h2 { break-after: avoid; page-break-after: avoid; } table.kv { break-inside: avoid; } }</style></head><body>
       <div class="barra"><button onclick="window.print()">Imprimir / guardar como PDF</button></div>
-      <h1>Reporte de temporada</h1><p class="n">${esc(F.nombre)} · temporada ${esc(F.inicio)} a ${esc(F.fin)} · generado el ${esc(D.hoy)} · CREA RIEGO</p>
-      ${cuerpo}<p class="pie">Reporte generado por CREA RIEGO (Universidad de Chile · Facultad de Ciencias Agronómicas). Los volúmenes se calculan con el clima, la oferta y los parámetros de esta finca; el riego «aplicado» es el anotado en el Cuaderno de campo.</p></body></html>`;
+      <h1>Reporte de temporada</h1><p class="n">${esc(F.nombre)} · temporada ${esc(F.inicio)} a ${esc(F.fin)} · generado el ${esc(D.hoy)} · Water Budget</p>
+      ${cuerpo}<p class="pie">Reporte generado por Water Budget (Universidad de Chile · Facultad de Ciencias Agronómicas). Los volúmenes se calculan con el clima, la oferta y los parámetros de esta finca; el riego «aplicado» es el anotado en el Cuaderno de campo.</p></body></html>`;
   }
   const API = { construir, html, comparacion, zonas, mensual };
   if (isNode) { module.exports = API; return; }

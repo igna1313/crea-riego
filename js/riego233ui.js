@@ -1,4 +1,4 @@
-/* CREA RIEGO · v2.34 · (comparador de métodos y criterio «Planilla · semana completa») sobre v2.33 · Interfaz del módulo de riego: decisión según el agua (arriba de Demanda), tiempo y frecuencia por método y fuente de los riegos (Programa),
+/* Water Budget · v2.34 · (comparador de métodos y criterio «Planilla · semana completa») sobre v2.33 · Interfaz del módulo de riego: decisión según el agua (arriba de Demanda), tiempo y frecuencia por método y fuente de los riegos (Programa),
  * datos de entrada de los métodos y datos de campo Ea · CU · Es (Métodos y parámetros), jerarquía de Demanda y Balance. El cálculo está en js/riego233.js.
  * Solo AGREGA y ordena: ningún control existente se elimina (los editores de Kc, GDD y FI se mueven a «Datos de entrada de los métodos»). */
 (function (root) {

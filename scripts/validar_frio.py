@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-CREA RIEGO v2.16 · Validación de horas frío, unidades Utah y GDD de la plataforma frente a los sensores derivados de CEAZA-Met.
+Water Budget v2.16 · Validación de horas frío, unidades Utah y GDD de la plataforma frente a los sensores derivados de CEAZA-Met.
 
 Plataforma = lo que calcula scripts/actualizar_clima.py de la serie HORARIA de temperatura (frio_de_horas: horas T <= 7 °C, Utah de Richardson 1974)
 y GDD base 10 con el promedio simple de Tmín y Tmáx diarias (método por defecto de la plataforma).

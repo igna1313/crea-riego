@@ -1,4 +1,4 @@
-/* CREA RIEGO · Panel del sector v2.4: zonas estables de temporada, Kc y lámina por zona, evolución por zona, mapa de diferencia,
+/* Water Budget · Panel del sector v2.4: zonas estables de temporada, Kc y lámina por zona, evolución por zona, mapa de diferencia,
  * puntos de muestreo y exportación (GeoJSON, KML, Shapefile .zip, PNG). Usa el estado del panel de js/sector.js (A.spS()). */
 (function (root) {
   const A = root.APP, E = root.Engine, Geo = root.Geo, C = root.Charts, X = root.Exportar, IO = root.IO;
@@ -218,7 +218,7 @@
       g.font = `${11 * sc}px sans-serif`; const ley = st.leyenda;
       if (ley && ley.items) ley.items.forEach(it => { g.fillStyle = it.color; g.fillRect(10 * sc, y - 9 * sc, 14 * sc, 12 * sc); g.fillStyle = '#1D3B33'; g.fillText(it.texto, 30 * sc, y + sc); y += 15 * sc; });
       else if (ley && ley.grad) { const gr = g.createLinearGradient(10 * sc, 0, 210 * sc, 0); ley.grad.forEach((c, i) => gr.addColorStop(i / (ley.grad.length - 1), c)); g.fillStyle = gr; g.fillRect(10 * sc, y - 9 * sc, 200 * sc, 12 * sc); g.fillStyle = '#1D3B33'; g.fillText(ley.etLo || n0(ley.lo, 2), 10 * sc, y + 14 * sc); g.textAlign = 'right'; g.fillText(ley.etHi || n0(ley.hi, 2), 210 * sc, y + 14 * sc); g.textAlign = 'left'; y += 18 * sc; }
-      g.fillStyle = '#6B8479'; g.font = `${9 * sc}px sans-serif`; g.fillText(`CREA RIEGO · Sentinel-2 © ESA/Copernicus${okT ? ' · Imágenes © Esri' : ''}`, 10 * sc, cv.height - 6 * sc);
+      g.fillStyle = '#6B8479'; g.font = `${9 * sc}px sans-serif`; g.fillText(`Water Budget · Sentinel-2 © ESA/Copernicus${okT ? ' · Imágenes © Esri' : ''}`, 10 * sc, cv.height - 6 * sc);
       return { cv, okT };
     };
     toast('Preparando PNG…'); let r = await dibujar(true), blob = await new Promise(res => { try { r.cv.toBlob(b => res(b), 'image/png'); } catch (e) { res(null); } });

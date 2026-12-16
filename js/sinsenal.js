@@ -1,4 +1,4 @@
-/* CREA RIEGO · v2.25 · F7 · Visita a terreno sin señal.
+/* Water Budget · v2.25 · F7 · Visita a terreno sin señal.
  * «Descargar el sector para usar sin internet» (en Visita a terreno): guarda en el Cache Storage del navegador los mosaicos del mapa base del sector (zooms 15 a 19,
  * menos de 30 MB), y un paquete con la ficha, el polígono y los puntos de muestreo. El service worker (sw.js) sirve esos mosaicos aunque no haya internet; el GPS del
  * celular no necesita internet. Lo que se anota sin señal queda en este equipo y se sube al volver la conexión (js/auth.js: marca «pendiente» y no pisa lo anotado).

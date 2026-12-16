@@ -1,4 +1,4 @@
-/* CREA RIEGO · v2.25 · F2 · Pronóstico de 7 días en el Programa de riego.
+/* Water Budget · v2.25 · F2 · Pronóstico de 7 días en el Programa de riego.
  * Descarga el pronóstico diario de Open-Meteo (modelo; el mismo servicio de la estación virtual): precipitación, ETo FAO, temperaturas.
  * Muestra la ETo pronosticada frente a la ETo promedio de esas fechas, la lluvia pronosticada y la lluvia efectiva (misma regla del plan: P > umbral → P × factor),
  * avisa «viene lluvia de X mm el día Y: considera postergar o reducir el riego del Sector N» y ofrece «Ajustar plan con el pronóstico»:

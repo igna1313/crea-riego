@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CREA RIEGO · tarea diaria del servidor: descarga la red nacional INIA y la publica en la página.
+# Water Budget · tarea diaria del servidor: descarga la red nacional INIA y la publica en la página.
 # La programa instalar.sh con cron. Registro en ~/.config/crea-riego/tarea.log
 set -uo pipefail
 DIR="$(cd "$(dirname "$0")/.." && pwd)"

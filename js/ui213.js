@@ -1,4 +1,4 @@
-/* CREA RIEGO · v2.13 · Secciones nuevas (se AGREGAN a las vistas existentes; no se quita nada)
+/* Water Budget · v2.13 · Secciones nuevas (se AGREGAN a las vistas existentes; no se quita nada)
    · Clima y ETo: origen exacto de cada dato y hora de medición
    · Demanda y Kc: métodos de demanda hídrica (un detalle por método) y «Si el agua no alcanza»
    · Agua disponible: balance de la oferta neta según la tesis */

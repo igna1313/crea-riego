@@ -1,4 +1,4 @@
-/* CREA RIEGO · v2.19 · Interfaz de «Programación lineal (óptimo)» dentro de «Si el agua no alcanza» (vista Demanda y Kc).
+/* Water Budget · v2.19 · Interfaz de «Programación lineal (óptimo)» dentro de «Si el agua no alcanza» (vista Demanda y Kc).
    Se AGREGA debajo del método actual «Prioridad» (no se quita nada) y los compara lado a lado. El cálculo está en js/lpriego.js y js/lp.js. */
 (function (root) {
   'use strict';

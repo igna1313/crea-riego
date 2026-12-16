@@ -1,4 +1,4 @@
-/* CREA RIEGO · v2.22 · Guía «¿Qué método puedo usar?» (Demanda y Kc). v2.33: arriba va la decisión según el agua (js/riego233ui.js) y esta tabla de datos queda debajo.
+/* Water Budget · v2.22 · Guía «¿Qué método puedo usar?» (Demanda y Kc). v2.33: arriba va la decisión según el agua (js/riego233ui.js) y esta tabla de datos queda debajo.
  * Según los datos cargados (clima, largo de brote, imágenes NDVI, sonda) muestra qué métodos de Kc están disponibles,
  * cuál se recomienda y qué falta para el siguiente. Sin imágenes → tabulado; con largo de brote → IAF; con NDVI → Al-Bakri; con sonda → FI. */
 (function (root) {

@@ -1,4 +1,4 @@
-/* CREA RIEGO · Agrupar sectores de riego por variedad, vigor, suelo (CEM) y heterogeneidad interna (v2.7).
+/* Water Budget · Agrupar sectores de riego por variedad, vigor, suelo (CEM) y heterogeneidad interna (v2.7).
  * Variables numéricas estandarizadas; k-means++ (semilla fija) con k por silueta; Ckmeans 1D si hay una sola variable numérica. */
 (function (root) {
   'use strict';

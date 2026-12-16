@@ -1,7 +1,7 @@
-/* CREA RIEGO · Service worker: la aplicación abre sin conexión (en el campo) y siempre prefiere la versión más nueva.
+/* Water Budget · Service worker: la aplicación abre sin conexión (en el campo) y siempre prefiere la versión más nueva.
  * Estrategia: red primero (con 6 s de espera) y, si no hay conexión, la copia guardada.
  * Solo guarda archivos de este sitio; nunca datos de Firebase, mapas ni imágenes satelitales. */
-const VERSION = '2.39.1';
+const VERSION = '2.40.0';
 const CACHE = 'crea-riego-' + VERSION;
 const BASE = [
   './', 'index.html', 'config.js', 'manifest.webmanifest', 'css/style.css', 'css/v219.css', 'css/v220.css', 'css/v222.css', 'css/v224.css', 'css/v225.css', 'css/v233.css', 'css/v2351.css', 'css/v236.css', 'css/seguridad.css', 'privacidad.html', 'terminos.html', 'js/tema.js',
@@ -42,7 +42,7 @@ self.addEventListener('fetch', e => {
 self.addEventListener('push', e => {
   let d = {}; try { d = e.data ? e.data.json() : {}; } catch (x) { d = { data: { body: e.data ? e.data.text() : '' } }; }
   const n = d.notification || {}, dt = d.data || {};
-  e.waitUntil(self.registration.showNotification(dt.title || n.title || 'CREA RIEGO', { body: dt.body || n.body || '', icon: 'img/icono-192.png', badge: 'img/icono-192.png', tag: 'crea-semana-' + (dt.fid || ''), data: { url: dt.url || './#inicio' } }));
+  e.waitUntil(self.registration.showNotification(dt.title || n.title || 'Water Budget', { body: dt.body || n.body || '', icon: 'img/icono-192.png', badge: 'img/icono-192.png', tag: 'crea-semana-' + (dt.fid || ''), data: { url: dt.url || './#inicio' } }));
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();

@@ -1,4 +1,4 @@
-/* CREA RIEGO · Mapa (Leaflet + Geoman), Sentinel-2 (STAC + COG) y utilidades geoespaciales */
+/* Water Budget · Mapa (Leaflet + Geoman), Sentinel-2 (STAC + COG) y utilidades geoespaciales */
 (function (root) {
   'use strict';
   const LIB = {

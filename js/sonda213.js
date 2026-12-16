@@ -1,4 +1,4 @@
-/* CREA RIEGO · v2.13 · Sondas de capacitancia estilo DropControl
+/* Water Budget · v2.13 · Sondas de capacitancia estilo DropControl
    Se agrega, debajo de cada sonda, una vista con el gráfico «Sumado» (con las Líneas de Gestión NLL, CCS y PR),
    el gráfico «Apilado» por profundidad, eventos de riego y lluvia, rango de tiempo, el Kcs por balance semanal
    y la frecuencia de riego. No se quita nada de la vista de sondas anterior. */

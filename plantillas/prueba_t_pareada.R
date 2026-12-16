@@ -1,4 +1,4 @@
-# CREA RIEGO · Objetivo 4: prueba t de Student pareada del déficit hídrico semanal (histórico vs propuesto por la plataforma)
+# Water Budget · Objetivo 4: prueba t de Student pareada del déficit hídrico semanal (histórico vs propuesto por la plataforma)
 #
 # Uso:
 #   1) En la plataforma: «Comparar con histórico» → «Exportar pares para R» (descarga pares_prueba_t_<finca>.csv).

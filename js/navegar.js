@@ -1,4 +1,4 @@
-/* CREA RIEGO · «Ir al punto» (v2.9): navegación a pie hacia un punto de muestreo en terreno.
+/* Water Budget · «Ir al punto» (v2.9): navegación a pie hacia un punto de muestreo en terreno.
  * Pantalla completa con mapa, ubicación del usuario (watchPosition de alta precisión: punto azul y círculo de precisión),
  * el pin de destino, una flecha hacia el punto (con brújula del teléfono si existe), la distancia y «Llegaste».
  * Funciones puras (rumbo, distancia, llegada) expuestas en window.Nav para pruebas. */

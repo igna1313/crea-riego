@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// CREA RIEGO · precálculo de índices Sentinel-2 en GitHub Actions (v2.32, C3).
+// Water Budget · precálculo de índices Sentinel-2 en GitHub Actions (v2.32, C3).
 // Para cada finca con «Calcular en la nube (precalcular)» activado busca escenas nuevas, calcula los índices por sector con EL MISMO código
 // del navegador (js/geo.js, js/engine.js, js/auto.js) y guarda el resultado en fincas/{id}/precalculo/*. La app lo incorpora al abrir la finca.
 // Uso: GOOGLE_APPLICATION_CREDENTIALS=cuenta.json node scripts/precalcular.js <proyecto>   (MAX_ESCENAS=6 por finca y corrida, MAX_FINCAS=40)

@@ -1,4 +1,4 @@
-/* CREA RIEGO · v2.22 · Validación del motor contra la planilla TESIS_EXCEL (sin DOM: navegador y Node).
+/* Water Budget · v2.22 · Validación del motor contra la planilla TESIS_EXCEL (sin DOM: navegador y Node).
  * Compara semana a semana, para las tres temporadas de la planilla, lo que calcula el motor con lo que calcula la planilla:
  *   · ETo (hoja TABULADO, columna ET0)                    · grados-día (GDD_DIARIO / GDD_ACUMU) y etapa fenológica
  *   · Kc tabulado por etapa (Kc) y ETc (ETC_TABU)         · oferta de canal (hoja OFERTA_2: m³ por turno) y evaporación del tranque

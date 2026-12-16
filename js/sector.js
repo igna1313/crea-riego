@@ -1,4 +1,4 @@
-/* CREA RIEGO · Panel del sector (clic en el polígono): mapa de zonas del índice, silueta por k, Kc←NDVI y fechas Sentinel-2 disponibles.
+/* Water Budget · Panel del sector (clic en el polígono): mapa de zonas del índice, silueta por k, Kc←NDVI y fechas Sentinel-2 disponibles.
  * También: gráfico de silueta por k (SVG), calificación y selector de k manual por sector. */
 (function (root) {
   const A = root.APP, E = root.Engine, Geo = root.Geo, C = root.Charts;

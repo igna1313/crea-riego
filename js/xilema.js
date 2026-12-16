@@ -1,4 +1,4 @@
-/* CREA RIEGO · v2.24 · P22 · Potencial hídrico xilemático (cámara de presión) como control del riego deficitario.
+/* Water Budget · v2.24 · P22 · Potencial hídrico xilemático (cámara de presión) como control del riego deficitario.
  * Las mediciones se anotan en el Cuaderno de campo (tipo «Lectura / medición», variable «Potencial hídrico xilemático»). Para cada sector y etapa
  * se compara con una banda buscada (editable por variedad y etapa; valores de literatura como punto de partida) y se muestra un semáforo,
  * un gráfico y un aviso de «déficit más fuerte / más débil de lo buscado» junto a la estrategia vigente.

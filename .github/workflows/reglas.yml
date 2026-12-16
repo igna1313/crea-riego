@@ -1,4 +1,4 @@
-# CREA RIEGO · publica las reglas de seguridad en Firebase cuando cambian.
+# Water Budget · publica las reglas de seguridad en Firebase cuando cambian.
 # Se activa solo si existe el secreto FIREBASE_SERVICE_ACCOUNT (JSON de una cuenta de servicio
 # con el rol «Firebase Rules Admin») y la variable FIREBASE_PROJECT (id del proyecto).
 name: Publicar reglas de Firebase

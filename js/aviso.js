@@ -1,4 +1,4 @@
-/* CREA RIEGO · v2.24 · P20 · Aviso semanal.
+/* Water Budget · v2.24 · P20 · Aviso semanal.
  * Tarjeta «Aviso semanal» en Inicio: resumen del plan de la semana por sector, alerta si el tranque baja de un nivel configurable (P.aviso.tranqueMinPct),
  * notificación del navegador (Notification API, solo con permiso explícito) al abrir la app o al instalarla como PWA cuando cambia la semana,
  * y botones «Copiar resumen» / «Compartir» (Web Share o WhatsApp con texto).
@@ -51,7 +51,7 @@
   /** Texto plano del resumen (para copiar, compartir por WhatsApp o mostrar en la notificación) */
   function texto(P, r) {
     if (!r) return '';
-    const L = [`CREA RIEGO · ${P.finca.nombre || 'Mi viñedo'}`, `Semana ${r.semana.label} (${E.fmtCorta(r.semana.inicio)} al ${E.fmtCorta(r.semana.fin)})${r.fueraTemporada ? ' · fuera de la temporada' : ''}`];
+    const L = [`Water Budget · ${P.finca.nombre || 'Mi viñedo'}`, `Semana ${r.semana.label} (${E.fmtCorta(r.semana.inicio)} al ${E.fmtCorta(r.semana.fin)})${r.fueraTemporada ? ' · fuera de la temporada' : ''}`];
     r.sectores.forEach(s => L.push(s.riegos > 0 ? `• ${s.nombre}: ${n(s.riegos)} riego${s.riegos === 1 ? '' : 's'} de ${hm(s.tRiego)} h · ${n(s.m3)} m³ · ${s.frec.cada}${s.frec.diasTxt ? ' (' + s.frec.diasTxt + ')' : ''}` : `• ${s.nombre}: sin riego esta semana`));
     L.push('Frecuencia en días enteros (la planilla la calcula como promedio: días de la semana ÷ riegos, por eso puede dar 1,8).');
     L.push(`Total: ${hm(r.totalHoras)} h · ${n(r.totalM3)} m³ (agua disponible esta semana: ${n(r.ofertaM3)} m³)`);
@@ -76,7 +76,7 @@
 
   function actual() { const P = A.P, R = A.R; if (!P || !R || !P.sectores.length) return null; return resumen(P, R); }
   async function mostrarNotif(r) {
-    const P = A.P, titulo = `CREA RIEGO · ${P.finca.nombre || 'Mi viñedo'}`, op = { body: cuerpoNotif(P, r), tag: 'crea-semana', icon: 'img/icono-192.png', badge: 'img/icono-192.png' };
+    const P = A.P, titulo = `Water Budget · ${P.finca.nombre || 'Mi viñedo'}`, op = { body: cuerpoNotif(P, r), tag: 'crea-semana', icon: 'img/icono-192.png', badge: 'img/icono-192.png' };
     try { const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (reg && reg.showNotification) { await reg.showNotification(titulo, op); return true; } } catch (e) { /* cae a la notificación simple */ }
     try { new Notification(titulo, op); return true; } catch (e) { return false; }
   }
@@ -106,7 +106,7 @@
   }
   async function compartir() {
     const t = texto(A.P, actual()); if (!t) return;
-    if (navigator.share) { try { await navigator.share({ title: 'CREA RIEGO · aviso semanal', text: t }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    if (navigator.share) { try { await navigator.share({ title: 'Water Budget · aviso semanal', text: t }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
     const w = window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank', 'noopener');
     if (!w) toast('El navegador bloqueó la ventana. Usa «Copiar resumen» y pégalo en WhatsApp.', 'error');
   }
@@ -156,7 +156,7 @@
   // al instalar la app como PWA se ofrece activar los avisos (el permiso exige un toque del usuario)
   async function ofrecerInstalada() {
     if (!hay() || Notification.permission !== 'default' || leer().ofrecido) return; poner({ ofrecido: true });
-    const v = await A.modal({ titulo: 'Avisos semanales', html: '<p>¿Quieres que CREA RIEGO te avise cuando empiece una semana nueva, con el resumen del riego y el estado del tranque?</p><p class="muted small">Solo se usa para eso, en este equipo. Puedes desactivarlo cuando quieras desde Inicio.</p>', botones: [{ txt: 'Ahora no', v: 'null', cls: 'ghost' }, { txt: 'Activar avisos', v: 'ok', cls: 'primary' }] });
+    const v = await A.modal({ titulo: 'Avisos semanales', html: '<p>¿Quieres que Water Budget te avise cuando empiece una semana nueva, con el resumen del riego y el estado del tranque?</p><p class="muted small">Solo se usa para eso, en este equipo. Puedes desactivarlo cuando quieras desde Inicio.</p>', botones: [{ txt: 'Ahora no', v: 'null', cls: 'ghost' }, { txt: 'Activar avisos', v: 'ok', cls: 'primary' }] });
     if (v === 'ok') activar();
   }
   window.addEventListener('appinstalled', () => setTimeout(ofrecerInstalada, 800));

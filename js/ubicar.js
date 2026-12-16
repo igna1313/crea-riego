@@ -1,4 +1,4 @@
-/* CREA RIEGO · v2.22 · Ubicación del predio y confirmación de la estación de clima.
+/* Water Budget · v2.22 · Ubicación del predio y confirmación de la estación de clima.
  * Una finca nueva no trae las coordenadas del predio de la tesis: el primer paso es ubicarla
  * (buscar un lugar, usar mis coordenadas o hacer clic en el mapa). La estación de clima se asigna sola
  * por cercanía, pero el paso «Carga el clima» solo queda listo cuando el usuario la confirma. */

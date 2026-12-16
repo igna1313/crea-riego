@@ -1,4 +1,4 @@
-/* CREA RIEGO v2.33 · decisión según el agua, tiempo y frecuencia por método, fuente de los riegos, datos de entrada y datos de campo. Solo usa variables del tema. */
+/* Water Budget v2.33 · decisión según el agua, tiempo y frecuencia por método, fuente de los riegos, datos de entrada y datos de campo. Solo usa variables del tema. */
 .dec233 .dec-top { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 10px 0; }
 .dec233 .dec-estado { border: 2px solid var(--line2); border-radius: 14px; padding: 12px 14px; background: var(--bg2); }
 .dec233 .dec-estado > small { display: block; font-weight: 700; color: var(--muted); }

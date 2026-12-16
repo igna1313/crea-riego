@@ -1,4 +1,4 @@
-/* CREA RIEGO · F6 · Envío semanal de avisos push (lo ejecuta .github/workflows/avisos.yml).
+/* Water Budget · F6 · Envío semanal de avisos push (lo ejecuta .github/workflows/avisos.yml).
  * Para cada usuario que activó los avisos (usuarios/{uid}.push = { token, fincas: [...] }) calcula el resumen «Esta semana» de cada finca suscrita
  * y lo envía por Firebase Cloud Messaging (API HTTP v1, vía firebase-admin). Necesita el secreto FIREBASE_SERVICE_ACCOUNT; sin él, no hace nada.
  * AVISOS_SECO=1 calcula y muestra sin enviar. */

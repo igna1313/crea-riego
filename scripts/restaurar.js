@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// CREA RIEGO · restaura un respaldo cifrado (ver README → «Respaldo semanal y restauración»).
+// Water Budget · restaura un respaldo cifrado (ver README → «Respaldo semanal y restauración»).
 //   Descifrar a un JSON legible (no toca la nube):  RESPALDO_CLAVE=... node scripts/restaurar.js respaldo.enc --json > respaldo.json
 //   Listar su contenido:                            RESPALDO_CLAVE=... node scripts/restaurar.js respaldo.enc --listar
 //   Sacar una finca como archivo importable en la aplicación («Importar respaldo»):  ... --finca ID > finca.json

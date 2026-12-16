@@ -1,5 +1,5 @@
 /* =====================================================================
-   CREA RIEGO · Motor de cálculo
+   Water Budget · Motor de cálculo
    Fórmulas del proyecto de AFE (I. Palominos, U. de Chile, 2026)
    Archivo puro (sin dependencias). Funciona en navegador y en Node.
    ===================================================================== */

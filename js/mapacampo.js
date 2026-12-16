@@ -1,4 +1,4 @@
-/* CREA RIEGO · «Mapa del campo»: una sola sección del menú con cuatro pestañas (Polígonos | Satélite e índices | Suelo · CEM y zonas | Vigor + CEM).
+/* Water Budget · «Mapa del campo»: una sola sección del menú con cuatro pestañas (Polígonos | Satélite e índices | Suelo · CEM y zonas | Vigor + CEM).
    Cada pestaña es la vista de siempre (A.vistas.campo / satelite / suelo) con sus mismas tarjetas, controles y mapa; esta capa solo agrega
    la barra de pestañas encima de #view (fuera de él, para que los re-render de cada vista no la borren), recuerda la última pestaña y
    conserva el zoom y el centro del mapa al cambiar de una pestaña a otra. Los enlaces #campo, #satelite y #suelo y A.ir('mapa'|'poligonos') siguen funcionando. */

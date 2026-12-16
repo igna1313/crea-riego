@@ -1,4 +1,4 @@
-/* CREA RIEGO · Gráficos SVG livianos (sin dependencias) */
+/* Water Budget · Gráficos SVG livianos (sin dependencias) */
 (function (root) {
   'use strict';
   const NS = 'http://www.w3.org/2000/svg';

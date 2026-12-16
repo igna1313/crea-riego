@@ -1,5 +1,5 @@
 /* =====================================================================
-   CREA RIEGO · v2.19 · «Si el agua no alcanza» con programación lineal (óptimo) frente a «Prioridad». Sin DOM (navegador y Node).
+   Water Budget · v2.19 · «Si el agua no alcanza» con programación lineal (óptimo) frente a «Prioridad». Sin DOM (navegador y Node).
    Modelo MILP de la temporada completa, por semana (t) y sector (s):
      x[s,t]  m³ brutos asignados (0 ≤ x ≤ demanda bruta);  x = 0  ó  x ≥ fmin[s,t]·demanda   (semicontinua = el binario «encendido» y[s,t])
      V[t]    volumen del tranque al final de la semana (0 ≤ V ≤ Vmáx; V[-1] = volumen inicial)
