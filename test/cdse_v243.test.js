@@ -144,3 +144,19 @@ const tokenOk = { url: TOKEN, f: async () => resp(200, { access_token: 'TK' + Ma
 
   console.log('cdse_v243: ' + n + ' comprobaciones ok');
 })().catch(e => { console.error('tras ' + n + ' comprobaciones:', e); process.exit(1); });
+
+// v2.43.1 · si las credenciales fallan, en esta sesión se vuelve a la copia AWS verificada (los índices no se detienen)
+(async () => {
+  const C = require('../js/cdse.js'); const mem = {};
+  global.localStorage = global.localStorage || { getItem: k => mem[k] ?? null, setItem: (k, v) => { mem[k] = String(v); }, removeItem: k => { delete mem[k]; } };
+  let t = 1e12; C._test.set({ now: () => t, fetch: async () => ({ ok: false, status: 401, headers: { get: () => null }, json: async () => ({}) }) });
+  C.guardarCredenciales && C.guardarCredenciales('id-x', 'secreto-x');
+  if (C.hayCredenciales()) {
+    require('assert').strictEqual(C.proveedorEfectivo({ proveedor: 'cdse' }), 'cdse');
+    await C.token(true).catch(() => {});
+    require('assert').ok(C.fallaActual(), 'marca la falla');
+    require('assert').strictEqual(C.proveedorEfectivo({ proveedor: 'cdse' }), 'earth-search', 'vuelve a la copia AWS verificada');
+    t += 31 * 60000; require('assert').strictEqual(C.proveedorEfectivo({ proveedor: 'cdse' }), 'cdse', 'reintenta después de 30 min');
+    console.log('ok · respaldo automático si Copernicus falla');
+  } else console.log('(sin almacenamiento en node: se omite la prueba de respaldo)');
+})().catch(e => { console.error(e); process.exit(1); });

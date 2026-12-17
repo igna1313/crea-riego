@@ -43,14 +43,19 @@
     const c = credenciales(); if (!c) { const e = new Error('Faltan las credenciales de Copernicus. Ingrésalas en Mi cuenta → Imágenes Copernicus.'); e.codigo = 'credenciales'; throw e; }
     const body = [['grant_type', 'client_credentials'], ['client_id', c.id], ['client_secret', c.secret]].map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
     let r; try { r = await ctx.fetch(URLS.token, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body }); }
-    catch (e) { throw new Error('No se pudo contactar al servidor de identidad de Copernicus. Revisa tu conexión y que tu cliente OAuth tenga marcada la opción SPA con este sitio como dominio permitido.'); }
-    if (r.status === 400 || r.status === 401 || r.status === 403) throw errCred();
+    catch (e) { marcarFalla('red'); throw new Error('No se pudo contactar al servidor de identidad de Copernicus. Revisa tu conexión y que tu cliente OAuth tenga marcada la opción SPA con este sitio como dominio permitido.'); }
+    if (r.status === 400 || r.status === 401 || r.status === 403) { marcarFalla('credenciales'); throw errCred(); }
     if (r.status === 429) throw errCuota();
     if (!r.ok) throw new Error('El servidor de identidad de Copernicus respondió ' + r.status + '.');
     const j = await r.json(); if (!j.access_token) throw errCred();
-    tokenCache = { valor: j.access_token, vence: ctx.now() + (+j.expires_in || 600) * 1000 };
+    tokenCache = { valor: j.access_token, vence: ctx.now() + (+j.expires_in || 600) * 1000 }; falla = null;
     return tokenCache.valor;
   }
+  /* v2.43.1 · Si las credenciales de este equipo fallan (rechazadas o sin conexión al servidor de identidad), en esta sesión se vuelve a la copia
+     AWS verificada contra el catálogo oficial, para que los índices no se detengan. Se avisa al usuario; «Probar conexión» lo reintenta. */
+  let falla = null;
+  function marcarFalla(motivo) { const yaHabia = !!fallaActual(); falla = { motivo, desde: ctx.now() }; if (yaHabia) return; try { if (root.APP && root.APP.toast) root.APP.toast('Copernicus directo no respondió (' + (motivo === 'credenciales' ? 'credenciales rechazadas' : 'sin conexión') + '): por ahora se usa la copia AWS verificada del mismo producto ESA. Revisa Mi cuenta → Imágenes Copernicus.', 'error'); } catch (e) { /* sin UI */ } }
+  const fallaActual = () => falla && ctx.now() - falla.desde < 30 * 60000 ? falla : null;
 
   /* ---------- Catálogo STAC ---------- */
   /** Zona UTM y hemisferio desde el código de tesela MGRS (p. ej. 19JBG → zona 19, banda J = sur) */
@@ -203,15 +208,15 @@
   /** Proveedor que se usa: con credenciales guardadas, Copernicus por defecto (salvo que la persona haya elegido otro); sin credenciales nunca 'cdse' */
   function proveedorEfectivo(N, hayCred) {
     N = N || {}; const p = N.proveedor || 'earth-search';
-    if (hayCred === undefined) hayCred = hayCredenciales();
+    if (hayCred === undefined) hayCred = hayCredenciales() && !fallaActual();
     if (p === 'cdse') return hayCred ? 'cdse' : 'earth-search';
     if (N.provElegido) return p;
     return hayCred ? 'cdse' : p;
   }
 
   const API = { URLS, COL, BANDAS, MAX_PX, VENTANA_MIN, credenciales, hayCredenciales, guardarCredenciales, olvidarCredenciales, token, epsgDeTesela, epsgItem, itemAEscena, productoDeUri, cuerpoBusqueda, idsOficiales, verificarCopia,
-    ajustarCaja, evalscript, cuerpoProcess, pedir, leerBandas, probarConexion, procedencia, etiquetaFuente, etiquetaCorta, proveedorEfectivo, uso,
-    _test: { set(o) { Object.assign(ctx, o); tokenCache = null; uso.solicitudes = 0; uso.pu = 0; }, tokenCache: () => tokenCache } };
+    ajustarCaja, evalscript, cuerpoProcess, pedir, leerBandas, probarConexion, procedencia, etiquetaFuente, etiquetaCorta, proveedorEfectivo, uso, fallaActual,
+    _test: { set(o) { Object.assign(ctx, o); tokenCache = null; falla = null; uso.solicitudes = 0; uso.pu = 0; }, tokenCache: () => tokenCache } };
   if (typeof module !== 'undefined' && module.exports) { module.exports = API; return; }
   root.Cdse = API;
 })(typeof window !== 'undefined' ? window : globalThis);
