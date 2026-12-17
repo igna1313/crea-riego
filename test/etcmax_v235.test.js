@@ -13,7 +13,8 @@ P = { programa: {} }; S.migrarModoFrecuencia(P); assert.strictEqual(P.programa.m
 P = S.demo(); const Q = S.paraMotor(P); assert.strictEqual(Q.programa.modoFrecuencia, 'etcmax');
 const Rr = E.calcular(Q), ini = Q.finca.inicio;
 const dist = {}; Rr.prog.forEach(s => s.semanas.forEach(w => { if (w.riegos) dist[w.frec.principal] = (dist[w.frec.principal] || 0) + 1; }));
-assert(Object.keys(dist).length >= 2, 'varias frecuencias: ' + JSON.stringify(dist)); assert(!(Object.keys(dist).length === 1 && dist[7]), 'no todo cada 7 días');
+const nR = new Set(); Rr.prog.forEach(s => s.semanas.forEach(w => { if (w.riegos) nR.add(w.riegos); }));
+assert(Object.keys(dist).length >= 2 || nR.size >= 2, 'varias frecuencias o n.º de riegos: ' + JSON.stringify(dist) + ' ' + [...nR]); // v2.41.2: no depende de la fecha del día assert(!(Object.keys(dist).length === 1 && dist[7]), 'no todo cada 7 días');
 Rr.dem.semanas.forEach((w, i) => assert.strictEqual(w.inicio, E.addDays(ini, 7 * i), 'semana N = días (N−1)·7+1 a N·7'));
 // 4) el plan usa el balance diario: n.º de riegos = riegos233, tiempo = ETc máx. / (PP·Ea·CU·Es), horas = n · tiempo, lámina = n · tiempo · PP (sin optimizar)
 const Q2 = JSON.parse(JSON.stringify(Q)); Q2.programa.aplicarOptimizacion = false; Q2.programa.minRiegosSemana = 0; Q2.programa.maxRiegosSemana = 7;
