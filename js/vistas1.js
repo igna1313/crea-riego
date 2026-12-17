@@ -701,13 +701,15 @@
   A.vistas.satelite = {
     render(el) {
       const P = A.P, hoy = new Date().toISOString().slice(0, 10);
-      A.temp.sat = A.temp.sat || { desde: P.finca.inicio, hasta: hoy < P.finca.fin ? hoy : P.finca.fin, nubes: 20, prov: P.ndvi.proveedor || 'earth-search' };
+      A.temp.sat = A.temp.sat || { desde: P.finca.inicio, hasta: hoy < P.finca.fin ? hoy : P.finca.fin, nubes: 20, prov: Cdse.proveedorEfectivo(P.ndvi) };
       const T = A.temp.sat;
       P.ndvi.indicesSel = Array.isArray(P.ndvi.indicesSel) ? P.ndvi.indicesSel.filter(k => E.INDICES[k]) : E.INDICES_CLAVES.slice();
       el.innerHTML = cab('Satélite · índices espectrales', 'Imágenes Sentinel-2 (10 m, cada ~5 días) para medir vigor, clorofila y agua del follaje en cada sector. El NDVI además se agrupa con k-medias (número de grupos por Silhouette) y el del grupo de mayor superficie entra a la fórmula de Kc.') +
         (!P.sectores.some(s => s.geom) ? `<div class="aviso sol">Para descargar imágenes necesitas sectores dibujados en el mapa. También puedes importar NDVI desde un archivo (abajo).</div>` : '') +
         (A.autoCard ? A.autoCard() : '') + `<div class="grid2">
-        ${card('1 · Buscar imágenes Sentinel-2', `<div class="fgrid">${fld('Desde', 'desde', { type: 'date', obj: T })}${fld('Hasta', 'hasta', { type: 'date', obj: T })}${fld('Nubosidad máxima', 'nubes', { obj: T, unit: '%', min: 0, max: 100 })}${fld('Catálogo', 'prov', { obj: T, options: [['earth-search', 'Earth Search (AWS)'], ['planetary', 'Planetary Computer (Microsoft)']] })}</div>
+        ${card('1 · Buscar imágenes Sentinel-2', `<div class="fgrid">${fld('Desde', 'desde', { type: 'date', obj: T })}${fld('Hasta', 'hasta', { type: 'date', obj: T })}${fld('Nubosidad máxima', 'nubes', { obj: T, unit: '%', min: 0, max: 100 })}${fld('Catálogo', 'prov', { obj: T, options: [['cdse', 'Copernicus (oficial, directo)' + (Cdse.hayCredenciales() ? '' : ' · requiere credenciales')], ['earth-search', 'Copia AWS verificada (Earth Search)'], ['planetary', 'Microsoft Planetary Computer']] })}</div>
+          ${Cdse.hayCredenciales() ? '' : '<p class="aviso small" id="aviso-cdse">Para leer los píxeles directamente desde Copernicus, conecta tu cuenta gratuita en <a href="#perfil" data-vista="perfil">Mi cuenta → Imágenes Copernicus</a>.</p>'}
+          <label class="chk"><input type="checkbox" id="chk-noverif" ${P.ndvi.incluirNoVerificadas ? 'checked' : ''}><span>Incluir escenas de copias que no se pudieron verificar contra el catálogo oficial</span></label>
           <div class="fld"><span>Índices a calcular</span><div class="chips idx-sel">${E.INDICES_CLAVES.map(k => `<label class="chip-chk" title="${esc(E.INDICES[k].titulo)}"><input type="checkbox" data-idx="${k}" ${P.ndvi.indicesSel.includes(k) || k === 'ndvi' ? 'checked' : ''} ${k === 'ndvi' ? 'disabled' : ''}><span>${E.INDICES[k].nombre}</span></label>`).join('')}</div><small class="muted">Más índices = más bandas por imagen (un poco más lento). El NDVI siempre se calcula.</small></div>
           <details class="agr" id="agr-cfg"><summary>Agrupamiento por zonas (silueta decide k)</summary><div class="fgrid">
             <label class="fld"><span>Agrupar sobre</span><select data-agr="agruparSobre"><option value="suave" ${P.ndvi.agruparSobre !== 'orig' ? 'selected' : ''}>Valores suavizados (recomendado)</option><option value="orig" ${P.ndvi.agruparSobre === 'orig' ? 'selected' : ''}>Valores originales</option></select></label>
@@ -730,7 +732,9 @@
         <div data-out="res"></div>
         ${card('¿Qué mide cada índice?', `<div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Índice</th><th>Fórmula (bandas Sentinel-2)</th><th>Para qué sirve</th></tr></thead><tbody>${E.INDICES_CLAVES.map(k => { const d = E.INDICES[k]; return `<tr><td><b>${d.nombre}</b><br><small class="muted">${esc(d.titulo)}</small></td><td><code>${esc(d.formula)}</code></td><td class="small">${esc(d.uso)}</td></tr>`; }).join('')}</tbody></table></div><p class="muted small">B2 azul · B3 verde · B4 rojo · B5/B7 borde rojo · B8 infrarrojo cercano (10 m) · B8A infrarrojo angosto (20 m) · B11 infrarrojo de onda corta (20 m). Se descartan píxeles con nubes, sombras o nieve según la capa SCL de Sentinel-2.</p>`)}`;
       A.enlazar(el, T, () => { }); if (A.autoEnlazar) A.autoEnlazar(el);
-      $('#b-esc').onclick = () => this.buscar(); A.enlazarBtnMuestreo(el); if (A.muestreoTodosUI) A.muestreoTodosUI(el.querySelector('[data-out="pmt-sat"]'));
+      $('#b-esc').onclick = () => this.buscar(); A.enlazarBtnMuestreo(el);
+      const lk = $('[data-vista="perfil"]', el); if (lk) lk.onclick = e => { e.preventDefault(); A.ir('perfil'); };
+      const nv = $('#chk-noverif', el); if (nv) nv.onchange = () => { P.ndvi.incluirNoVerificadas = nv.checked; A.cambio(); }; if (A.muestreoTodosUI) A.muestreoTodosUI(el.querySelector('[data-out="pmt-sat"]'));
       $$('[data-agr]', el).forEach(i => i.onchange = () => {
         const k = i.dataset.agr, v = i.value, N = P.ndvi;
         if (k === 'rellenoFechas') { N.rellenoFechas = v === 'si'; A.cambio(); toast('Se aplicará a las próximas imágenes'); return; }
@@ -754,18 +758,24 @@
     notaFuente() {
       const nf = $('#nota-fuente'); if (!nf) return; const f = A.ultimaFechaMapa(), m = f && A.P.ndvi.mapas[f]; if (!m) { nf.textContent = ''; return; }
       const e = m.escena, sent = (m.fuente || '').startsWith('Sentinel');
-      nf.innerHTML = sent ? `<b>Fuente:</b> Sentinel-2 L2A${e ? `, escena ${esc(e.id)}${e.tile ? ' (tesela ' + esc(e.tile) + ')' : ''}` : ''}, ${f}${e && e.nubes != null ? `, ${n0(e.nubes, 1)} % de nubes` : ''}. Procesamiento: máscara SCL, suavizado gaussiano, remuestreo bilineal, k-means + silueta, filtro de islas.` : `<b>Fuente:</b> ${esc(m.fuente || 'archivo importado')}, ${f}.`;
+      nf.innerHTML = sent ? `<b>Fuente:</b> Sentinel-2 L2A${e ? `, escena ${esc(e.id)}${e.tile ? ' (tesela ' + esc(e.tile) + ')' : ''}` : ''}, ${f}${e && e.nubes != null ? `, ${n0(e.nubes, 1)} % de nubes` : ''}. Procesamiento: máscara SCL, suavizado gaussiano, remuestreo bilineal, k-means + silueta, filtro de islas.<br><span id="nota-procedencia">${esc(Cdse.etiquetaFuente(A.procDeFecha(f)))}</span>` : `<b>Fuente:</b> ${esc(m.fuente || 'archivo importado')}, ${f}.`;
     },
     async buscar() {
       const T = A.temp.sat, b = $('#b-esc'); b.disabled = true; b.textContent = 'Buscando…';
-      try { T.escenas = await Geo.buscarEscenas(A.P.sectores, T.desde, T.hasta, +T.nubes, T.prov); A.P.ndvi.proveedor = T.prov; this.listar(T.escenas); if (!T.escenas.length) toast('No hay imágenes con esa nubosidad en el período. Prueba ampliar fechas o nubosidad.'); }
+      try {
+        if (T.prov === 'cdse' && !Cdse.hayCredenciales()) { toast('Para leer desde Copernicus conecta tu cuenta gratuita en Mi cuenta → Imágenes Copernicus. Mientras, usa la copia AWS verificada.', 'error'); b.disabled = false; b.innerHTML = ico('lupa') + ' Buscar imágenes'; return; }
+        T.escenas = await Geo.buscarEscenas(A.P.sectores, T.desde, T.hasta, +T.nubes, T.prov, { incluirNoVerificadas: A.P.ndvi.incluirNoVerificadas === true });
+        A.P.ndvi.proveedor = T.prov; A.P.ndvi.provElegido = true; A.cambio(); this.listar(T.escenas);
+        if (!T.escenas.length) toast('No hay imágenes con esa nubosidad en el período. Prueba ampliar fechas o nubosidad.');
+        if (T.escenas.omitidas) toast(`${T.escenas.omitidas} escena(s) de la copia no coinciden con el catálogo oficial de Copernicus y se omitieron.`);
+      }
       catch (e) { console.error(e); toast('No se pudo consultar el catálogo: ' + e.message + '. Prueba con el otro catálogo o importa un GeoTIFF.', 'error'); }
       b.disabled = false; b.innerHTML = ico('lupa') + ' Buscar imágenes';
     },
     listar(esc_) {
       const box = $('#escenas'); if (!box) return;
       const hechas = new Set(Object.values(A.P.ndvi.porSector || {}).flatMap(r => (r.serie || []).map(x => x.fecha)));
-      box.innerHTML = esc_.length ? `<div class="tabla-wrap alto"><table class="tbl compacta"><thead><tr><th><input type="checkbox" id="esc-all"></th><th>Fecha</th><th>Nubes</th><th>Tesela</th><th></th></tr></thead><tbody>${esc_.map((x, i) => `<tr><td><input type="checkbox" data-esc="${i}" ${i < 6 && !hechas.has(x.fecha) ? 'checked' : ''}></td><td>${x.fecha}</td><td>${n0(x.nubes, 1)}%</td><td>${esc(x.tile || '')}${x.cubre ? '' : ' ⚠'}</td><td>${hechas.has(x.fecha) ? '<span class="chip verde sm">Calculada</span>' : ''}</td></tr>`).join('')}</tbody></table></div><button class="btn primary" id="b-calc">Calcular índices de las seleccionadas</button><div id="prog" class="prog"></div>` : '';
+      box.innerHTML = esc_.length ? `<div class="tabla-wrap alto"><table class="tbl compacta"><thead><tr><th><input type="checkbox" id="esc-all"></th><th>Fecha</th><th>Nubes</th><th>Tesela</th><th>Fuente</th><th></th></tr></thead><tbody>${esc_.map((x, i) => `<tr><td><input type="checkbox" data-esc="${i}" ${i < 6 && !hechas.has(x.fecha) ? 'checked' : ''}></td><td>${x.fecha}</td><td>${n0(x.nubes, 1)}%</td><td>${esc(x.tile || '')}${x.cubre ? '' : ' ⚠'}</td><td class="small" title="${esc(Cdse.etiquetaFuente(Cdse.procedencia(x)) + ' · ' + (x.id || ''))}">${esc(Cdse.etiquetaCorta(Cdse.procedencia(x)))}</td><td>${hechas.has(x.fecha) ? '<span class="chip verde sm">Calculada</span>' : ''}</td></tr>`).join('')}</tbody></table></div><button class="btn primary" id="b-calc">Calcular índices de las seleccionadas</button><div id="prog" class="prog"></div>` : '';
       const all = $('#esc-all'); if (all) all.onchange = () => $$('[data-esc]').forEach(c => c.checked = all.checked);
       const bc = $('#b-calc'); if (bc) bc.onclick = () => this.calcular($$('[data-esc]').filter(c => c.checked).map(c => esc_[+c.dataset.esc]));
     },
@@ -776,7 +786,7 @@
       for (let i = 0; i < lista.length; i++) {
         const esc_ = lista[i];
         const msg = t => pg.innerHTML = `<div class="bar"><i style="width:${(i / lista.length * 100).toFixed(0)}%"></i></div><small>${esc_.fecha}: ${t}</small>`;
-        try { const r = await Geo.indicesEscena(esc_, A.P.sectores, A.P.ndvi.indicesSel || ['ndvi'], msg, A.opcionesCalcFecha(esc_.fecha, T.escenas)); msg('agrupando (k-medias + Silhouette)…'); await new Promise(r => setTimeout(r, 10)); registrarNDVI(r, 'Sentinel-2'); const mp = A.P.ndvi.mapas[r.fecha]; if (mp) mp.escena = { id: esc_.id, tile: esc_.tile, nubes: esc_.nubes }; ok++; }
+        try { const r = await Geo.indicesEscena(esc_, A.P.sectores, A.P.ndvi.indicesSel || ['ndvi'], msg, A.opcionesCalcFecha(esc_.fecha, T.escenas)); msg('agrupando (k-medias + Silhouette)…'); await new Promise(r => setTimeout(r, 10)); registrarNDVI(r, 'Sentinel-2'); const mp = A.P.ndvi.mapas[r.fecha]; if (mp) mp.escena = Object.assign({ id: esc_.id, tile: esc_.tile, nubes: esc_.nubes }, r.proc ? { fuente: r.proc.src, producto: r.proc.prod, baseline: r.proc.bl, verificado: r.proc.ver } : {}); ok++; }
         catch (e) { console.error(e); toast(`${esc_.fecha}: ${e.message}`, 'error'); if (/fetch|network|CORS|Failed/i.test(e.message) && i === 0) { toast('El navegador no pudo leer las imágenes. Prueba con el catálogo "Planetary Computer" o importa un GeoTIFF.', 'error'); break; } }
       }
       pg.innerHTML = ok ? `<small>Listo: ${ok} imagen(es) procesadas.</small>` : '';
@@ -939,6 +949,7 @@
     // v2.36: cobertura del sector en esa fecha (píxeles válidos / total, con el mosaico de las escenas de la fecha) y fechas usadas para rellenar
     const cob = {}; if (mantener.length && prev.cob) Object.keys(prev.cob).forEach(id => { if (!cubiertos.has(id) && sids.includes(id)) cob[id] = prev.cob[id]; });
     Object.keys(r.porSector).forEach(id => { const q = r.porSector[id]; if (!q || !q.total) return; cob[id] = { t: q.total, v: q.vals.length, n: q.nubes || 0, s: q.sinDato || 0, b: q.borde || 0 }; if (q.interpolados) cob[id].i = q.interpolados; if (q.rellenados) { cob[id].r = q.rellenados; cob[id].f = Object.keys(q.relleno || {}).sort(); } });
+    if (r.proc) { P.ndvi.proc = P.ndvi.proc || {}; P.ndvi.proc[r.fecha] = r.proc; }
     m.cob = cob; m.comp = 1; if (fu.length) m.fu = fu; if (r.opciones && r.opciones.relleno) m.compDias = r.compuestoDias; if (r.escenasUsadas && r.escenasUsadas.length > 1) m.mos = r.escenasUsadas.length;
     const ctx = contextoAgrupar(m, cfg);
     P.sectores.forEach((s, si) => {
@@ -964,6 +975,8 @@
     if (!(opts && opts.auto)) { A.temp.fechaMapa = r.fecha; A.temp.fechaRes = r.fecha; }
   }
   A.registrarNDVI = registrarNDVI;
+  /** Procedencia guardada de una fecha (v2.43); null = calculada antes de v2.43 (copia AWS sin verificar) */
+  A.procDeFecha = f => { const P = A.P, p = P && P.ndvi && P.ndvi.proc && P.ndvi.proc[f]; if (p) return p; const e = P && P.ndvi && P.ndvi.mapas && P.ndvi.mapas[f] && P.ndvi.mapas[f].escena; return e && e.fuente ? { src: e.fuente, prod: e.producto, bl: e.baseline, ver: e.verificado } : null; };
   /** Vuelve a agrupar los mapas guardados (un sector o todos) con la configuración actual: kManual, agrupar sobre suavizados / originales, kMax, superficie mínima */
   A.reagrupar = function (sid) {
     const P = A.P, cfg = A.cfgAgrupar(); let n = 0;

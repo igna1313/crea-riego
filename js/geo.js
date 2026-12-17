@@ -12,7 +12,9 @@
   const BANDAS_PC = { B02: 'B02', B03: 'B03', B04: 'B04', B05: 'B05', B06: 'B06', B07: 'B07', B08: 'B08', B8A: 'B8A', B11: 'B11', B12: 'B12', SCL: 'SCL' };
   const STAC = {
     'earth-search': { url: 'https://earth-search.aws.element84.com/v1/search', col: 'sentinel-2-l2a', bandas: BANDAS_ES, red: 'red', nir: 'nir', scl: 'scl', nombre: 'Element 84 Earth Search (AWS)' },
-    'planetary': { url: 'https://planetarycomputer.microsoft.com/api/stac/v1/search', col: 'sentinel-2-l2a', bandas: BANDAS_PC, red: 'B04', nir: 'B08', scl: 'SCL', token: 'https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-2-l2a', nombre: 'Microsoft Planetary Computer' }
+    'planetary': { url: 'https://planetarycomputer.microsoft.com/api/stac/v1/search', col: 'sentinel-2-l2a', bandas: BANDAS_PC, red: 'B04', nir: 'B08', scl: 'SCL', token: 'https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-2-l2a', nombre: 'Microsoft Planetary Computer' },
+    // v2.43: catálogo oficial de Copernicus (STAC público); los píxeles se leen con la API Process de Sentinel Hub (js/cdse.js)
+    'cdse': { url: 'https://stac.dataspace.copernicus.eu/v1/search', col: 'sentinel-2-l2a', bandas: {}, red: 'B04', nir: 'B08', scl: 'SCL', nombre: 'Copernicus Data Space Ecosystem (oficial, directo)', cdse: true }
   };
 
   /* ---------- Geometría ---------- */
@@ -268,8 +270,10 @@
     const pts = [[bb[0], bb[1]], [bb[2], bb[1]], [bb[0], bb[3]], [bb[2], bb[3]], [(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2]];
     return pts.every(([x, y]) => cajas.some(c => c && c[0] <= x && c[1] <= y && c[2] >= x && c[3] >= y));
   }
-  async function buscarEscenas(sectores, desde, hasta, nubes, prov) {
-    const S = STAC[prov] || STAC['earth-search'];
+  /** opts.incluirNoVerificadas: conserva las escenas de una copia (AWS / Planetary) cuyo producto no está en el catálogo oficial de Copernicus (por defecto se omiten) */
+  async function buscarEscenas(sectores, desde, hasta, nubes, prov, opts) {
+    opts = opts || {}; const S = STAC[prov] || STAC['earth-search']; prov = STAC[prov] ? prov : 'earth-search';
+    if (S.cdse && !root.Cdse) throw new Error('Falta el módulo de Copernicus');
     const area = geomCampo(sectores);
     const body = { collections: [S.col], intersects: area, datetime: `${desde}T00:00:00Z/${hasta}T23:59:59Z`, limit: 200, query: { 'eo:cloud_cover': { lt: nubes } }, sortby: [{ field: 'properties.datetime', direction: 'desc' }] };
     let r = await fetch(S.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -286,14 +290,19 @@
     }
     const bb = bboxGeoms([area]);
     const porFecha = new Map();
+    // v2.43: cada escena de una copia (AWS / Planetary) se verifica contra el catálogo oficial de Copernicus (mismo producto ESA); null = el catálogo oficial no respondió
+    let omitidas = 0;
+    const idsOf = !S.cdse && root.Cdse ? await root.Cdse.idsOficiales(area, desde, hasta) : undefined;
     (js.features || []).forEach(f => {
       const p = f.properties, fecha = (p.datetime || '').slice(0, 10);
+      if (S.cdse) { const it = root.Cdse.itemAEscena(f, bb); if (!it.epsg) return; if (!porFecha.has(fecha)) porFecha.set(fecha, []); porFecha.get(fecha).push(it); return; }
       const epsg = p['proj:epsg'] || (p['proj:code'] ? +String(p['proj:code']).split(':')[1] : null) || (f.assets[S.red] && (f.assets[S.red]['proj:epsg'] || (f.assets[S.red]['proj:code'] ? +String(f.assets[S.red]['proj:code']).split(':')[1] : null)));
       const cubre = f.bbox ? (f.bbox[0] <= bb[0] && f.bbox[1] <= bb[1] && f.bbox[2] >= bb[2] && f.bbox[3] >= bb[3]) : true;
       const it = { id: f.id, fecha, nubes: p['eo:cloud_cover'], epsg, cubre, baseline: p['s2:processing_baseline'], offsetAplicado: p['earthsearch:boa_offset_applied'] === true, tile: p['s2:mgrs_tile'] || p['mgrs:utm_zone'] + (p['mgrs:latitude_band'] || '') + (p['mgrs:grid_square'] || ''), proveedor: prov, assets: {} };
       Object.entries(S.bandas).forEach(([b, k]) => { if (f.assets[k]) it.assets[b] = { href: f.assets[k].href, 'raster:bands': f.assets[k]['raster:bands'] }; });
       it.assets.red = it.assets.B04; it.assets.nir = it.assets.B08; it.assets.scl = it.assets.SCL;
       it.bbox = f.bbox || null; it.sinDatoPct = p['s2:nodata_pixel_percentage'];
+      if (idsOf !== undefined) { it.oficial = root.Cdse.verificarCopia(p['s2:product_uri'], p['s2:processing_baseline'], idsOf); if (it.oficial.verificado === false && !opts.incluirNoVerificadas) { omitidas++; return; } }
       if (!porFecha.has(fecha)) porFecha.set(fecha, []); porFecha.get(fecha).push(it);
     });
     // v2.36: todas las escenas de la misma fecha (tiles vecinos o solapados) se combinan: la principal es la que cubre todo el campo (o la de menos nubes) y el resto va en .mosaico
@@ -307,7 +316,8 @@
       }
       salida.push(pri);
     });
-    return salida.sort((a, b) => b.fecha.localeCompare(a.fecha));
+    salida.sort((a, b) => b.fecha.localeCompare(a.fecha)); salida.omitidas = omitidas; salida.proveedor = prov;
+    return salida;
   }
   let pcToken = null, pcTokenT = 0;
   async function firmar(href, prov) {
@@ -386,13 +396,18 @@
     const lista = bandas.concat(g.assets.SCL ? ['SCL'] : []).filter(b => g.assets[b]);
     if (req.some(b => !g.assets[b])) throw new Error('La escena no trae las bandas roja e infrarroja');
     let fuera = false, errRed = null;
-    await Promise.all(lista.map(async b => {
+    if (g.proveedor === 'cdse') {
+      // v2.43: una sola solicitud a la API Process con todas las bandas pedidas (reflectancia en 32 bits, ya armonizada por Copernicus; SCL como clase)
+      try { Object.assign(v, await root.Cdse.leerBandas(g, bb, lista)); }
+      catch (e) { if (e.fuera) fuera = true; else errRed = e; }
+      lista.forEach(b => { if (!v[b]) v[b] = null; hechas.n++; progreso && progreso(lista.length); });
+    } else await Promise.all(lista.map(async b => {
       try { v[b] = await leerVentana(await firmar(g.assets[b].href, g.proveedor), bb); }
       catch (e) { if (req.includes(b)) { if (e.fuera) fuera = true; else errRed = errRed || e; } v[b] = null; }
       hechas.n++; progreso && progreso(lista.length);
     }));
     if (errRed) throw errRed; if (fuera || req.some(b => !v[b])) return null;
-    const esc = {}; bandas.forEach(b => { if (g.assets[b]) esc[b] = escalaBanda(g.assets[b], g.baseline, g.offsetAplicado); });
+    const esc = {}; bandas.forEach(b => { if (g.assets[b]) esc[b] = g.proveedor === 'cdse' ? { scale: 1, offset: 0 } : escalaBanda(g.assets[b], g.baseline, g.offsetAplicado); });
     return { g, v, esc, nombres: bandas.filter(b => g.assets[b]), mk: v.SCL ? claseSCL(v.SCL, dilatar) : null, testRefl: opMascara(dilatar).testRefl, conv: g.epsg === pr0.epsg ? null : (x, y) => { const [lo, la] = pr0.inv(x, y); return pg.fwd(lo, la); } };
   }
   /** Valor de un punto (x, y del CRS de la rejilla) en una escena abierta: número 1 = nube, 2 = sin dato, o el objeto de índices si es válido */
@@ -524,7 +539,7 @@
         pix.push(p); ps.vals.push(c.ind.ndvi);
       });
     });
-    return { fecha: esc.fecha, epsg: esc.epsg, res: RES, claves, faltan, pix, porSector, escenasUsadas: Object.keys(usos), opciones: { margenM, dilatar, sin7: mop.sin7, sin2: mop.sin2, testRefl: mop.testRefl, relleno: !!(opts.rellenoEscenas && opts.rellenoEscenas.length), interpolar: opts.interpolar !== false }, rellenadas, interpolados, compuestoDias: opts.compuestoDias };
+    return { fecha: esc.fecha, epsg: esc.epsg, res: RES, proc: root.Cdse ? root.Cdse.procedencia(esc) : undefined, claves, faltan, pix, porSector, escenasUsadas: Object.keys(usos), opciones: { margenM, dilatar, sin7: mop.sin7, sin2: mop.sin2, testRefl: mop.testRefl, relleno: !!(opts.rellenoEscenas && opts.rellenoEscenas.length), interpolar: opts.interpolar !== false }, rellenadas, interpolados, compuestoDias: opts.compuestoDias };
   }
   /** Solo NDVI (compatibilidad) */
   function ndviEscena(esc, sectores, progreso) { return indicesEscena(esc, sectores, ['ndvi'], progreso); }

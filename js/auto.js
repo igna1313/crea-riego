@@ -66,6 +66,16 @@
   function ultimaImagen(P) {
     let u = null; Object.values((P.ndvi && P.ndvi.porSector) || {}).forEach(r => (r.serie || []).forEach(x => { if (/^Sentinel/.test(x.fuente || '') && (!u || x.fecha > u)) u = x.fecha; })); return u;
   }
+  /** v2.43: fechas con alguna entrada Sentinel en la serie (de `desde` en adelante) y la procedencia guardada de cada una ({} = calculada antes de v2.43, copia AWS) */
+  function fechasCalculadas(P, desde) {
+    const s = new Set(); Object.values((P.ndvi && P.ndvi.porSector) || {}).forEach(r => (r.serie || []).forEach(x => { if (/^Sentinel/.test(x.fuente || '') && x.fecha >= (desde || '')) s.add(x.fecha); })); return [...s].sort();
+  }
+  const procFecha = (P, f) => (P.ndvi && P.ndvi.proc && P.ndvi.proc[f]) || {};
+  /** Escenas de Copernicus (forzar = true) de las fechas calculadas desde `desde` cuya fuente no es Copernicus: lo que «Recalcular con Copernicus» pone en la cola */
+  function fechasParaCdse(P, escenas, desde) {
+    const hechas = new Set(fechasCalculadas(P, desde));
+    return (escenas || []).filter(e => e.proveedor === 'cdse' && hechas.has(e.fecha) && procFecha(P, e.fecha).src !== 'cdse').map(e => Object.assign({}, e, { forzar: true }));
+  }
   // v2.26: lo pesado (mapas, fotos, CEM, lecturas) vive en documentos aparte (las series sí cuentan: la compactación actúa sobre ellas); el límite de la nube aplica al documento principal
   const tamanoBytes = P => { const Al = (typeof Almacen !== 'undefined' && Almacen) || (typeof require === 'function' ? (() => { try { return require('./almacen.js'); } catch (e) { return null; } })() : null); return JSON.stringify(Al ? Al.extraer(P, new Set(['mapas', 'sondas', 'fotos', 'cem'])).principal : P).length; };
 
@@ -111,7 +121,7 @@
   }
   const conteo = au => { const c = { ok: 0, nublada: 0, error: 0, fuera: 0 }; Object.values((au && au.revisadas) || {}).forEach(v => { if (c[v] != null) c[v]++; }); return c; };
 
-  const API = { inicioTemporada, inicioTempAnterior, compactarEntrada, compactarAnteriores, compactarSiHaceFalta, resumenTemporadas, estimarHistorial, etiquetaTemporada, LIM_COMPACTAR, LIM_NUBE, LIM_LLENO, config, evaluarNubes, MAX_SIN_DATO, RELLENO_DIAS, MOSAICO_V, mapasSinMosaico, pendientes, firmaGeom, sectoresFaltantes, aplicarGeometrias, ultimaImagen, tamanoBytes, conteo, UMBRAL_DEF, MIN_PIX };
+  const API = { fechasCalculadas, procFecha, fechasParaCdse, inicioTemporada, inicioTempAnterior, compactarEntrada, compactarAnteriores, compactarSiHaceFalta, resumenTemporadas, estimarHistorial, etiquetaTemporada, LIM_COMPACTAR, LIM_NUBE, LIM_LLENO, config, evaluarNubes, MAX_SIN_DATO, RELLENO_DIAS, MOSAICO_V, mapasSinMosaico, pendientes, firmaGeom, sectoresFaltantes, aplicarGeometrias, ultimaImagen, tamanoBytes, conteo, UMBRAL_DEF, MIN_PIX };
   if (typeof module !== 'undefined' && module.exports) { module.exports = API; return; }
   root.Auto = API;
 
@@ -160,7 +170,7 @@
       res.pix = res.pix.filter(p => quedan.has(p.sid));
       if (Object.keys(res.porSector).length) {
         A.registrarNDVI(res, 'Sentinel-2', { auto: true });
-        const mp = P.ndvi.mapas[res.fecha]; if (mp) mp.escena = { id: esc_.id, tile: esc_.tile, nubes: esc_.nubes };
+        const mp = P.ndvi.mapas[res.fecha]; if (mp) mp.escena = Object.assign({ id: esc_.id, tile: esc_.tile, nubes: esc_.nubes }, res.proc ? { fuente: res.proc.src, producto: res.proc.prod, baseline: res.proc.bl, verificado: res.proc.ver } : {});
         if (forzar) marcar(P, esc_, 'ok', pct);
       }
       marcar(P, esc_, 'ok', pct); await pausa(20); return 'ok';
@@ -193,7 +203,7 @@
     let hayError = false;
     try {
       if (aplicarGeometrias(P).length) A.guardarLuego();
-      const escenas = await Geo.buscarEscenas(secs, cfg.desde, iso(), 100, P.ndvi.proveedor || 'earth-search');
+      const escenas = await Geo.buscarEscenas(secs, cfg.desde, iso(), 100, root.Cdse.proveedorEfectivo(P.ndvi), { incluirNoVerificadas: P.ndvi.incluirNoVerificadas === true });
       if (A.P !== P) return;
       const dil = A.opcionesCalc().dilatar;
       todasEsc = escenas;
@@ -223,6 +233,11 @@
       let errores = await correr(cola);
       // v2.36: los mapas guardados sin registro de cobertura se recalculan UNA vez con el mosaico de la fecha (solo los 4 mapas que se conservan)
       if (!T.lleno && A.P === P) { const rehacer = mapasSinMosaico(P).map(f => escenas.find(x => x.fecha === f)).filter(Boolean).map(e => Object.assign({}, e, { forzar: true })); if (rehacer.length) { T.total += rehacer.length; ui(); errores = errores.concat(await correr(rehacer)); } }
+      // v2.43: «Recalcular con Copernicus»: las fechas de la temporada calculadas con otra fuente se rehacen (forzar) con la escena oficial de la misma fecha
+      if (au.recalcCdse && !T.lleno && A.P === P && Cdse.proveedorEfectivo(P.ndvi) === 'cdse') {
+        const rec = fechasParaCdse(P, escenas, au.recalcCdse.desde); if (rec.length) { T.total += rec.length; ui(); errores = errores.concat(await correr(rec)); }
+        if (!errores.length && A.P === P) { delete au.recalcCdse; A.cambio(); }
+      }
       if (errores.length && A.P === P) { await pausa(15000); T.total += errores.length; errores = await correr(errores); } // un segundo intento tras una espera
       hayError = errores.length > 0;
       if (A.P === P) { espacio(P); au.ultimaRevision = new Date().toISOString(); A.guardarLuego(); }
@@ -313,6 +328,20 @@
     if (v !== 'ok') return; const d = dSel;
     au.desde = /^\d{4}-\d\d-\d\d$/.test(d) && d >= '2017-01-01' && d <= hoy ? d : d0; au.activo = true; au.confirmado = true; A.cambio(); clearTimeout(tReint); T.reint = 0; toast('Calculando el historial desde ' + au.desde); pasada();
   }
+  /** v2.43: re-pone en la cola las fechas calculadas de esta temporada con otra fuente, usando Copernicus directo (mismo mecanismo «forzar» que el mosaico) */
+  async function recalcularCopernicus() {
+    const P = A.P; if (!P || !puedeCalcular()) return;
+    if (!root.Cdse.hayCredenciales()) { toast('Primero conecta tu cuenta gratuita de Copernicus en Mi cuenta → Imágenes Copernicus.', 'error'); return; }
+    const au = memoria(P), desde = inicioTemporada(iso()), n = fechasCalculadas(P, desde).filter(f => procFecha(P, f).src !== 'cdse').length;
+    if (!n) { toast('Todas las fechas de esta temporada ya vienen de Copernicus.'); return; }
+    const v = await A.modal({ titulo: 'Recalcular con Copernicus', html: `<p>Se volverán a calcular <b>${n}</b> fecha(s) de la temporada actual (desde ${esc(desde)}) leyendo los píxeles directamente desde Copernicus. Usa tu cuota gratuita (cada fecha son 1 o 2 solicitudes). Los valores anteriores se reemplazan solo si la nueva imagen sale despejada.</p>`, botones: [{ txt: 'Cancelar', v: 'null', cls: 'ghost' }, { txt: 'Recalcular', v: 'ok', cls: 'primary' }] });
+    if (v !== 'ok') return;
+    P.ndvi.proveedor = 'cdse'; P.ndvi.provElegido = true; au.recalcCdse = { desde }; au.activo = true; au.confirmado = true; A.cambio(); clearTimeout(tReint); T.reint = 0; toast('Recalculando con Copernicus…'); pasada();
+  }
+  function fuenteResumen(P) {
+    const fs = fechasCalculadas(P, '0000-00-00'), c = { cdse: 0, otra: 0 }; fs.forEach(f => { procFecha(P, f).src === 'cdse' ? c.cdse++ : c.otra++; });
+    return fs.length ? `Fuente de las fechas calculadas: ${c.cdse} de Copernicus directo, ${c.otra} de copia AWS (las anteriores a v2.43 figuran como «copia AWS»).` : '';
+  }
   A.autoCard = function () {
     const P = A.P, au = memoria(P), cfg = config(au, iso()), ed = puedeCalcular(), dis = ed ? '' : 'disabled';
     return `<section class="card" id="auto-card"><div class="card-h"><h3>Actualización automática</h3></div>
@@ -324,13 +353,15 @@
         <label class="fld"><span>Nubes máximas en los sectores</span><div class="inp"><input type="number" min="0" max="100" step="5" data-auto="umbral" value="${cfg.umbral}" ${dis}><em>%</em></div></label></div>
       <p class="small"><b id="auto-estado"></b></p>
       <div id="auto-temps">${tablaTemporadas()}</div>
-      <div class="row wrap"><button class="btn sm" data-auto="ahora" ${dis}>Revisar ahora</button><button class="btn sm" data-auto="lista">Ver fechas revisadas</button><button class="btn sm" data-auto="historial" ${dis} title="Manual: calcula hacia atrás hasta la fecha que elijas">Calcular historial completo…</button></div></section>`;
+      <div class="row wrap"><button class="btn sm" data-auto="ahora" ${dis}>Revisar ahora</button><button class="btn sm" data-auto="lista">Ver fechas revisadas</button><button class="btn sm" data-auto="historial" ${dis} title="Manual: calcula hacia atrás hasta la fecha que elijas">Calcular historial completo…</button><button class="btn sm" data-auto="recalcular" ${dis} title="Vuelve a calcular con productos leídos directamente de Copernicus las fechas de esta temporada calculadas con otra fuente">Recalcular con Copernicus</button></div>
+      <p class="muted small" id="auto-fuente">${esc(fuenteResumen(P))}</p></section>`;
   };
   A.autoEnlazar = function (el) {
     ui();
     $$('[data-auto]', el).forEach(i => {
       const k = i.dataset.auto;
       if (k === 'historial') i.onclick = historial;
+      else if (k === 'recalcular') i.onclick = recalcularCopernicus;
       else if (k === 'ahora') i.onclick = () => { confirmarBusqueda(); clearTimeout(tReint); T.reint = 0; pasada(); };
       else if (k === 'lista') i.onclick = listaFechas;
       else i.onchange = () => {

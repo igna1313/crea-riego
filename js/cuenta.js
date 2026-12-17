@@ -43,6 +43,7 @@
         <div data-out="respaldo"></div>
         ${card('Mis fincas', `<div id="fincas" class="fincas"><p class="muted">Cargando…</p></div><div class="row wrap"><button class="btn primary" id="b-nueva">${ico('mas')} Nueva finca</button><button class="btn" id="b-dup">Duplicar esta finca</button><button class="btn" id="b-exp">${ico('bajar')} Exportar respaldo (JSON)</button><button class="btn" id="b-imp">${ico('subir')} Importar respaldo</button><button class="btn" id="b-demo2">Cargar ejemplo del Limarí</button><button class="btn" id="b-proto">Importar mi planilla (TESIS_EXCEL .xlsx)</button></div>`)}
         <div data-out="compartir"></div>
+        <div data-out="cdse"></div>
         ${card('Apariencia', `<p class="small muted">Elige la paleta de colores de la plataforma. Se guarda en este navegador y no cambia tus datos ni los mapas.</p><div class="temas" role="radiogroup" aria-label="Tema de color">${Tema.lista().map(id => { const t = Tema.TEMAS[id]; return `<label class="tema-op"><input type="radio" name="tema" value="${id}" ${Tema.actual === id ? 'checked' : ''}><span class="tema-sw">${t.muestras.map(c => `<i style="background:${c}"></i>`).join('')}</span><b>${esc(t.nombre)}</b><small>${esc(t.desc)}</small></label>`; }).join('')}</div>`)}
         ${card('Privacidad y datos', `<p class="small">En modo local tus fincas se guardan solo en este navegador. Con cuenta, se guardan además en la nube y solo las ven las personas a las que tú invites, con el permiso que elijas (editor, lector o regador por sectores). El administrador de la plataforma ve el nombre de cada finca y su tamaño para mantenimiento, pero no su contenido. Cada cambio queda en la bitácora. No usamos cookies de seguimiento ni publicidad.</p><div class="row wrap"><button class="btn ghost" id="b-borrar-todo">${ico('basura')} Borrar mis datos de este navegador</button><button class="btn ghost" id="b-errores">Errores registrados en este equipo</button></div>
           <div class="privacidad-legal" id="priv-legal"><p class="small"><a href="privacidad.html" target="_blank" rel="noopener">Política de privacidad</a> · <a href="terminos.html" target="_blank" rel="noopener">Términos de uso</a>${nube && Auth.perfil && Auth.perfil.terminosVersion ? ` · <span class="muted">Aceptaste la versión ${esc(Auth.perfil.terminosVersion)}${Auth.perfil.terminosFecha && Auth.perfil.terminosFecha.toDate ? ' el ' + esc(Auth.perfil.terminosFecha.toDate().toLocaleDateString('es-CL')) : ''}</span>` : ''}</p>
@@ -68,7 +69,36 @@
       const bBC = $('#b-borrar-cuenta'); if (bBC) bBC.onclick = () => dialogoBorrarCuenta();
       $('#b-errores').onclick = async () => { const l = (await Auth.erroresLocales()).slice().reverse(); modal({ titulo: 'Errores registrados en este equipo', html: l.length ? `<div class="tabla-wrap alto"><table class="tbl compacta"><thead><tr><th>Fecha</th><th>Sección</th><th>Error</th></tr></thead><tbody>${l.map(x => `<tr><td class="small">${esc(new Date(x.t).toLocaleString('es-CL'))}</td><td>${esc(x.vista)}</td><td class="small">${esc(x.msg)}</td></tr>`).join('')}</tbody></table></div><p class="muted small">Si algo falla, descarga este registro y envíalo al soporte.</p><button class="btn sm" id="b-err-dl">${ico('bajar')} Descargar</button>` : '<p class="muted">Sin errores registrados. 👍</p>', botones: [{ txt: 'Cerrar', v: 'null', cls: 'ghost' }], onOpen: w => { const b = $('#b-err-dl', w); if (b) b.onclick = () => IO.download('errores_crea_riego.json', JSON.stringify(l, null, 1), 'application/json'); } }); };
       A.enlazar(el, null, i => { if (i.dataset.b === 'finca.inicio' || i.dataset.b === 'finca.fin') { if (P.finca.fin <= P.finca.inicio) { toast('El fin debe ser posterior al inicio', 'error'); return; } } A.cambio(); });
-      renderRecordatorio(el); this.invitaciones(el); this.fincas(el); this.compartir(el);
+      this.cdse(el); renderRecordatorio(el); this.invitaciones(el); this.fincas(el); this.compartir(el);
+    },
+    /** v2.43: credenciales de Copernicus Data Space Ecosystem (Sentinel Hub). Se guardan solo en este dispositivo (localStorage) y solo se envían al servidor de identidad de Copernicus */
+    cdse(el) {
+      const o = $('[data-out="cdse"]', el); if (!o) return; const Cd = root.Cdse, c = Cd.credenciales();
+      o.innerHTML = card('Imágenes Copernicus (Sentinel-2 oficial)', `<p class="small">Con una cuenta gratuita de Copernicus la plataforma lee los píxeles <b>directamente desde el servidor oficial</b> (Copernicus Data Space Ecosystem, de la Unión Europea y la ESA), y cada fecha queda con el nombre del producto ESA y su línea base.</p>
+        <ol class="small"><li>Crea una cuenta gratuita en <a href="https://dataspace.copernicus.eu" target="_blank" rel="noopener">dataspace.copernicus.eu</a>.</li>
+          <li>Entra a <a href="https://shapps.dataspace.copernicus.eu/dashboard/#/account/settings" target="_blank" rel="noopener">tu configuración de cuenta</a> → <b>OAuth clients</b> → <b>Create</b>.</li>
+          <li>Marca la opción de <b>aplicación de una sola página (SPA)</b> y, en los dominios permitidos, escribe <code>${esc(location.origin)}</code> (así el navegador puede hablar con Copernicus).</li>
+          <li>Copia el <b>ID</b> y el <b>secret</b> (el secret se muestra una sola vez) y pégalos aquí.</li></ol>
+        <div class="fgrid"><label class="fld"><span>Client ID</span><div class="inp"><input type="text" id="cd-id" autocomplete="off" spellcheck="false" maxlength="120" value="${esc(c ? c.id : '')}" placeholder="sh-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"></div></label>
+          <label class="fld"><span>Client secret</span><div class="inp"><input type="password" id="cd-sec" autocomplete="new-password" spellcheck="false" maxlength="120" placeholder="${c ? 'Guardado en este dispositivo (déjalo vacío para conservarlo)' : 'Pega aquí el secret'}"></div></label></div>
+        <div class="row wrap"><button class="btn primary" id="cd-guardar">Guardar y probar conexión</button><button class="btn" id="cd-probar" ${c ? '' : 'disabled'}>Probar conexión</button><button class="btn danger" id="cd-olvidar" ${c ? '' : 'disabled'}>Olvidar credenciales</button></div>
+        <p class="small" id="cd-estado" role="status">${c ? 'Credenciales guardadas en este dispositivo.' : 'Sin credenciales: la plataforma usa la copia AWS verificada contra el catálogo oficial.'}</p>
+        <p class="muted small">Se guardan solo en este dispositivo (no se envían a nuestros servidores ni se suben a tu finca) y solo se transmiten a Copernicus para obtener el acceso. Cuota gratuita: 10 000 solicitudes y 10 000 unidades de proceso al mes (máximo 300 por minuto); calcular una fecha de una finca usa 1 o 2 solicitudes. Si llegas al límite, la plataforma espera y reintenta, y puedes volver a la copia AWS verificada.</p>`);
+      const est = (t, cls) => { const e = $('#cd-estado', o); e.textContent = t; e.className = 'small ' + (cls || ''); };
+      const probar = async () => {
+        est('Probando conexión con Copernicus…');
+        try { const r = await Cd.probarConexion(); est('Conexión correcta: Copernicus aceptó tus credenciales' + (r.pu != null ? ` (la prueba usó ${r.pu} unidades de proceso)` : '') + '.', 'verde'); return true; }
+        catch (e) { est(e.message, 'coral'); return false; }
+      };
+      $('#cd-guardar', o).onclick = async () => {
+        const id = $('#cd-id', o).value.trim(), sec = $('#cd-sec', o).value.trim(), prev = Cd.credenciales();
+        try { Cd.guardarCredenciales(id, sec || (prev && prev.id === id ? prev.secret : '')); } catch (e) { return est(e.message, 'coral'); }
+        $('#cd-sec', o).value = '';
+        if (!await probar()) { if (prev) Cd.guardarCredenciales(prev.id, prev.secret); else Cd.olvidarCredenciales(); return; }
+        toast('Credenciales de Copernicus guardadas en este dispositivo'); this.cdse(el); const e2 = $('#cd-estado', el); if (e2) { e2.textContent = 'Conexión correcta. Desde ahora las imágenes se leen directamente desde Copernicus.'; e2.className = 'small verde'; }
+      };
+      $('#cd-probar', o).onclick = probar;
+      $('#cd-olvidar', o).onclick = async () => { if (!await confirmar('¿Olvidar las credenciales de Copernicus en este dispositivo? Las imágenes volverán a leerse desde la copia AWS verificada.', 'Olvidar')) return; Cd.olvidarCredenciales(); toast('Credenciales olvidadas'); this.cdse(el); };
     },
     async invitaciones(el) {
       const o = $('[data-out="invit"]', el); if (!o || !A.user || !A.user.nube) return;

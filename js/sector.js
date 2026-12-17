@@ -227,12 +227,12 @@
 
   /* ---------- Fechas: calculadas y escenas Sentinel-2 del catálogo ---------- */
   async function buscarEscenas() {
-    if (!S) return; const s = sector(), clave = S.sid + ':' + S.dias; A.temp.escSec = A.temp.escSec || {};
+    if (!S) return; const s = sector(), clave = S.sid + ':' + S.dias + ':' + Cdse.proveedorEfectivo(A.P.ndvi); A.temp.escSec = A.temp.escSec || {};
     if (A.temp.escSec[clave]) { S.escenas = A.temp.escSec[clave]; pintarFechas(); escanearNubes(); return; }
     S.buscando = true; S.error = null; pintarFechas();
     try {
       const hasta = hoyIso(), desde = E.addDays(hasta, -S.dias);
-      const es = await Geo.buscarEscenas([s], desde, hasta, 100, A.P.ndvi.proveedor || 'earth-search');
+      const es = await Geo.buscarEscenas([s], desde, hasta, 100, Cdse.proveedorEfectivo(A.P.ndvi), { incluirNoVerificadas: A.P.ndvi.incluirNoVerificadas === true });
       A.temp.escSec[clave] = es; if (S && S.sid === s.id) S.escenas = es;
     } catch (e) { console.error(e); if (S) S.error = e.message; }
     if (S) { S.buscando = false; pintarFechas(); escanearNubes(); }
@@ -297,7 +297,7 @@
       const d = res.porSector[s.id];
       if (!d || d.vals.length < 3) { S.nublada = S.nublada || {}; S.nublada[fecha] = d && d.total ? d.nubes / d.total * 100 : 100; toast(`${fecha}: el sector no tiene píxeles sin nubes (${n0(S.nublada[fecha], 0)} % cubierto). Prueba otra fecha.`, 'error'); }
       else {
-        A.registrarNDVI(res, 'Sentinel-2'); const mp = A.P.ndvi.mapas[res.fecha]; if (mp) mp.escena = { id: r.esc.id, tile: r.esc.tile, nubes: r.esc.nubes };
+        A.registrarNDVI(res, 'Sentinel-2'); const mp = A.P.ndvi.mapas[res.fecha]; if (mp) mp.escena = Object.assign({ id: r.esc.id, tile: r.esc.tile, nubes: r.esc.nubes }, res.proc ? { fuente: res.proc.src, producto: res.proc.prod, baseline: res.proc.bl, verificado: res.proc.ver } : {});
         if (d.margen && d.margen.sinMargen) toast(`${fecha}: con margen de ${n0(d.margen.pedido, 0)} m quedaban menos de 10 píxeles; se usó el sector completo sin margen.`, 'error');
       }
       A.cambio(); if (!S) return; if (d && d.vals.length >= 3) { S.cambio = true; S.fecha = res.fecha; } prog(100, `listo en ${((performance.now() - t0) / 1000).toFixed(1)} s`);

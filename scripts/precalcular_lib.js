@@ -14,7 +14,7 @@ function cargar() {
   if (typeof globalThis.Worker === 'undefined') globalThis.Worker = function () { throw new Error('sin workers'); };
   if (typeof globalThis.self === 'undefined') globalThis.self = globalThis;
   g.GeoTIFF = require('../vendor/geotiff.js'); g.proj4 = require('../vendor/proj4.js'); // son UMD: en Node exportan igual que en el navegador
-  correr('js/engine.js'); correr('js/almacen.js'); correr('js/geo.js');
+  correr('js/engine.js'); correr('js/almacen.js'); correr('js/cdse.js'); correr('js/geo.js');
   // js/auto.js depende de la interfaz (APP); solo se necesitan sus funciones puras, que exporta como módulo de Node
   const Auto = require('../js/auto.js'), S = require('../js/state.js');
   return { Geo: g.Geo, Engine: g.Engine, Almacen: g.Almacen, Auto, Estado: S, contexto: g };
