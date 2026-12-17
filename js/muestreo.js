@@ -200,6 +200,49 @@
     });
   }
 
-  const API = { repartir, manchas, distBorde, generar, generarMayor, mediana, compararRefs };
+  /**
+   * v2.42 · Nombre de una zona por su vigor. rank = posición de la zona ordenada de menor a mayor valor (0 = la más baja), k = n.º de zonas.
+   * k = 1 → «Z1»; k = 2 → bajo/alto; k = 3 → bajo/medio/alto; k > 3 → «Z4 · NDVI 0,62» (con el valor medio de la zona).
+   */
+  function nombreZona(z, rank, k, valor, etiquetaValor) {
+    const zz = 'Z' + (z + 1);
+    if (k <= 1) return zz;
+    if (k === 2) return `${zz} · vigor ${['bajo', 'alto'][rank]}`;
+    if (k === 3) return `${zz} · vigor ${['bajo', 'medio', 'alto'][rank]}`;
+    return valor != null && isFinite(valor) ? `${zz} · ${etiquetaValor || 'NDVI'} ${valor.toFixed(2).replace('.', ',')}` : zz;
+  }
+
+  /**
+   * v2.42 · Evaluación por zona de vigor: N plantas (puntos) en CADA zona, dentro de la mancha contigua mayor de esa zona.
+   * G = {px, py, lab, vals, res}; opts: {n (4–12, 5 por defecto), sepM (20), margenM (10), areaHa {zona: ha}, etiquetaValor ('NDVI')}.
+   * Reutiliza generarMayor (separación que baja de 5 en 5 m hasta 10 m, mancha mayor primero, agrupados) aplicado a cada zona por separado.
+   * Devuelve {puntos: [{n (global), zn (n.º dentro de la zona), zona, etiqueta «Z1 · vigor bajo · P1», …}], faltan, info: {n, avisos[]},
+   *           zonas: [{zona, rank, nombre, areaHa, mediana, cuota, colocados, nManchas, manchaHa}]} con las zonas ordenadas de menor a mayor valor.
+   */
+  function generarPorZona(G, opts) {
+    opts = opts || {}; const N = Math.max(4, Math.min(12, Math.floor(opts.n || opts.porZona || 5)));
+    const ids = [...new Set(G.lab.filter(z => z != null && z >= 0))].sort((a, b) => a - b);
+    const info = { n: N, avisos: [] };
+    if (!ids.length) return { puntos: [], faltan: 0, zonas: [], info };
+    const sub = ids.map(z => {
+      const idx = []; for (let i = 0; i < G.lab.length; i++) if (G.lab[i] === z && G.vals[i] != null && isFinite(G.vals[i])) idx.push(i);
+      return { z, idx, med: mediana(idx.map(i => G.vals[i])) };
+    }).filter(q => q.idx.length);
+    const orden = sub.slice().sort((a, b) => a.med - b.med || a.z - b.z), k = orden.length, puntos = [], zonas = []; let faltan = 0;
+    orden.forEach((q, rank) => {
+      const g = { px: q.idx.map(i => G.px[i]), py: q.idx.map(i => G.py[i]), lab: q.idx.map(() => q.z), vals: q.idx.map(i => G.vals[i]), res: G.res };
+      const r = generarMayor(g, { n: N, sepM: opts.sepM, margenM: opts.margenM, areaHa: opts.areaHa });
+      const nombre = nombreZona(q.z, rank, k, q.med, opts.etiquetaValor);
+      r.puntos.forEach((p, j) => { puntos.push(Object.assign(p, { zn: j + 1, rank, etiqueta: `${nombre} · P${j + 1}` })); });
+      faltan += r.faltan;
+      if (r.info) r.info.avisos.forEach(a => info.avisos.push(`${nombre}: ${a}`));
+      if (r.faltan) info.avisos.push(`${nombre}: solo cupieron ${r.puntos.length} de ${N} plantas.`);
+      zonas.push({ zona: q.z, rank, nombre, areaHa: r.info ? r.info.areaHa : 0, mediana: q.med, cuota: N, colocados: r.puntos.length, nManchas: r.zonas[0] ? r.zonas[0].nManchas : 0, manchaHa: r.info ? r.info.manchaHa : 0 });
+    });
+    puntos.forEach((p, i) => { p.n = i + 1; });
+    return { puntos, faltan, zonas, info };
+  }
+
+  const API = { repartir, manchas, distBorde, generar, generarMayor, generarPorZona, nombreZona, mediana, compararRefs };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Muestreo = API;
 })(typeof window !== 'undefined' ? window : globalThis);

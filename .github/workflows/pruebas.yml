@@ -56,6 +56,8 @@ jobs:
         run: node test/turnos_v237.test.js
       - name: Calendario de turnos del canal (v2.38)
         run: node test/canal_turnos_v238.test.js
+      - name: Evaluación por zona de vigor, relación NDVI–IAF y agua por zona (v2.42)
+        run: node test/zonas_v242.test.js
       - name: Ajustes prácticos, verificación del suelo y horario punta (v2.39)
         run: node test/practico_v239.test.js
       - name: Datos JSON válidos

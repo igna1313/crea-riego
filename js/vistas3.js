@@ -296,6 +296,9 @@
           <dt>Rebalse</dt><dd>Agua del turno que no se alcanza a regar ni a guardar en el tranque, y se pierde.</dd>
           <dt>Eficiencia de conducción</dt><dd>Fracción del agua de bocatoma que llega al predio (pérdidas por infiltración).</dd>
           <dt>NDVI</dt><dd>Índice de vegetación (NIR − Rojo)/(NIR + Rojo). Más alto = más vigor.</dd>
+          <dt>Zona de vigor</dt><dd>Parte de un sector con NDVI parecido, formada con k-medias sobre los píxeles de Sentinel-2 (k elegido por silueta). El sector se riega según la zona de mayor superficie (la dominante); la evaluación por zona mide cuánta agua más o menos necesitan las otras.</dd>
+          <dt>IAF por zona</dt><dd>Índice de área foliar medido en 4–5 plantas de cada zona: largo de todos los brotes de la planta (o de media planta × 2) → área foliar por brote (Costanza) → AF de la planta ÷ (entre hilera × sobre hilera). Se promedia entre plantas.</dd>
+          <dt>Relación NDVI–IAF</dt><dd>Recta IAF = a·NDVI + b ajustada por mínimos cuadrados con las zonas medidas de la finca (con R² y n). Permite leer la imagen satelital como IAF y estimarlo en zonas sin medición.</dd>
           <dt>CEM / CEa</dt><dd>Conductividad electromagnética aparente del suelo; refleja textura, humedad y sales.</dd>
           <dt>NLL · CCS · PR</dt><dd>Nivel de lleno, capacidad de campo sonda y punto de recarga: líneas de gestión del riego inteligente.</dd>
           <dt>RDC</dt><dd>Riego deficitario controlado: menos agua en etapas fenológicas no críticas.</dd>

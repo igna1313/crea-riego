@@ -127,6 +127,8 @@
     const unico = n.every(v => v != null) && new Set(n).size === n.length;
     return unico ? n : n.map((v, i) => i + 1);
   }
+  /** Colores de ícono por zona (de menor a mayor vigor) en el KMZ de evaluación por zona (v2.42) */
+  const COLORES_ZONA = ['#D7263D', '#F4A300', '#2E933C', '#1B6CA8', '#7B2CBF', '#00A6A6', '#8D5B4C', '#555555'];
   const kmlColor = (h, a) => { const m = /^#?([0-9a-f]{6})$/i.exec(h || ''); const c = m ? m[1] : '888888'; return (a || 'ff') + c.slice(4, 6) + c.slice(2, 4) + c.slice(0, 2); };
   const num = (v, d) => v == null || !isFinite(v) ? '' : (+v).toFixed(d).replace('.', ',');
   /**
@@ -139,12 +141,22 @@
       const color = s.color || COLORES_SECTOR[i % COLORES_SECTOR.length], sn = s.num != null ? s.num : nums[i], id = 'sec' + (i + 1), set = s.set || { puntos: [] };
       estilos.push(`<Style id="${id}"><IconStyle><color>${kmlColor(color)}</color><scale>1.1</scale><Icon><href>https://maps.google.com/mapfiles/kml/paddle/wht-blank.png</href></Icon></IconStyle><LabelStyle><color>${kmlColor(color)}</color><scale>0.9</scale></LabelStyle></Style>`);
       estilos.push(`<Style id="${id}c"><LineStyle><color>${kmlColor(color)}</color><width>2.5</width></LineStyle><PolyStyle><color>${kmlColor(color, '33')}</color></PolyStyle></Style>`);
-      const pts = (set.puntos || []).map(p => {
-        const nom = `S${sn}-P${p.n}`, lat = redondear(p.lat), lon = redondear(p.lon), zona = p.zona != null ? 'Z' + (p.zona + 1) : '', val = num(p.valor, 3);
-        const desc = [`Sector: ${s.nombre}`, zona ? `Zona: ${zona}` : '', p.zonaHa != null ? `Área de la zona: ${num(p.zonaHa, 2)} ha` : '', val ? `Valor (${set.etiqueta || 'índice'}): ${val}` : '', set.fecha ? `Fecha: ${set.fecha}` : '', `Lat/Lon: ${lat}, ${lon}`].filter(Boolean).join('\n');
+      const porZ = set.modo === 'vigor'; // v2.42: evaluación por zona de vigor → una subcarpeta por zona, cada una con su color de ícono
+      const ptsL = (set.puntos || []).map(p => {
+        const nom = porZ ? `S${sn}-Z${(p.zona || 0) + 1}-P${p.zn != null ? p.zn : p.n}` : `S${sn}-P${p.n}`, lat = redondear(p.lat), lon = redondear(p.lon), zona = p.zona != null ? 'Z' + (p.zona + 1) : '', val = num(p.valor, 3);
+        const desc = [`Sector: ${s.nombre}`, p.etiqueta ? `Planta: ${p.etiqueta}` : '', zona ? `Zona: ${zona}` : '', p.zonaHa != null ? `Área de la zona: ${num(p.zonaHa, 2)} ha` : '', val ? `Valor (${set.etiqueta || 'índice'}): ${val}` : '', set.fecha ? `Fecha: ${set.fecha}` : '', `Lat/Lon: ${lat}, ${lon}`].filter(Boolean).join('\n');
         const ed = [['sector', s.nombre], ['punto', nom], ['zona', zona], ['area_zona_ha', p.zonaHa != null ? +(+p.zonaHa).toFixed(3) : ''], ['valor', p.valor != null && isFinite(p.valor) ? +(+p.valor).toFixed(4) : ''], ['indice', set.etiqueta || ''], ['fecha', set.fecha || ''], ['lat', lat], ['lon', lon]].map(([k, v]) => `<Data name="${k}"><value>${xml(v)}</value></Data>`).join('');
-        return `<Placemark><name>${xml(nom)}</name><description>${xml(desc)}</description><styleUrl>#${id}</styleUrl><ExtendedData>${ed}</ExtendedData><Point><coordinates>${lon},${lat},0</coordinates></Point></Placemark>`;
-      }).join('');
+        return { z: p.zona, x: `<Placemark><name>${xml(nom)}</name><description>${xml(desc)}</description><styleUrl>#${porZ ? id + 'z' + p.zona : id}</styleUrl><ExtendedData>${ed}</ExtendedData><Point><coordinates>${lon},${lat},0</coordinates></Point></Placemark>` };
+      });
+      let pts = ptsL.map(q => q.x).join('');
+      if (porZ) {
+        const zs = (set.zonas || []).slice().sort((a, b) => (a.rank != null ? a.rank : a.zona) - (b.rank != null ? b.rank : b.zona)); pts = '';
+        zs.forEach((z, j) => {
+          const col = COLORES_ZONA[j % COLORES_ZONA.length], mias = ptsL.filter(q => q.z === z.zona); if (!mias.length) return;
+          estilos.push(`<Style id="${id}z${z.zona}"><IconStyle><color>${kmlColor(col)}</color><scale>1.1</scale><Icon><href>https://maps.google.com/mapfiles/kml/paddle/wht-blank.png</href></Icon></IconStyle><LabelStyle><color>${kmlColor(col)}</color><scale>0.9</scale></LabelStyle></Style>`);
+          pts += `<Folder><name>${xml(z.nombre || 'Z' + (z.zona + 1))}</name><description>${xml(`${mias.length} plantas · ${num(z.areaHa, 2)} ha`)}</description>${mias.map(q => q.x).join('')}</Folder>`;
+        });
+      }
       let cont = '';
       if (conContorno && s.geom) {
         const polis = s.geom.type === 'MultiPolygon' ? s.geom.coordinates : s.geom.type === 'Polygon' ? [s.geom.coordinates] : [];
@@ -158,6 +170,6 @@
   }
   /** KMZ (ZIP con doc.kml) de puntos de muestreo → Uint8Array */
   function kmzMuestreo(sectores, opts) { return zip([{ name: 'doc.kml', data: utf8(kmlMuestreo(sectores, opts)) }]); }
-  const API = { anillo, geojson, validarGeoJSON, kml, gpx, crc32, zip, shapefile, PRJ_WGS84, kmlMuestreo, kmzMuestreo, numerosSector, COLORES_SECTOR };
+  const API = { anillo, geojson, validarGeoJSON, kml, gpx, crc32, zip, shapefile, PRJ_WGS84, kmlMuestreo, kmzMuestreo, numerosSector, COLORES_SECTOR, COLORES_ZONA };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.Exportar = API;
 })(typeof window !== 'undefined' ? window : globalThis);
