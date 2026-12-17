@@ -27,8 +27,17 @@
   const signo = (v, d) => (v > 0 && +v.toFixed(d || 0) !== 0 ? '+' : '') + fmt(v, d);
 
   /* ---------- IAF por planta y por zona ---------- */
-  /** Largos de brote (cm) escritos como texto: separados por espacios, comas, punto y coma o saltos de línea (decimales con punto) */
-  function leerLargos(txt) { return String(txt == null ? '' : txt).replace(/[;\n\t]+/g, ' ').split(/[\s,]+/).map(t => parseFloat(t)).filter(v => esNum(v) && v > 0); }
+  /** Largos de brote (cm) escritos como texto: separados por espacios, punto y coma o saltos de línea. Decimal con coma (52,5) o punto (52.5).
+   *  v2.42.1 · «52,5» es un largo con decimal (coma + 1 dígito); «45,52,61» o «45, 52, 61» se leen como lista. */
+  function leerLargos(txt) {
+    const out = [];
+    String(txt == null ? '' : txt).split(/[\s;]+/).forEach(t => {
+      t = t.replace(/^,+|,+$/g, ''); if (!t) return;
+      if (/^\d+,\d$/.test(t)) out.push(parseFloat(t.replace(',', '.')));
+      else t.split(',').forEach(u => out.push(parseFloat(u)));
+    });
+    return out.filter(v => esNum(v) && v > 0);
+  }
   /**
    * IAF de una planta: AF planta (m²) = Σ AF del brote (Costanza, cm² → m²) × (2 si se midió media planta); IAF = AF planta / (entre hilera × sobre hilera).
    * pl = {mitad: bool, largos: [cm…]}; cfg = demanda (costanza).
@@ -208,7 +217,7 @@
     const bloque = (m, mi) => {
       const zz = zonasSector(regDe(s), m.fecha), zonas = (zz ? zz.zonas : []).slice(); if (!zonas.some(q => q.id === m.zona)) zonas.push({ id: m.zona, nombre: 'Z' + (m.zona + 1) + ' (de otra imagen)', areaHa: NaN, ndvi: NaN });
       const op = zonas.map(q => `<option value="${q.id}" ${q.id === m.zona ? 'selected' : ''}>${esc(q.nombre)}${esNum(q.areaHa) ? ` · ${n0(q.areaHa, 2)} ha` : ''}${esNum(q.ndvi) ? ` · NDVI ${n0(q.ndvi, 2)}` : ''}${zz && q.id === zz.dominante ? ' · dominante' : ''}</option>`).join('');
-      const filas = m.plantas.map((p, pi) => `<tr><td>${pi + 1}</td><td><select data-mz-mitad="${mi}:${pi}"><option value="0" ${p.mitad ? '' : 'selected'}>Planta entera</option><option value="1" ${p.mitad ? 'selected' : ''}>Media planta (×2)</option></select></td><td><input type="text" inputmode="decimal" data-mz-largos="${mi}:${pi}" value="${esc((p.largos || []).join(' '))}" placeholder="Ej.: 62 70 58 66 71 …" style="width:100%;min-width:14em" aria-label="Largos de brote de la planta ${pi + 1} (cm)"></td><td data-mz-c="${mi}:${pi}"></td><td><button class="icon-btn" type="button" data-mz-delp="${mi}:${pi}" title="Quitar planta" aria-label="Quitar planta ${pi + 1}">${ico('basura')}</button></td></tr>`).join('');
+      const filas = m.plantas.map((p, pi) => `<tr><td>${pi + 1}</td><td><select data-mz-mitad="${mi}:${pi}"><option value="0" ${p.mitad ? '' : 'selected'}>Planta entera</option><option value="1" ${p.mitad ? 'selected' : ''}>Media planta (×2)</option></select></td><td><input type="text" inputmode="decimal" data-mz-largos="${mi}:${pi}" value="${esc((p.largos || []).join(' '))}" placeholder="Ej.: 62 70,5 58 66 71 (separa con espacios)" style="width:100%;min-width:14em" aria-label="Largos de brote de la planta ${pi + 1} (cm)"></td><td data-mz-c="${mi}:${pi}"></td><td><button class="icon-btn" type="button" data-mz-delp="${mi}:${pi}" title="Quitar planta" aria-label="Quitar planta ${pi + 1}">${ico('basura')}</button></td></tr>`).join('');
       return `<details class="sp-sec" open data-mz-bloque="${mi}"><summary><b>${esc(fd(m.fecha))}</b> · ${esc((zonas.find(q => q.id === m.zona) || {}).nombre || 'Z' + (m.zona + 1))}</summary>
         <div class="row wrap"><label class="fld inline"><span>Fecha</span><input type="date" data-mz-f="${mi}" value="${esc(m.fecha)}"></label><label class="fld inline"><span>Zona</span><select data-mz-z="${mi}">${op}</select></label><label class="fld inline"><span>NDVI de la zona${m.ndviFecha && !m.ndviManual ? ' (imagen del ' + esc(fd(m.ndviFecha)) + ')' : ''}</span><input type="number" step="0.001" min="0" max="1" data-mz-ndvi="${mi}" value="${esc(m.ndvi == null ? '' : m.ndvi)}" style="width:7em"></label><button class="btn sm ghost" type="button" data-mz-del="${mi}">${ico('basura')} Quitar esta medición</button></div>
         ${m.ndvi === '' || m.ndvi == null ? '<p class="muted small">Sin imagen despejada a ±15 días: escribe el NDVI de la zona a mano para usar esta medición en la relación NDVI–IAF.</p>' : ''}
