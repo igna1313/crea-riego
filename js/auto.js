@@ -244,6 +244,15 @@
         const rec = fechasParaCdse(P, escenas, au.recalcCdse.desde); if (rec.length) { T.total += rec.length; ui(); errores = errores.concat(await correr(rec)); }
         if (!errores.length && A.P === P) { delete au.recalcCdse; A.cambio(); }
       }
+      // v2.46: «Calcular este índice en las fechas ya calculadas»: se rehacen (forzar) las fechas del historial para que los píxeles incluyan el índice propio nuevo
+      if (au.recalcIdx && au.recalcIdx.fechas && au.recalcIdx.fechas.length && !T.lleno && A.P === P) {
+        const set = new Set(au.recalcIdx.fechas), f0 = au.recalcIdx.fechas.slice().sort()[0], pv = root.Cdse.proveedorEfectivo(P.ndvi);
+        let esc2 = escenas.filter(e => set.has(e.fecha));
+        if (f0 < cfg.desde) { try { const mas = await Geo.buscarEscenas(secs, f0, cfg.desde, 100, pv, { incluirNoVerificadas: P.ndvi.incluirNoVerificadas === true }); esc2 = esc2.concat(mas.filter(e => set.has(e.fecha) && !esc2.some(x => x.id === e.id))); } catch (er) { console.warn('auto recalcIdx', er.message); errores.push({ id: 'busqueda' }); } }
+        const vistas = new Set(), rec = esc2.filter(e => !vistas.has(e.fecha) && vistas.add(e.fecha)).map(e => Object.assign({}, e, { forzar: true }));
+        if (rec.length) { T.total += rec.length; ui(); errores = errores.concat(await correr(rec)); }
+        if (!errores.length && A.P === P) { delete au.recalcIdx; A.cambio(); }
+      }
       if (errores.length && A.P === P) { await pausa(15000); T.total += errores.length; errores = await correr(errores); } // un segundo intento tras una espera
       hayError = errores.length > 0;
       if (A.P === P) { espacio(P); au.ultimaRevision = new Date().toISOString(); A.guardarLuego(); }
@@ -344,6 +353,18 @@
     if (v !== 'ok') return;
     P.ndvi.proveedor = 'cdse'; P.ndvi.provElegido = true; au.recalcCdse = { desde }; au.activo = true; au.confirmado = true; A.cambio(); clearTimeout(tReint); T.reint = 0; toast('Recalculando con Copernicus…'); pasada();
   }
+  /** v2.46: re-pone en la cola las fechas ya calculadas (todo el historial) para que incluyan un índice propio; mismo mecanismo «forzar» que «Recalcular con Copernicus» */
+  function estimarRecalculo(n, seg) { const s = seg || 8; return { fechas: n, minutos: Math.max(1, Math.round(n * s / 2 / 60)) }; }
+  async function recalcularIndice(clave) {
+    const P = A.P; if (!P || !puedeCalcular()) return;
+    const D = E.INDICES[clave]; if (!D) return;
+    const fechas = fechasCalculadas(P, '0000-00-00'); if (!fechas.length) { toast('Aún no hay fechas calculadas: el índice se calculará solo en las próximas imágenes.'); return; }
+    const au = memoria(P), seg = T.revisadas > 3 && T.t0 ? Math.max(2, (Date.now() - T.t0) / 1000 / T.revisadas) : 8, e = estimarRecalculo(fechas.length, seg);
+    const v = await A.modal({ titulo: 'Calcular «' + esc(D.nombre) + '» en las fechas ya calculadas', html: `<p>Se volverán a descargar las bandas de <b>${n0(e.fechas)}</b> fecha(s) (${esc(fechas[0])} a ${esc(fechas[fechas.length - 1])}) y se recalcularán todos los índices marcados, incluido «${esc(D.nombre)}». Tiempo aproximado: <b>${e.minutos < 90 ? '~' + n0(e.minutos) + ' min' : '~' + n0(e.minutos / 60, 1) + ' h'}</b>. Mantén la pestaña abierta.</p><p class="muted small">Las fechas pasadas guardan solo los índices calculados, no las bandas: por eso hay que descargarlas de nuevo. Las fechas que hoy salgan nubladas conservan sus valores anteriores (sin el índice nuevo). Si el proyecto se acerca al límite de la nube, el cálculo se detiene.</p>`, botones: [{ txt: 'Cancelar', v: 'null', cls: 'ghost' }, { txt: 'Calcular', v: 'ok', cls: 'primary' }] });
+    if (v !== 'ok') return;
+    au.recalcIdx = { fechas, clave }; au.activo = true; au.confirmado = true; A.cambio(); clearTimeout(tReint); T.reint = 0; toast('Recalculando ' + fechas.length + ' fecha(s) con «' + D.nombre + '»…'); pasada();
+  }
+  A.autoRecalcIndice = recalcularIndice; A.autoEstimarRecalculo = estimarRecalculo;
   function fuenteResumen(P) {
     const fs = fechasCalculadas(P, '0000-00-00'), c = { cdse: 0, otra: 0 }; fs.forEach(f => { procFecha(P, f).src === 'cdse' ? c.cdse++ : c.otra++; });
     return fs.length ? `Fuente de las fechas calculadas: ${c.cdse} de Copernicus directo, ${c.otra} de copia AWS (las anteriores a v2.43 figuran como «copia AWS»).` : '';

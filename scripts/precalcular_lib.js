@@ -39,6 +39,7 @@ async function calcularEscena(L, P, esc, cfg, dil, margenM) {
  *  Devuelve [{ id, fecha, estado, json }] (solo 'ok' y 'nublada'; 'fuera' y errores los resuelve el navegador). */
 async function precalcularFinca(L, P, hoy, opts) {
   opts = opts || {}; const { Geo, Auto } = L;
+  if (L.Engine && L.Engine.registrarIndicesUsuario) L.Engine.registrarIndicesUsuario(P.ndvi && P.ndvi.indicesUsuario);   // v2.46: índices propios de la finca
   const au = (P.ndvi && P.ndvi.auto) || {}; if (!au.precalcular || au.activo === false) return [];
   const secs = (P.sectores || []).filter(s => s.geom); if (!secs.length) return [];
   const cfg = Auto.config(au, hoy), n = P.ndvi || {};

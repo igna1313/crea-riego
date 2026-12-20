@@ -60,6 +60,8 @@ jobs:
         run: node test/zonas_v242.test.js
       - name: Regresión largo de brote – área foliar (v2.45)
         run: node test/regaf_v245.test.js
+      - name: Índices propios con fórmula segura (v2.46)
+        run: node test/indices_usuario_v246.test.js
       - name: Imágenes directas de Copernicus Data Space Ecosystem, procedencia del producto y copia AWS verificada (v2.43)
         run: node test/cdse_v243.test.js
       - name: Ajustes prácticos, verificación del suelo y horario punta (v2.39)

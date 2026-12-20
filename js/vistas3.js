@@ -286,6 +286,7 @@
           F('Plan', 'Reparto con escasez', 'f_sector = máx(0, 1 − x·w_prioridad); x mínimo factible', 'w = 0,5 alta · 1 media · 1,5 baja.'),
           F('t', 'Comparación con histórico', 't pareada sobre déficit semanal', 'Di Rienzo et al. (2005). Significativo si p < 0,05.')].join(''))}
         ${card('Glosario', `<dl class="glos">
+          <dt>Índice propio</dt><dd>Índice espectral definido por ti con una fórmula de bandas Sentinel-2 (p. ej. NBR = (B08 − B12) / (B08 + B12)), en Satélite e índices. Se calcula píxel a píxel como los demás y aparece en mapas, zonas, series y exportes. Las fechas ya calculadas no lo incluyen hasta que las recalculas (hay que descargar las bandas otra vez).</dd>
           <dt>Acción de agua</dt><dd>Cuota proporcional del caudal de un canal o embalse, transferible. En el Limarí ≈ 1 l/s.</dd>
           <dt>Prorrata</dt><dd>Porcentaje del derecho que la Junta de Vigilancia entrega según la disponibilidad.</dd>
           <dt>Desmarque</dt><dd>Volumen por acción asignado para la temporada desde el embalse.</dd>

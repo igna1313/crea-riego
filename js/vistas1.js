@@ -402,7 +402,7 @@
     Geo.etiquetasSectores(items, true);
   }
   /** Índice que se muestra en el mapa (si la fecha no lo tiene, NDVI) */
-  A.indiceMapa = function (m) { const k = A.temp.indiceMapa || 'ndvi'; return k === 'ndvi' || (m && m.ind && m.ind[k]) ? k : 'ndvi'; };
+  A.indiceMapa = function (m) { const k = A.temp.indiceMapa || 'ndvi'; return k === 'ndvi' || (E.INDICES[k] && m && m.ind && m.ind[k]) ? k : 'ndvi'; };
   /* ---------- Cobertura y compuesto temporal (v2.36.1) ---------- */
   /** Cobertura (0–1) del sector sid en el mapa m: píxeles con dato (de la fecha, del compuesto o interpolados) sobre los píxeles del sector sin el margen interior. null = el mapa no registra cobertura (importado o antiguo) */
   function coberturaSector(m, sid) { const c = m && m.cob && m.cob[sid]; if (!c) return null; const den = c.t - (c.b || 0); return den > 0 ? Math.min(1, c.v / den) : null; }
@@ -697,6 +697,62 @@
     $$('[data-notas]', el).forEach(i => { if (i._b) return; i._b = true; i.onchange = () => { P.sectores.find(x => x.id === i.dataset.notas).notas = i.value; A.guardarLuego(); }; });
   }
 
+  /* ---- v2.46 · Índices propios: fórmula con bandas Sentinel-2 (se evalúa con el analizador seguro de Engine.compilarFormula, sin eval) ---- */
+  const AYUDA_BANDAS = [['B02', 'azul', '490 nm', '10 m'], ['B03', 'verde', '560 nm', '10 m'], ['B04', 'rojo', '665 nm', '10 m'], ['B05', 'borde rojo', '705 nm', '20 m'], ['B06', 'borde rojo', '740 nm', '20 m'], ['B07', 'borde rojo', '783 nm', '20 m'], ['B08', 'infrarrojo cercano (NIR)', '842 nm', '10 m'], ['B8A', 'NIR angosto', '865 nm', '20 m'], ['B11', 'onda corta (SWIR)', '1610 nm', '20 m'], ['B12', 'onda corta (SWIR)', '2190 nm', '20 m']];
+  const EJEMPLOS_IDX = [['NDRE con B05', '(B8A − B05) / (B8A + B05)'], ['MCARI', '((B05 − B04) − 0,2·(B05 − B03)) · (B05 / B04)'], ['NBR', '(B08 − B12) / (B08 + B12)']];
+  const nIdx = (v, d) => v == null || !isFinite(v) ? 'sin valor' : n0(v, d || 3);
+  function cardPropios(P) {
+    const lista = P.ndvi.indicesUsuario || [], abierto = A.temp.sat && A.temp.sat.propiosAbierto, ed = A.puedeEditar && A.puedeEditar(), dis = ed ? '' : 'disabled';
+    const filas = lista.map(d => { const D = E.INDICES[d.clave]; return D ? `<div class="ip-item" style="border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin:8px 0"><div><b>${esc(D.nombre)}</b> <span class="muted small">${esc(D.titulo)}</span></div><div class="small" style="overflow-wrap:anywhere"><code>${esc(D.formula)}</code></div><div class="muted small">Bandas: ${D.bandas.join(', ')} · rango esperado ${n0(D.rango[0], 2)} a ${n0(D.rango[1], 2)}</div><div class="row wrap" style="margin-top:6px"><button class="btn sm" data-ip-rec="${d.clave}" ${dis} title="Descarga de nuevo las imágenes ya calculadas para sumar este índice">Calcular este índice en las fechas ya calculadas</button><button class="btn sm ghost" data-ip-del="${d.clave}" ${dis} title="Quitar este índice">${ico('x')} Quitar</button></div></div>` : `<div class="muted small">${esc(d.nombre || d.clave)}: no válido (${esc((E.registrarIndicesUsuario.ultimoError || {})[d.clave] || 'revisa la fórmula')}). <button class="btn sm ghost" data-ip-del="${d.clave}" ${dis}>Quitar</button></div>`; }).join('');
+    return `<details class="agr" id="idx-propios" ${abierto ? 'open' : ''}><summary>Índices propios (fórmula con bandas Sentinel-2)</summary>
+      <p class="muted small">Crea tu propio índice con una fórmula de las bandas. Se calcula píxel a píxel como los demás y aparece en mapas, zonas, series y exportes.</p>
+      ${lista.length ? `<div id="ip-tabla">${filas}</div>` : '<p class="muted small" id="ip-vacio">Aún no tienes índices propios.</p>'}
+      <div class="fgrid mt">
+        <label class="fld"><span>Nombre (hasta 16 caracteres)</span><input type="text" id="ip-nombre" maxlength="16" placeholder="NBR" ${dis}></label>
+        <label class="fld"><span>Título corto</span><input type="text" id="ip-titulo" maxlength="60" placeholder="Índice de quema normalizado" ${dis}></label>
+        <label class="fld" style="grid-column:1/-1"><span>Fórmula</span><input type="text" id="ip-formula" maxlength="300" placeholder="(B08 − B12) / (B08 + B12)" autocomplete="off" spellcheck="false" ${dis}></label>
+        <label class="fld"><span>Rango esperado, mínimo (opcional)</span><input type="text" inputmode="decimal" id="ip-min" placeholder="-1" ${dis}></label>
+        <label class="fld"><span>Rango esperado, máximo (opcional)</span><input type="text" inputmode="decimal" id="ip-max" placeholder="1" ${dis}></label>
+      </div>
+      <div class="row wrap"><button class="btn sm" id="ip-probar" type="button">Probar</button><button class="btn sm primary" id="ip-agregar" type="button" ${dis}>Agregar índice</button></div>
+      <div id="ip-res" class="small mt" aria-live="polite"></div>
+      <details class="agr"><summary>Ayuda: bandas y ejemplos</summary>
+        <div class="tabla-wrap"><table class="tbl compacta"><thead><tr><th>Banda</th><th>Qué mide</th><th>Longitud de onda</th><th>Resolución</th></tr></thead><tbody>${AYUDA_BANDAS.map(b => `<tr><td><b>${b[0]}</b></td><td>${b[1]}</td><td>${b[2]}</td><td>${b[3]}</td></tr>`).join('')}</tbody></table></div>
+        <p class="muted small">Puedes escribir B2 en vez de B02, usar coma o punto decimal (0,5), los operadores + − * / ^ (potencia), paréntesis y las funciones sqrt, abs, log, exp, min y max (separa los valores con «;», p. ej. min(B04; B08)). Si una banda no tiene dato en un píxel, el índice queda sin valor. Sin rango, los mapas usan −1 a 1.</p>
+        <ul class="small">${EJEMPLOS_IDX.map(x => `<li><b>${esc(x[0])}</b>: <code>${esc(x[1])}</code> <button class="btn sm ghost" type="button" data-ip-ej="${esc(x[1])}">Usar</button></li>`).join('')}</ul></details></details>`;
+  }
+  function enlazarPropios(el, vista) {
+    const P = A.P, T = A.temp.sat, d = $('#idx-propios', el); if (!d) return;
+    d.addEventListener('toggle', () => { T.propiosAbierto = d.open; });
+    const leer = () => { const num = id => { const t = String($('#' + id, el).value || '').trim().replace(',', '.'); return t === '' ? null : +t; }; return { nombre: $('#ip-nombre', el).value.trim(), titulo: $('#ip-titulo', el).value.trim(), formula: $('#ip-formula', el).value.trim(), min: num('ip-min'), max: num('ip-max') }; };
+    const probar = f => {
+      const c = E.compilarFormula(f); if (!c.ok) return `<span class="aviso coral small">${esc(c.error)}</span>`;
+      const vid = c.f(E.REFL_VID), suelo = c.f(E.REFL_SUELO);
+      return `<span class="chip verde sm">Fórmula válida</span> Usa ${c.bandas.join(', ')}. Con follaje típico de vid: <b>${nIdx(vid)}</b> · con suelo desnudo: <b>${nIdx(suelo)}</b>.`;
+    };
+    $$('[data-ip-ej]', el).forEach(b => b.onclick = () => { $('#ip-formula', el).value = b.dataset.ipEj; $('#ip-res', el).innerHTML = probar(b.dataset.ipEj); });
+    $('#ip-probar', el).onclick = () => { $('#ip-res', el).innerHTML = probar($('#ip-formula', el).value); };
+    $('#ip-agregar', el).onclick = () => {
+      const v = leer(), lista = P.ndvi.indicesUsuario = P.ndvi.indicesUsuario || [];
+      if (lista.length >= 12) { $('#ip-res', el).innerHTML = '<span class="aviso coral small">Puedes tener hasta 12 índices propios.</span>'; return; }
+      let clave = E.claveUsuario(v.nombre); if (clave === 'u_') clave = 'u_indice'; for (let i = 2; lista.some(x => x.clave === clave); i++) clave = E.claveUsuario(v.nombre).slice(0, 22) + '_' + i;
+      const d0 = { clave, nombre: v.nombre, titulo: v.titulo || v.nombre, formula: v.formula, rampa: 'vigor', bajo: 'valor más bajo', alto: 'valor más alto' };
+      if (v.min != null || v.max != null) { if (v.min == null || v.max == null || !isFinite(v.min) || !isFinite(v.max)) { $('#ip-res', el).innerHTML = '<span class="aviso coral small">Completa el mínimo y el máximo del rango, o deja ambos vacíos.</span>'; return; } d0.rango = [v.min, v.max]; }
+      const r = E.validarIndiceUsuario(d0, lista); if (!r.ok) { $('#ip-res', el).innerHTML = `<span class="aviso coral small">${esc(r.error)}</span>`; return; }
+      lista.push(d0); E.registrarIndicesUsuario(lista);
+      P.ndvi.indicesSel = (Array.isArray(P.ndvi.indicesSel) ? P.ndvi.indicesSel : E.INDICES_CLAVES.filter(k => !E.INDICES[k].usuario)).filter(k => k !== clave).concat([clave]);
+      A.cambio(); T.propiosAbierto = true; toast(`Índice «${r.nombre}» agregado: se calculará en las próximas imágenes.`); vista.render(el);
+    };
+    $$('[data-ip-del]', el).forEach(b => b.onclick = async () => {
+      const k = b.dataset.ipDel, q = (P.ndvi.indicesUsuario || []).find(x => x.clave === k); if (!q) return;
+      if (!await confirmar(`¿Quitar el índice propio «${q.nombre}»? Los valores ya calculados quedan guardados pero dejan de mostrarse.`)) return;
+      P.ndvi.indicesUsuario = P.ndvi.indicesUsuario.filter(x => x.clave !== k); E.registrarIndicesUsuario(P.ndvi.indicesUsuario);
+      P.ndvi.indicesSel = (P.ndvi.indicesSel || []).filter(x => x !== k); if (A.temp.indiceMapa === k) A.temp.indiceMapa = 'ndvi'; if (A.temp.idxGrupo === k) A.temp.idxGrupo = 'ndvi';
+      A.cambio(); T.propiosAbierto = true; vista.render(el);
+    });
+    $$('[data-ip-rec]', el).forEach(b => b.onclick = () => A.autoRecalcIndice && A.autoRecalcIndice(b.dataset.ipRec));
+  }
+
   /* ================= SATÉLITE NDVI ================= */
   A.vistas.satelite = {
     render(el) {
@@ -711,6 +767,7 @@
           ${Cdse.hayCredenciales() ? '' : '<p class="aviso small" id="aviso-cdse">Para leer los píxeles directamente desde Copernicus, conecta tu cuenta gratuita en <a href="#perfil" data-vista="perfil">Mi cuenta → Imágenes Copernicus</a>.</p>'}
           <label class="chk"><input type="checkbox" id="chk-noverif" ${P.ndvi.incluirNoVerificadas ? 'checked' : ''}><span>Incluir escenas de copias que no se pudieron verificar contra el catálogo oficial</span></label>
           <div class="fld"><span>Índices a calcular</span><div class="chips idx-sel">${E.INDICES_CLAVES.map(k => `<label class="chip-chk" title="${esc(E.INDICES[k].titulo)}"><input type="checkbox" data-idx="${k}" ${P.ndvi.indicesSel.includes(k) || k === 'ndvi' ? 'checked' : ''} ${k === 'ndvi' ? 'disabled' : ''}><span>${E.INDICES[k].nombre}</span></label>`).join('')}</div><small class="muted">Más índices = más bandas por imagen (un poco más lento). El NDVI siempre se calcula.</small></div>
+          ${cardPropios(P)}
           <details class="agr" id="agr-cfg"><summary>Agrupamiento por zonas (silueta decide k)</summary><div class="fgrid">
             <label class="fld"><span>Agrupar sobre</span><select data-agr="agruparSobre"><option value="orig" ${P.ndvi.agruparSobre !== 'suave' ? 'selected' : ''}>Valores originales de cada píxel (recomendado)</option><option value="suave" ${P.ndvi.agruparSobre === 'suave' ? 'selected' : ''}>Valores suavizados (filtro gaussiano de 10 m)</option></select><small class="muted">Con los valores originales, el k-medias y la silueta trabajan sobre el NDVI medido por Sentinel-2. El suavizado puede inflar la silueta de k grandes y dar más zonas de las reales; el mapa siempre se dibuja suavizado, solo para verse mejor.</small></label>
             <label class="fld"><span>k máximo a probar</span><input type="number" min="2" max="8" step="1" data-agr="kMax" value="${A.cfgAgrupar().kMax}"></label>
@@ -744,6 +801,7 @@
         if (k === 'agruparSobre') N.agruparSobre = v; else if (k === 'kMax') N.kMax = Math.max(2, Math.min(8, Math.round(+v) || 8)); else if (k === 'minFracZona') N.minFracZona = Math.max(0, Math.min(0.3, (+v || 0) / 100)); else N.minHaZona = Math.max(0, +v || 0);
         const n = A.reagrupar(); A.cambio(); toast(n ? `Zonas recalculadas en ${n} sector(es)` : 'Se aplicará a las próximas imágenes'); this.repintar(); this.salidas(el);
       });
+      enlazarPropios(el, this);
       $('#b-tif').onclick = () => this.importarTif();
       $('#b-csvn').onclick = () => this.importarCSV();
       $$('[data-idx]', el).forEach(c => c.onchange = () => { P.ndvi.indicesSel = ['ndvi'].concat($$('[data-idx]', el).filter(x => x.checked && x.dataset.idx !== 'ndvi').map(x => x.dataset.idx)); A.cambio(); });

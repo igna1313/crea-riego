@@ -283,6 +283,160 @@
     (claves || INDICES_CLAVES).forEach(k => { const d = INDICES[k]; if (!d) return; if (d.bandas.some(x => !(b[x] > 0))) { o[k] = NaN; return; } const v = d.f(b); o[k] = isFinite(v) ? v : NaN; });
     return o;
   }
+  /* ---------- Índices propios (v2.46): fórmulas con bandas Sentinel-2, evaluadas sin eval ni new Function ---------- */
+  const BANDAS_FORMULA = ['B02', 'B03', 'B04', 'B05', 'B06', 'B07', 'B08', 'B8A', 'B11', 'B12'];
+  const FORMULA_MAX = 300;
+  /** Reflectancias típicas para «Probar»: follaje de vid y suelo desnudo */
+  const REFL_VID = { B02: 0.04, B03: 0.07, B04: 0.05, B05: 0.12, B06: 0.28, B07: 0.33, B08: 0.36, B8A: 0.38, B11: 0.22, B12: 0.12 };
+  const REFL_SUELO = { B02: 0.10, B03: 0.13, B04: 0.16, B05: 0.19, B06: 0.21, B07: 0.22, B08: 0.23, B8A: 0.24, B11: 0.30, B12: 0.26 };
+  const FUNC_FORMULA = { sqrt: { min: 1, max: 1, f: a => Math.sqrt(a[0]) }, abs: { min: 1, max: 1, f: a => Math.abs(a[0]) }, log: { min: 1, max: 1, f: a => a[0] > 0 ? Math.log(a[0]) : NaN }, exp: { min: 1, max: 1, f: a => Math.exp(a[0]) },
+    min: { min: 1, max: 99, f: a => { let m = Infinity; for (const x of a) { if (!(x === x)) return NaN; if (x < m) m = x; } return m; } }, max: { min: 1, max: 99, f: a => { let m = -Infinity; for (const x of a) { if (!(x === x)) return NaN; if (x > m) m = x; } return m; } } };
+  /** Banda escrita por la persona → nombre canónico (B2 → B02, b8a → B8A) o null si no existe */
+  function bandaCanon(t) {
+    const m = /^B(\d{1,2})(A?)$/i.exec(t); if (!m) return null;
+    const c = m[2] ? 'B' + m[1] + 'A' : 'B' + (m[1].length === 1 ? '0' : '') + m[1];
+    return BANDAS_FORMULA.includes(c.toUpperCase()) ? c.toUpperCase() : null;
+  }
+  /** Compila una fórmula de índice. Devuelve {ok, f(b), bandas, error}; nunca lanza ni evalúa código. */
+  function compilarFormula(texto) {
+    const err = msg => ({ ok: false, f: null, bandas: [], error: msg });
+    if (typeof texto !== 'string' || !texto.trim()) return err('Escribe una fórmula.');
+    if (texto.length > FORMULA_MAX) return err(`La fórmula es demasiado larga (máximo ${FORMULA_MAX} caracteres).`);
+    // 1) Tokenizador
+    const tk = []; let i = 0; const N = texto.length;
+    const esDig = c => c >= '0' && c <= '9';
+    while (i < N) {
+      const c = texto[i], pos = i + 1;
+      if (/\s/.test(c)) { i++; continue; }
+      if (esDig(c) || ((c === '.' || c === ',') && esDig(texto[i + 1] || ''))) {
+        let j = i, punto = false;
+        while (j < N && (esDig(texto[j]) || ((texto[j] === '.' || texto[j] === ',') && !punto && esDig(texto[j + 1] || '')))) { if (texto[j] === '.' || texto[j] === ',') punto = true; j++; }
+        tk.push({ t: 'num', v: parseFloat(texto.slice(i, j).replace(',', '.')), pos }); i = j; continue;
+      }
+      if (/[A-Za-z]/.test(c)) {
+        let j = i; while (j < N && /[A-Za-z0-9_]/.test(texto[j])) j++;
+        const w = texto.slice(i, j), lw = w.toLowerCase();
+        let k = j; while (k < N && /\s/.test(texto[k])) k++;
+        if (FUNC_FORMULA[lw] && texto[k] === '(') tk.push({ t: 'fn', v: lw, pos });
+        else if (/^B\d/i.test(w)) { const b = bandaCanon(w); if (!b) return err(`Banda desconocida ${w.toUpperCase()}. Disponibles: ${BANDAS_FORMULA.join(', ')}.`); tk.push({ t: 'band', v: b, pos }); }
+        else if (texto[k] === '(') return err(`Función desconocida "${w}" en la posición ${pos}. Disponibles: sqrt, abs, log, exp, min, max.`);
+        else return err(`No entiendo "${w}" en la posición ${pos}. Usa bandas (B04, B08…), números y operaciones.`);
+        i = j; continue;
+      }
+      const op = { '+': '+', '-': '-', '−': '-', '–': '-', '*': '*', '·': '*', '×': '*', '/': '/', '÷': '/', '^': '^' }[c];
+      if (op) { tk.push({ t: 'op', v: op, pos }); i++; continue; }
+      if (c === '(') { tk.push({ t: '(', pos }); i++; continue; }
+      if (c === ')') { tk.push({ t: ')', pos }); i++; continue; }
+      if (c === ',' || c === ';') { tk.push({ t: ',', pos }); i++; continue; }
+      return err(`Carácter no permitido "${c}" en la posición ${pos}`);
+    }
+    // 2) Parser descendente recursivo → closures
+    let p = 0; const bandas = new Set(); let fallo = null, prof = 0;
+    const fail = m => { if (!fallo) fallo = m; return null; };
+    const ver = () => tk[p];
+    const textoTk = t => t.t === 'num' ? String(t.v) : t.t === 'band' || t.t === 'fn' ? t.v : t.t === 'op' ? t.v : t.t;
+    const esperado = () => { const t = ver(); return t ? `Se esperaba un número, una banda o un paréntesis en la posición ${t.pos}, pero hay "${textoTk(t)}".` : 'La fórmula termina antes de tiempo: falta un valor al final.'; };
+    function expr() {
+      let a = term(); if (!a) return null;
+      while (ver() && ver().t === 'op' && (ver().v === '+' || ver().v === '-')) {
+        const o = tk[p++].v, b = term(); if (!b) return null; const x = a;
+        a = o === '+' ? bb => x(bb) + b(bb) : bb => x(bb) - b(bb);
+      }
+      return a;
+    }
+    function term() {
+      let a = unary(); if (!a) return null;
+      while (ver() && ver().t === 'op' && (ver().v === '*' || ver().v === '/')) {
+        const o = tk[p++].v, b = unary(); if (!b) return null; const x = a;
+        a = o === '*' ? bb => x(bb) * b(bb) : bb => { const d = b(bb); return Math.abs(d) < 1e-12 ? NaN : x(bb) / d; };
+      }
+      return a;
+    }
+    function unary() {
+      const t = ver();
+      if (t && t.t === 'op' && (t.v === '-' || t.v === '+')) { if (++prof > 60) return fail('La fórmula está demasiado anidada.'); p++; const a = unary(); prof--; if (!a) return null; return t.v === '-' ? bb => -a(bb) : a; }
+      return potencia();
+    }
+    function potencia() {
+      const a = atomo(); if (!a) return null;
+      if (ver() && ver().t === 'op' && ver().v === '^') {
+        p++; if (++prof > 60) return fail('La fórmula está demasiado anidada.'); const b = unary(); prof--; if (!b) return null;
+        return bb => { const r = Math.pow(a(bb), b(bb)); return isFinite(r) ? r : NaN; };
+      }
+      return a;
+    }
+    function atomo() {
+      const t = ver();
+      if (!t) return fail(esperado());
+      if (t.t === 'num') { p++; const v = t.v; return () => v; }
+      if (t.t === 'band') { p++; bandas.add(t.v); const k = t.v; return bb => bb[k]; }
+      if (t.t === '(') {
+        if (++prof > 60) return fail('La fórmula está demasiado anidada.');
+        p++; const a = expr(); prof--; if (!a) return null;
+        if (!ver() || ver().t !== ')') return fail('Falta cerrar un paréntesis');
+        p++; return a;
+      }
+      if (t.t === 'fn') {
+        const d = FUNC_FORMULA[t.v]; p++; p++; // nombre y «(»
+        const args = [];
+        if (ver() && ver().t === ')') return fail(`La función ${t.v} necesita al menos un valor (posición ${t.pos}).`);
+        if (++prof > 60) return fail('La fórmula está demasiado anidada.');
+        for (;;) {
+          const a = expr(); if (!a) return null; args.push(a);
+          if (ver() && ver().t === ',') { p++; continue; }
+          break;
+        }
+        prof--;
+        if (!ver() || ver().t !== ')') return fail('Falta cerrar un paréntesis');
+        p++;
+        if (args.length < d.min || args.length > d.max) return fail(`La función ${t.v} recibe ${d.max === 1 ? '1 valor' : 'al menos 1 valor'} (posición ${t.pos}).`);
+        return bb => d.f(args.map(g => g(bb)));
+      }
+      if (t.t === ')') return fail(`Sobra un paréntesis ")" en la posición ${t.pos}`);
+      return fail(esperado());
+    }
+    const raiz = expr();
+    if (fallo) return err(fallo);
+    if (!raiz) return err('Fórmula no válida.');
+    if (p < tk.length) { const t = tk[p]; return err(t.t === ')' ? `Sobra un paréntesis ")" en la posición ${t.pos}` : `No se esperaba "${textoTk(t)}" en la posición ${t.pos}.`); }
+    if (!bandas.size) return err('La fórmula debe usar al menos una banda (B02, B04, B08…).');
+    const lista = BANDAS_FORMULA.filter(x => bandas.has(x));
+    return { ok: true, f: b => { const v = raiz(b); return typeof v === 'number' && isFinite(v) ? v : NaN; }, bandas: lista, error: null };
+  }
+  const NOMBRE_USU_MAX = 16;
+  /** «NBR 2» → «u_nbr_2» */
+  function claveUsuario(nombre) { return 'u_' + String(nombre || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 24); }
+  /** Revisa un índice propio (nombre, fórmula, rango) frente a los índices incorporados y a `otros` (lista ya aceptada). Devuelve {ok, error, comp, rango} */
+  function validarIndiceUsuario(d, otros) {
+    const nombre = String((d && d.nombre) || '').trim();
+    if (!nombre) return { ok: false, error: 'Escribe un nombre corto para el índice.' };
+    if (nombre.length > NOMBRE_USU_MAX) return { ok: false, error: `El nombre admite hasta ${NOMBRE_USU_MAX} caracteres.` };
+    if (!/^[\p{L}\p{N} _.()+-]+$/u.test(nombre)) return { ok: false, error: 'El nombre solo admite letras, números, espacios y . _ - ( ) +' };
+    const nl = nombre.toLowerCase();
+    if (Object.keys(INDICES).some(k => !INDICES[k].usuario && INDICES[k].nombre.toLowerCase() === nl)) return { ok: false, error: `«${nombre}» ya es un índice incorporado; elige otro nombre.` };
+    if ((otros || []).some(o => o && o.clave !== d.clave && String(o.nombre || '').trim().toLowerCase() === nl)) return { ok: false, error: `Ya tienes un índice propio llamado «${nombre}».` };
+    const comp = compilarFormula(d.formula); if (!comp.ok) return { ok: false, error: comp.error };
+    let rango = [-1, 1]; const r = d.rango;
+    if (Array.isArray(r) && r.length === 2 && isFinite(r[0]) && isFinite(r[1]) && r[0] !== null && r[1] !== null && r[0] !== '' && r[1] !== '') { if (+r[0] >= +r[1]) return { ok: false, error: 'En el rango esperado el mínimo debe ser menor que el máximo.' }; rango = [+r[0], +r[1]]; }
+    return { ok: true, error: null, comp, rango, nombre };
+  }
+  /** Quita los índices propios registrados antes y registra la lista (P.ndvi.indicesUsuario). Muta INDICES e INDICES_CLAVES. Devuelve {claves, errores:[{clave, error}]} */
+  function registrarIndicesUsuario(lista) {
+    Object.keys(INDICES).forEach(k => { if (INDICES[k].usuario) delete INDICES[k]; });
+    for (let i = INDICES_CLAVES.length - 1; i >= 0; i--) if (!INDICES[INDICES_CLAVES[i]]) INDICES_CLAVES.splice(i, 1);
+    const claves = [], errores = [], ok = [];
+    (Array.isArray(lista) ? lista : []).forEach(d => {
+      if (!d || typeof d !== 'object') return;
+      const clave = String(d.clave || '');
+      if (!/^u_[a-z0-9_]{1,24}$/.test(clave) || INDICES[clave]) { errores.push({ clave, error: 'Clave no válida o repetida.' }); return; }
+      const v = validarIndiceUsuario(d, ok); if (!v.ok) { errores.push({ clave, error: v.error }); return; }
+      ok.push(d);
+      INDICES[clave] = { usuario: true, bajo: d.bajo || 'valor más bajo', alto: d.alto || 'valor más alto', nombre: v.nombre, titulo: String(d.titulo || '').trim() || v.nombre, bandas: v.comp.bandas.slice(), formula: String(d.formula).trim(), rango: v.rango, rampa: d.rampa === 'agua' ? 'agua' : 'vigor', uso: 'Índice propio', f: v.comp.f };
+      INDICES_CLAVES.push(clave); claves.push(clave);
+    });
+    registrarIndicesUsuario.ultimoError = Object.fromEntries(errores.map(e => [e.clave, e.error]));
+    return { claves, errores };
+  }
   /** Estadística de un índice dentro de un sector */
   function statsIndice(vals) {
     const v = vals.filter(x => esNum(x)); if (!v.length) return null;
@@ -2426,7 +2580,7 @@
   const API = {
     iso, ms, addDays, diffDays, doy, month, daysInMonth, rangeDays, fmtCorta, MESES, parseFecha, num, clamp, sum, mean, sd, quantile, interp,
     Ra, etoPM, etoHoraria, u2From, evapValiantzas, evapVolumen, completarDia, serieTemporada, pef,
-    afBrote, ajusteAF, ajustesAF, costanzaDe, REGAF_MIN, iaf, kcIAF, kcNDVI, INDICES, INDICES_CLAVES, bandasIndices, calcIndices, statsIndice, interpolarIDW, etapa, ETAPAS, FENO, FENO_S, UMBRALES_GDD, GDD_METODOS, gddDia, fenologiaDia, FRIO_DEF, calorRequerido, FRIO_FUENTES, FRIO_NOTA, frioCfg, frioReq, frioAcumulado, anioFrio, brotacionVariedad, forzReqVar, gddDesdeBrotacion, etapaDesdeBrotacion, fasesVariedad, fenologiaPorVariedad, kcTabulado, valorEnFecha, sueloSector, balanceSuelo, turnoMes, reglasDefecto, pctEstrategia, kcDia, ppSistema, semanas, demanda,
+    afBrote, ajusteAF, ajustesAF, costanzaDe, REGAF_MIN, iaf, kcIAF, kcNDVI, INDICES, INDICES_CLAVES, bandasIndices, calcIndices, compilarFormula, registrarIndicesUsuario, validarIndiceUsuario, claveUsuario, BANDAS_FORMULA, REFL_VID, REFL_SUELO, statsIndice, interpolarIDW, etapa, ETAPAS, FENO, FENO_S, UMBRALES_GDD, GDD_METODOS, gddDia, fenologiaDia, FRIO_DEF, calorRequerido, FRIO_FUENTES, FRIO_NOTA, frioCfg, frioReq, frioAcumulado, anioFrio, brotacionVariedad, forzReqVar, gddDesdeBrotacion, etapaDesdeBrotacion, fasesVariedad, fenologiaPorVariedad, kcTabulado, valorEnFecha, sueloSector, balanceSuelo, turnoMes, reglasDefecto, pctEstrategia, kcDia, ppSistema, semanas, demanda,
     ofertaCanalDia, ofertaPozoDia, oferta, ofertaResumen, simular, fechasTurnoCanal, calTurnosCfg, calTurnosHoras, caudalDirectoCanal, optimizar, programa, tiempoMinRiego, practicoDe, verificarSuelo, puntaCfg, PUNTA_MESES_DEF, capacidad, DIAS_SEM, diaSemana, intervalosEnteros, repartirRiegos, frecuenciaEntera, frecuenciaPlan, MODOS_FRECUENCIA, MODO_FREC_DEF, r15, umbralResto, EPS_EMPATE, CRITERIOS, posNum, factorDe, intervalosDe, planillaMetodo, frecuenciaEtapaEntera, frecuenciaHtml, NOTA_FRECUENCIA,
     turnos, caudalSector, caudalSectorAuto, ventanaManual, cabezalesCfg, turnosActivo, instruccionesDia, textoTurnos, csvTurnos, DIAS_NOMBRE,
     kmeans, silhouette, ckmeans1d, silueta1D, suavizarPix, estandarizar, clusterAuto, idw, zonasSectores, agruparSectores, PALETAS, colorPaleta, clasesPresentes, kMaxClases, suavizarZonas, resumenZonas, bordesZonas, gaussNorm, bilineal, remuestrearBilineal, umbralesMedias, clasificarUmbrales, sieve, puntoInteriorGrilla,
