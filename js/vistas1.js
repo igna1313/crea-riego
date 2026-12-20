@@ -679,7 +679,7 @@
   }
   function salidaIAF(s) {
     const cfg = A.P.demanda;
-    const rows = (s.iafMediciones || []).filter(m => m.lbp && m.lbp.length).map(m => { const l = E.mean(m.lbp), afb = E.afBrote(l, cfg.costanza), iaf = E.iaf(l, m.brotes || s.brotesPlanta, s.entreHilera, s.sobreHilera, cfg.costanza); return `<tr><td>${m.fecha || '—'}</td><td>${n0(l, 1)}</td><td>${n0(afb)}</td><td>${n0(afb * (m.brotes || s.brotesPlanta) / 10000, 2)}</td><td>${n0(iaf, 2)}</td><td><b>${n0(E.kcIAF(iaf, cfg.munitz), 2)}</b></td></tr>`; });
+    const rows = (s.iafMediciones || []).filter(m => m.lbp && m.lbp.length).map(m => { const l = E.mean(m.lbp), cz = E.costanzaDe ? E.costanzaDe(cfg, s.variedad) : cfg.costanza, afb = E.afBrote(l, cz), iaf = E.iaf(l, m.brotes || s.brotesPlanta, s.entreHilera, s.sobreHilera, cz); return `<tr><td>${m.fecha || '—'}</td><td>${n0(l, 1)}</td><td>${n0(afb)}</td><td>${n0(afb * (m.brotes || s.brotesPlanta) / 10000, 2)}</td><td>${n0(iaf, 2)}</td><td><b>${n0(E.kcIAF(iaf, cfg.munitz), 2)}</b></td></tr>`; });
     return rows.length ? `<table class="tbl compacta"><thead><tr><th>Fecha</th><th>LBP cm</th><th>AF brote cm²</th><th>AF planta m²</th><th>IAF</th><th>Kc</th></tr></thead><tbody>${rows.join('')}</tbody></table>${cfg.munitz.verificado ? '' : '<p class="aviso sol small">Coeficientes de la Ec. 7 (Munitz) por confirmar en "Demanda y Kc".</p>'}` : '';
   }
   function enlazarDetalles(el) {

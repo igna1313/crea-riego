@@ -28,7 +28,7 @@
     const l = lbpDeMedicion(m), lbp = mean(l);
     const brotes = +(m.brotes || sector.brotesPlanta) || 1, marco = marcoSector(sector);
     if (!l.length) return { n: 0, lbp: NaN, afBrote: NaN, brotes, afPlanta: NaN, marco, iaf: NaN, kc: NaN };
-    const afB = E.afBrote(lbp, cfg.costanza);                 // cm² por brote
+    const afB = E.afBrote(lbp, E.costanzaDe ? E.costanzaDe(cfg, sector.variedad) : cfg.costanza); // v2.45: regresión propia por variedad si existe                 // cm² por brote
     const afP = afB * brotes / 10000;                         // m² por planta
     const iaf = afP / marco;
     return { n: l.length, lbp, afBrote: afB, brotes, afPlanta: afP, marco, iaf, kc: E.kcIAF(iaf, cfg.munitz) };
@@ -55,7 +55,7 @@
       return { fuente: 'interpolado entre ' + ant.fecha + ' y ' + sig.fecha, iaf: v, kc: E.kcIAF(v, cfg.munitz), desde: ant.fecha, hasta: sig.fecha };
     }
     const lb = sector.lbpEtapa && esNum(+sector.lbpEtapa[etapaFeno]) ? +sector.lbpEtapa[etapaFeno] : NaN;
-    if (esNum(lb)) { const v = E.iaf(lb, sector.brotesPlanta, sector.entreHilera, sector.sobreHilera, cfg.costanza); return { fuente: 'LBP de la etapa ' + etapaFeno + ' (planilla, sin mediciones previas)', iaf: v, kc: E.kcIAF(v, cfg.munitz), desde: null, hasta: h.length ? h[0].fecha : null }; }
+    if (esNum(lb)) { const v = E.iaf(lb, sector.brotesPlanta, sector.entreHilera, sector.sobreHilera, E.costanzaDe ? E.costanzaDe(cfg, sector.variedad) : cfg.costanza); return { fuente: 'LBP de la etapa ' + etapaFeno + ' (planilla, sin mediciones previas)', iaf: v, kc: E.kcIAF(v, cfg.munitz), desde: null, hasta: h.length ? h[0].fecha : null }; }
     return { fuente: 'sin datos: se usa el Kc tabulado', iaf: NaN, kc: NaN, desde: null, hasta: null };
   }
 

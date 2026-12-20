@@ -45,7 +45,7 @@
   function iafPlanta(pl, sector, cfg) {
     const largos = ((pl && pl.largos) || []).filter(v => esNum(+v) && +v > 0).map(Number), f = pl && pl.mitad ? 2 : 1, marco = marcoDe(sector || {});
     if (!largos.length) return { n: 0, brotes: 0, mitad: !!(pl && pl.mitad), lbp: NaN, af: NaN, iaf: NaN, marco };
-    const af = largos.reduce((s, L) => s + E.afBrote(L, cfg && cfg.costanza), 0) / 10000 * f;
+    const af = largos.reduce((s, L) => s + E.afBrote(L, E.costanzaDe ? E.costanzaDe(cfg, sector && sector.variedad) : cfg && cfg.costanza), 0) / 10000 * f;
     return { n: largos.length, brotes: largos.length * f, mitad: f === 2, lbp: media(largos), af, iaf: af / marco, marco };
   }
   /** IAF de una zona: media y desviación estándar (n − 1) entre plantas; avisa si hay menos de 4 plantas con medición */

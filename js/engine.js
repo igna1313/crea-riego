@@ -216,6 +216,31 @@
      --------------------------------------------------------------- */
   /** Ec. 3 · Costanza et al. (2004): área foliar por brote (cm²) desde largo de brote primario (cm) */
   function afBrote(lbp, cfg) { const a = cfg?.a ?? 17.184, b = cfg?.b ?? -325.03; return Math.max(0, a * lbp + b); }
+  /* v2.45 · Regresión propia largo de brote → área foliar (CI-203). dem.regAF = {usar, sinPropia: 'costanza'|'todas', pares:[{variedad, largo, af}]}.
+     Ajuste por mínimos cuadrados AF (cm²) = a · largo (cm) + b, igual forma que Costanza; se usa con al menos REGAF_MIN brotes de la variedad. */
+  const REGAF_MIN = 5;
+  function ajusteAF(pares) {
+    const p = (pares || []).filter(q => esNum(+q.largo) && esNum(+q.af) && +q.largo > 0 && +q.af >= 0).map(q => ({ x: +q.largo, y: +q.af })), n = p.length; if (n < 3) return null;
+    const mx = mean(p.map(q => q.x)), my = mean(p.map(q => q.y)); let sxx = 0, sxy = 0, syy = 0;
+    p.forEach(q => { sxx += (q.x - mx) ** 2; sxy += (q.x - mx) * (q.y - my); syy += (q.y - my) ** 2; }); if (sxx < 1e-12) return null;
+    const a = sxy / sxx, b = my - a * mx, sse = p.reduce((s, q) => s + (q.y - (a * q.x + b)) ** 2, 0);
+    return { a, b, r2: syy > 1e-12 ? 1 - sse / syy : 0, n, rmse: Math.sqrt(sse / n), minL: Math.min(...p.map(q => q.x)), maxL: Math.max(...p.map(q => q.x)) };
+  }
+  function ajustesAF(dem) {
+    const r = dem && dem.regAF; if (!r || !Array.isArray(r.pares) || !r.pares.length) return {};
+    const out = {}, t = ajusteAF(r.pares); if (t) out[''] = t;
+    [...new Set(r.pares.map(q => q.variedad).filter(Boolean))].forEach(v => { const a = ajusteAF(r.pares.filter(q => q.variedad === v)); if (a) out[v] = a; });
+    return out;
+  }
+  /** Coeficientes {a, b, fuente} de la ecuación largo → área foliar para una variedad: la regresión propia si existe (≥ 5 brotes), si no Costanza */
+  function costanzaDe(dem, variedad) {
+    dem = dem || {}; const base = Object.assign({ a: 17.184, b: -325.03 }, dem.costanza || {}, { fuente: 'Costanza (2004)' }), r = dem.regAF;
+    if (!r || r.usar === false) return base;
+    const aj = ajustesAF(dem), v = variedad && aj[variedad];
+    if (v && v.n >= REGAF_MIN) return { a: v.a, b: v.b, fuente: `regresión propia ${variedad} (n = ${v.n}, R² = ${v.r2.toFixed(2)})` };
+    if (r.sinPropia === 'todas' && aj[''] && aj[''].n >= REGAF_MIN) return { a: aj[''].a, b: aj[''].b, fuente: `regresión propia, todas las variedades (n = ${aj[''].n})` };
+    return base;
+  }
   /** Ec. 4 · IAF = AF planta (m²) / superficie de suelo por planta (m²) */
   function iaf(lbpProm, brotesPlanta, entreHilera, sobreHilera, cfg) {
     const afPlanta = afBrote(lbpProm, cfg) * (brotesPlanta || 1) / 10000;
@@ -2401,7 +2426,7 @@
   const API = {
     iso, ms, addDays, diffDays, doy, month, daysInMonth, rangeDays, fmtCorta, MESES, parseFecha, num, clamp, sum, mean, sd, quantile, interp,
     Ra, etoPM, etoHoraria, u2From, evapValiantzas, evapVolumen, completarDia, serieTemporada, pef,
-    afBrote, iaf, kcIAF, kcNDVI, INDICES, INDICES_CLAVES, bandasIndices, calcIndices, statsIndice, interpolarIDW, etapa, ETAPAS, FENO, FENO_S, UMBRALES_GDD, GDD_METODOS, gddDia, fenologiaDia, FRIO_DEF, calorRequerido, FRIO_FUENTES, FRIO_NOTA, frioCfg, frioReq, frioAcumulado, anioFrio, brotacionVariedad, forzReqVar, gddDesdeBrotacion, etapaDesdeBrotacion, fasesVariedad, fenologiaPorVariedad, kcTabulado, valorEnFecha, sueloSector, balanceSuelo, turnoMes, reglasDefecto, pctEstrategia, kcDia, ppSistema, semanas, demanda,
+    afBrote, ajusteAF, ajustesAF, costanzaDe, REGAF_MIN, iaf, kcIAF, kcNDVI, INDICES, INDICES_CLAVES, bandasIndices, calcIndices, statsIndice, interpolarIDW, etapa, ETAPAS, FENO, FENO_S, UMBRALES_GDD, GDD_METODOS, gddDia, fenologiaDia, FRIO_DEF, calorRequerido, FRIO_FUENTES, FRIO_NOTA, frioCfg, frioReq, frioAcumulado, anioFrio, brotacionVariedad, forzReqVar, gddDesdeBrotacion, etapaDesdeBrotacion, fasesVariedad, fenologiaPorVariedad, kcTabulado, valorEnFecha, sueloSector, balanceSuelo, turnoMes, reglasDefecto, pctEstrategia, kcDia, ppSistema, semanas, demanda,
     ofertaCanalDia, ofertaPozoDia, oferta, ofertaResumen, simular, fechasTurnoCanal, calTurnosCfg, calTurnosHoras, caudalDirectoCanal, optimizar, programa, tiempoMinRiego, practicoDe, verificarSuelo, puntaCfg, PUNTA_MESES_DEF, capacidad, DIAS_SEM, diaSemana, intervalosEnteros, repartirRiegos, frecuenciaEntera, frecuenciaPlan, MODOS_FRECUENCIA, MODO_FREC_DEF, r15, umbralResto, EPS_EMPATE, CRITERIOS, posNum, factorDe, intervalosDe, planillaMetodo, frecuenciaEtapaEntera, frecuenciaHtml, NOTA_FRECUENCIA,
     turnos, caudalSector, caudalSectorAuto, ventanaManual, cabezalesCfg, turnosActivo, instruccionesDia, textoTurnos, csvTurnos, DIAS_NOMBRE,
     kmeans, silhouette, ckmeans1d, silueta1D, suavizarPix, estandarizar, clusterAuto, idw, zonasSectores, agruparSectores, PALETAS, colorPaleta, clasesPresentes, kMaxClases, suavizarZonas, resumenZonas, bordesZonas, gaussNorm, bilineal, remuestrearBilineal, umbralesMedias, clasificarUmbrales, sieve, puntoInteriorGrilla,
