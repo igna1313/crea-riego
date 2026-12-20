@@ -211,6 +211,12 @@
       precal = {}; consumidas = [];
       if (cola.length && au.precalcular && window.Auth && Auth.leerPrecalculo) precal = await Auth.leerPrecalculo(P.id);   // silencioso: sin reglas nuevas o sin datos devuelve {}
       if (cola.length) { await A.asegurar(['mapas', 'series']); if (A.P !== P) return; } // el cálculo necesita los mapas y series guardados; si no hay nada nuevo, no se cargan
+      // v2.44 · una sola vez por finca: las fechas ya calculadas se vuelven a agrupar con k-medias + silueta sobre el NDVI original de cada píxel
+      // (antes, por defecto, sobre valores suavizados). Usa los píxeles guardados: no descarga nada; respeta el k manual de cada sector.
+      if (P.ndvi && P.ndvi.agrV !== 244 && A.reagrupar && Object.keys(P.ndvi.mapas || {}).length) {
+        try { await A.asegurar(['mapas', 'series']); if (A.P !== P) return; const n = A.reagrupar(); P.ndvi.agrV = 244; if (n) { A.cambio(); toast(`Zonas recalculadas con k-medias y silueta sobre el NDVI original (${n} sector-fecha).`); } else A.guardarLuego(); }
+        catch (e) { console.warn('reagrupar v2.44', e); }
+      } else if (P.ndvi && P.ndvi.agrV !== 244) P.ndvi.agrV = 244;
       const correr = async lista => {
         const q = lista.slice(), errores = [];
         const obrero = async () => {

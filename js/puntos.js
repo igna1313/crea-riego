@@ -55,7 +55,13 @@
   /** Entrada {px, py, lab, vals, res} del sector de un contexto de zonas {cap, zs, si} */
   function entradaGrilla(ctx) {
     const cap = ctx.cap, px = [], py = [], lab = [], vals = [];
-    cap.pix.forEach((p, i) => { if (p[2] === ctx.si && ctx.zs.lab[i] != null && cap.vals[i] != null && isFinite(cap.vals[i])) { px.push(p[0]); py.push(p[1]); lab.push(ctx.zs.lab[i]); vals.push(cap.vals[i]); } });
+    const ok = i => cap.pix[i][2] === ctx.si && ctx.zs.lab[i] != null && cap.vals[i] != null && isFinite(cap.vals[i]);
+    // v2.44 · los puntos van en píxeles cuya propia clase del k-medias coincide con la zona dibujada (el dibujo suaviza bordes e islas).
+    // Si en una zona esa coincidencia deja menos del 30 % de sus píxeles, en esa zona se usan todos sus píxeles dibujados.
+    const kl = cap.labels, tot = new Map(), coin = new Map();
+    if (kl) cap.pix.forEach((p, i) => { if (!ok(i)) return; const z = ctx.zs.lab[i]; tot.set(z, (tot.get(z) || 0) + 1); if (kl[i] === z) coin.set(z, (coin.get(z) || 0) + 1); });
+    const filtra = z => kl && (coin.get(z) || 0) >= 0.3 * (tot.get(z) || 0) && (coin.get(z) || 0) >= 4;
+    cap.pix.forEach((p, i) => { if (!ok(i)) return; const z = ctx.zs.lab[i]; if (filtra(z) && kl[i] !== z) return; px.push(p[0]); py.push(p[1]); lab.push(z); vals.push(cap.vals[i]); });
     return { px, py, lab, vals, res: cap.res };
   }
   /** Genera (sin guardar) los puntos de un contexto de zonas. prm = {modo: 'total'|'zona', n, sepM} */
