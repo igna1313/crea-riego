@@ -34,6 +34,7 @@
           <details class="mt det-prac"><summary class="link">Ajustes prácticos (opcional)</summary><div class="fgrid">${fld('Tiempo mínimo por riego', 'programa.tiempoMinRiego', { unit: 'h', ph: '0 = sin mínimo', step: 0.25, help: 'Un riego más corto que esto no alcanza a presurizar las líneas ni a mojar parejo. Si el plan de la tesis da riegos más cortos, se juntan en menos riegos más largos con la misma agua. El valor de la tesis se sigue mostrando al lado.' })}</div><p class="muted small">Con 0 o vacío no se juntan riegos y el plan es el de la tesis.</p></details>`) +
         (A.cabezalesCardHtml ? A.cabezalesCardHtml() : '') +
         `<div data-out="semana"></div>` +
+        `<div data-out="calendario"></div>` +
         `<div data-out="turnos"></div>` +
         `<div data-out="verif"></div>` +
         card('Referencia por etapa fenológica (no es el plan)', '<p class="aviso sol small"><b>¿Cuál tiempo de riego aplico?</b> El del <b>plan semanal</b> (tabla «Semana …» de arriba, columna «Duración c/u (plan)»): ya considera la demanda real de esa semana y el agua disponible. Esta tabla es solo una <b>referencia</b>: muestra el riego «tipo» de cada etapa con su ETc máxima y sin recortes, por eso sus tiempos y frecuencias no coinciden con los del plan.</p><p class="muted small">Como en la planilla: frecuencia = días de la etapa / riegos (balance de suelo); tiempo de cada riego = umbral / (pp · Ea · CU · Es); tiempo diario equivalente = ETc máxima de la etapa / (pp · Ea · CU · Es).</p><div data-out="etapas"></div>') +
@@ -77,6 +78,7 @@
       }
       const fg = $('[data-gprog]', el); if (fg) fg.onchange = () => { A.temp.grupoProg = fg.value; this.salidas(el); };
       aplicarFiltroGrupo(el);
+      if (A.pintarCalendario) A.pintarCalendario($('[data-out="calendario"]', el), R);   // v2.47: calendario mensual del plan (solo lectura)
       if (A.pintarTurnos) A.pintarTurnos($('[data-out="turnos"]', el), R, i);
       pintarVerif($('[data-out="verif"]', el), R);
       const cp = $('[data-out="cap"]', el);
@@ -127,7 +129,9 @@
     ['completo', 'rdc', 'rds'].forEach(k => { const x = R.estrategias[k]; est.push([ESTR[k], +x.dem.total.toFixed(0), +x.sim.riego.toFixed(0), +x.sim.deficit.toFixed(0), +(x.sim.cobertura * 100).toFixed(1) + '%', +x.sim.pozo.toFixed(0), +x.sim.evap.toFixed(0)]); });
     const etp = [['Sector', 'Etapa', 'Desde', 'Hasta', 'Días', 'Riegos', 'Frecuencia promedio (d)', 'Intervalo (días enteros)', 'Tiempo por riego (h)', 'Tiempo diario equivalente (h)', 'Kc medio', 'ETc media (mm/d)']];
     R.dem.sectores.forEach(x => x.porEtapa.forEach(e => etp.push([x.nombre, e.etapa, e.desde, e.hasta, e.dias, e.riegos, e.frecuencia ? +e.frecuencia.toFixed(1) : '', e.frecuencia ? E.frecuenciaEtapaEntera(e.frecuencia) : '', +e.tiempoRiego.toFixed(2), +e.tiempoDiario.toFixed(2), +e.kc.toFixed(3), +e.etcMedia.toFixed(2)])));
-    await IO.exportXLSX(`Programa_riego_${(P.finca.nombre || 'finca').replace(/\W+/g, '_')}_${P.finca.inicio.slice(0, 4)}.xlsx`, { 'Programa semanal': prog, 'Por etapa': etp, 'Balance semanal': bal, 'Sectores': sec, 'Estrategias': est });
+    const hojas = { 'Programa semanal': prog, 'Por etapa': etp, 'Balance semanal': bal, 'Sectores': sec, 'Estrategias': est };
+    if (A.calendarioFilasExcel) { try { hojas['Calendario diario'] = A.calendarioFilasExcel(P, R); } catch (e) { console.warn('calendario excel', e); } }   // v2.47
+    await IO.exportXLSX(`Programa_riego_${(P.finca.nombre || 'finca').replace(/\W+/g, '_')}_${P.finca.inicio.slice(0, 4)}.xlsx`, hojas);
   }
 
   /* ================= BALANCE ================= */

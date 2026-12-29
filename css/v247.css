@@ -1,0 +1,28 @@
+/* v2.47 · Calendario de riego (Programa) */
+.cal-ctl select { max-width: 240px; }
+.cal { margin: 10px 0 6px; }
+.cal-sem-h, .cal-g { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.cal-sem-h span { font-size: .74rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; padding: 0 4px 2px; }
+.cal-d { display: flex; flex-direction: column; align-items: stretch; gap: 2px; min-height: 92px; padding: 5px 5px 6px; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--card); text-align: left; font: inherit; color: var(--ink); cursor: default; min-width: 0; }
+.cal-d.con { cursor: pointer; }
+.cal-d.con:hover, .cal-d.con:focus-visible { border-color: var(--agua-b); background: var(--agua-s); outline: none; }
+.cal-d.fuera { background: var(--bg2); color: var(--muted); }
+.cal-d.hoy { border: 2px solid var(--agua); padding: 4px 4px 5px; }
+.cal-vacio { border: 0; background: transparent; min-height: 0; }
+.cal-num { display: flex; align-items: center; justify-content: space-between; font-weight: 700; font-size: .86rem; line-height: 1.2; }
+.cal-d.hoy .cal-num { color: var(--agua); }
+.cal-sem { font-weight: 600; font-size: .66rem; color: var(--muted); background: var(--bg2); border-radius: 4px; padding: 0 4px; }
+.cal-r { display: flex; align-items: center; gap: 4px; font-size: .74rem; line-height: 1.25; min-width: 0; border-radius: 4px; padding: 1px 3px; }
+.cal-r .dot { flex: 0 0 auto; width: 8px; height: 8px; margin: 0; }
+.cal-r .cal-n { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink2); }
+.cal-r b { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+.cal-r .cal-h { flex: 0 0 auto; color: var(--muted); font-size: .68rem; font-variant-numeric: tabular-nums; }
+.cal-r.aj { box-shadow: inset 0 0 0 1px var(--sol-b); background: var(--sol-s); }
+.cal-ley .cal-r { display: inline-flex; padding: 0 4px; }
+.cal-mas { font-size: .72rem; font-weight: 700; color: var(--agua); padding: 0 3px; }
+@media (max-width: 640px) {
+  .cal-sem-h, .cal-g { gap: 2px; }
+  .cal-d { min-height: 64px; padding: 3px; }
+  .cal-r .cal-n, .cal-r .cal-h { display: none; }
+  .cal-r { font-size: .68rem; padding: 0 1px; }
+}
