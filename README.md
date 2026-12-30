@@ -39,6 +39,8 @@ Cruza la **oferta hídrica** (acciones de agua, prorrata o desmarque, eficiencia
 | Avisos push | Aviso «Esta semana» con la app cerrada (Firebase Cloud Messaging): permiso explícito, token en tu perfil y envío semanal por GitHub Actions. Preparado: requiere clave VAPID y un secreto (ver «Avisos push»). |
 | Regador | Rol nuevo por sector: el dueño lo invita desde Compartir y marca en qué sectores puede anotar riegos, mediciones y visitas. Solo ve Inicio, Mapa, Programa y Cuaderno; no modifica nada más. Requiere republicar `firestore.rules` (ver «Rol regador»). |
 | Histórico | Compara los riegos reales con la propuesta: déficit acumulado, reducción en mm y % y prueba t pareada. |
+| Área foliar por variedad | En Sectores de riego y en Métodos y parámetros: se escribe el **largo de brote** (y, si se quiere, el **NDVI**) y entrega el área foliar del brote y de la planta, el **IAF** (área foliar ÷ marco de plantación) y el **Kc**, con las ecuaciones propias de Chardonnay, Malbec y Pinot Noir (Viñedos Emiliana Limarí). Esas ecuaciones también ajustan el Kc por IAF de los sectores de esas variedades (casilla para volver a Costanza). Se puede guardar el largo como medición del sector. |
+| Descargar cartografía | En Mapa del campo (Satélite e índices, y Suelo · CEM): elige las capas de **CEM** y los **índices espectrales** de una fecha, el ámbito (campo o sector) y el formato: **GeoTIFF** (QGIS/ArcGIS, valores reales), **PNG** (lámina con leyenda, norte y escala), **KMZ** (Google Earth) o **CSV**. Varios archivos salen en un ZIP. |
 
 ---
 

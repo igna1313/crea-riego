@@ -215,7 +215,59 @@
      Demanda: Kc por 4 métodos + estrategias RDC / RDS
      --------------------------------------------------------------- */
   /** Ec. 3 · Costanza et al. (2004): área foliar por brote (cm²) desde largo de brote primario (cm) */
-  function afBrote(lbp, cfg) { const a = cfg?.a ?? 17.184, b = cfg?.b ?? -325.03; return Math.max(0, a * lbp + b); }
+  function afBrote(lbp, cfg) {
+    const a = cfg?.a ?? 17.184, b = cfg?.b ?? -325.03, c2 = +(cfg?.c2) || 0;
+    if (!c2) return Math.max(0, a * lbp + b);
+    // v2.48 · ecuación polinómica de grado 2 por variedad: pasado el máximo de la parábola el área no baja (se mantiene la del vértice)
+    const L = c2 < 0 ? Math.min(lbp, -a / (2 * c2)) : lbp;
+    return Math.max(0, c2 * L * L + a * L + b);
+  }
+  /* v2.48 · Ecuaciones propias por variedad (Viñedos Emiliana Limarí, AFE 2026; datos de entrenamiento tentativos generados con las mediciones de terreno).
+     brote: AF del brote (cm²) = c2·L² + a·L + b, con L = largo de brote (cm); planta: AF por planta (m²) = p2·NDVI² + p1·NDVI + p0.
+     El área de cada hoja sale de la ecuación ancho × largo de laboratorio de la variedad. Se usan solo si dem.afVariedad.usar !== false (la app lo activa al abrir la finca). */
+  const AF_VARIEDAD = {
+    chardonnay: { nombre: 'Chardonnay', brote: { c2: -0.04443738606, a: 22.13028348, b: -107.8400845 }, L: [29.6, 213.3], planta: [-4.94047619, 7.580357143, -0.4305178571], ndvi: [0.46, 0.53] },
+    malbec: { nombre: 'Malbec', brote: { c2: -0.04638090265, a: 26.36225653, b: -32.9761335 }, L: [22.7, 211.6], planta: [48.93557423, -45.01191877, 11.83254706], ndvi: [0.41, 0.56] },
+    pinotnoir: { nombre: 'Pinot Noir', brote: { c2: -0.06190708398, a: 28.66095792, b: -196.5601114 }, L: [23.9, 194.7], planta: [36.6017316, -34.7191342, 10.40921818], ndvi: [0.48, 0.56] }
+  };
+  /** «Pinot noir», «PINOT», «Chardonnay » → clave de AF_VARIEDAD (o null) */
+  function claveVariedad(v) {
+    const t = String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, '');
+    if (!t) return null; if (AF_VARIEDAD[t]) return t; if (t.startsWith('pinot')) return 'pinotnoir'; if (t.startsWith('chardon')) return 'chardonnay'; if (t.startsWith('malbec')) return 'malbec';
+    return null;
+  }
+  const afVariedadActiva = dem => !!(dem && dem.afVariedad && dem.afVariedad.usar !== false);
+  /** Coeficientes de la ecuación propia de la variedad para afBrote ({a, b, c2, fuente, rango}) o null si la variedad no tiene ecuación */
+  function afVariedadCoef(variedad) {
+    const k = claveVariedad(variedad), q = k && AF_VARIEDAD[k]; if (!q) return null;
+    return { a: q.brote.a, b: q.brote.b, c2: q.brote.c2, fuente: `ecuación propia ${q.nombre} (Viñedos Emiliana Limarí)`, propia: true, rango: q.L.slice() };
+  }
+  /** Área foliar por planta (m²) según el NDVI con la ecuación de la variedad; NaN si la variedad no tiene ecuación o el NDVI no es válido */
+  function afPlantaNDVI(variedad, ndvi) {
+    const k = claveVariedad(variedad), q = k && AF_VARIEDAD[k], x = +ndvi; if (!q || !isFinite(x) || ndvi === '' || ndvi == null) return NaN;
+    const [p2, p1, p0] = q.planta; return Math.max(0, p2 * x * x + p1 * x + p0);
+  }
+  /**
+   * Cadena completa con la ecuación de la variedad (sin mostrar fórmulas): largo de brote → AF brote → AF planta → IAF → Kc, y NDVI → AF planta → IAF → Kc.
+   * o = {variedad, largo (cm), ndvi, brotes (por planta), entreHilera, sobreHilera (m)}; cfg = demanda (munitz, kcMax).
+   */
+  function calculoVariedad(o, cfg) {
+    o = o || {}; cfg = cfg || {};
+    const k = claveVariedad(o.variedad), q = k && AF_VARIEDAD[k], marco = (+o.entreHilera || 2.2) * (+o.sobreHilera || 0.8), brotes = +o.brotes || 14, kcMax = cfg.kcMax ?? 1.6;
+    const kc = v => isFinite(v) ? Math.max(0, Math.min(kcMax, kcIAF(v, cfg.munitz))) : NaN;
+    const out = { variedad: q ? q.nombre : null, ok: !!q, marco, brotes, rangoL: q ? q.L.slice() : null, rangoNDVI: q ? q.ndvi.slice() : null };
+    const L = o.largo === '' || o.largo == null ? NaN : +o.largo;
+    if (q && isFinite(L) && L >= 0) {
+      const afb = afBrote(L, afVariedadCoef(o.variedad)), afp = afb * brotes / 10000, i = afp / marco;
+      Object.assign(out, { largo: L, afBrote: afb, afPlanta: afp, iaf: i, kc: kc(i), fueraL: L < q.L[0] || L > q.L[1] });
+    }
+    const N = o.ndvi === '' || o.ndvi == null ? NaN : +o.ndvi;
+    if (q && isFinite(N)) {
+      const afp = afPlantaNDVI(o.variedad, N), i = afp / marco;
+      Object.assign(out, { ndvi: N, afPlantaNDVI: afp, iafNDVI: i, kcNDVI: kc(i), fueraNDVI: N < q.ndvi[0] || N > q.ndvi[1] });
+    }
+    return out;
+  }
   /* v2.45 · Regresión propia largo de brote → área foliar (CI-203). dem.regAF = {usar, sinPropia: 'costanza'|'todas', pares:[{variedad, largo, af}]}.
      Ajuste por mínimos cuadrados AF (cm²) = a · largo (cm) + b, igual forma que Costanza; se usa con al menos REGAF_MIN brotes de la variedad. */
   const REGAF_MIN = 5;
@@ -235,9 +287,13 @@
   /** Coeficientes {a, b, fuente} de la ecuación largo → área foliar para una variedad: la regresión propia si existe (≥ 5 brotes), si no Costanza */
   function costanzaDe(dem, variedad) {
     dem = dem || {}; const base = Object.assign({ a: 17.184, b: -325.03 }, dem.costanza || {}, { fuente: 'Costanza (2004)' }), r = dem.regAF;
-    if (!r || r.usar === false) return base;
+    delete base.c2;
+    // v2.48: prioridad = regresión propia de la variedad (CI-203) > ecuación propia por variedad (Chardonnay, Malbec, Pinot Noir) > regresión propia de todas > Costanza
+    const vp = afVariedadActiva(dem) ? afVariedadCoef(variedad) : null;
+    if (!r || r.usar === false) return vp || base;
     const aj = ajustesAF(dem), v = variedad && aj[variedad];
     if (v && v.n >= REGAF_MIN) return { a: v.a, b: v.b, fuente: `regresión propia ${variedad} (n = ${v.n}, R² = ${v.r2.toFixed(2)})` };
+    if (vp) return vp;
     if (r.sinPropia === 'todas' && aj[''] && aj[''].n >= REGAF_MIN) return { a: aj[''].a, b: aj[''].b, fuente: `regresión propia, todas las variedades (n = ${aj[''].n})` };
     return base;
   }
@@ -707,10 +763,11 @@
     let kc = kcTab, fuente = 'tabla';
     if (feno === 'Dormancia' && metodo !== 'manual') return { kc: kcTab, kcTab, fuente: 'reposo' };
     if (metodo === 'iaf') {
-      let ser = (sector.iafMediciones || []).filter(m => m.lbp && m.lbp.length).map(m => ({ fecha: m.fecha, v: iaf(mean(m.lbp), m.brotes || sector.brotesPlanta, sector.entreHilera, sector.sobreHilera, cfg.costanza) }));
+      const cz = costanzaDe(cfg, sector.variedad);   // v2.48: misma ecuación largo → área foliar que muestra el sector (propia de la variedad o Costanza)
+      let ser = (sector.iafMediciones || []).filter(m => m.lbp && m.lbp.length).map(m => ({ fecha: m.fecha, v: iaf(mean(m.lbp), m.brotes || sector.brotesPlanta, sector.entreHilera, sector.sobreHilera, cz) }));
       let v = NaN;
       if (ser.some(s => s.fecha <= fecha)) v = valorEnFecha(ser, fecha);
-      else if (sector.lbpEtapa && esNum(+sector.lbpEtapa[feno])) v = iaf(+sector.lbpEtapa[feno], sector.brotesPlanta, sector.entreHilera, sector.sobreHilera, cfg.costanza);
+      else if (sector.lbpEtapa && esNum(+sector.lbpEtapa[feno])) v = iaf(+sector.lbpEtapa[feno], sector.brotesPlanta, sector.entreHilera, sector.sobreHilera, cz);
       if (esNum(v)) { kc = kcIAF(v, cfg.munitz); fuente = 'IAF'; }
     } else if (metodo === 'ndvi') {
       const ser = (sector.ndviSerie || []).map(p => ({ fecha: p.fecha, v: p.ndvi }));
@@ -2580,7 +2637,7 @@
   const API = {
     iso, ms, addDays, diffDays, doy, month, daysInMonth, rangeDays, fmtCorta, MESES, parseFecha, num, clamp, sum, mean, sd, quantile, interp,
     Ra, etoPM, etoHoraria, u2From, evapValiantzas, evapVolumen, completarDia, serieTemporada, pef,
-    afBrote, ajusteAF, ajustesAF, costanzaDe, REGAF_MIN, iaf, kcIAF, kcNDVI, INDICES, INDICES_CLAVES, bandasIndices, calcIndices, compilarFormula, registrarIndicesUsuario, validarIndiceUsuario, claveUsuario, BANDAS_FORMULA, REFL_VID, REFL_SUELO, statsIndice, interpolarIDW, etapa, ETAPAS, FENO, FENO_S, UMBRALES_GDD, GDD_METODOS, gddDia, fenologiaDia, FRIO_DEF, calorRequerido, FRIO_FUENTES, FRIO_NOTA, frioCfg, frioReq, frioAcumulado, anioFrio, brotacionVariedad, forzReqVar, gddDesdeBrotacion, etapaDesdeBrotacion, fasesVariedad, fenologiaPorVariedad, kcTabulado, valorEnFecha, sueloSector, balanceSuelo, turnoMes, reglasDefecto, pctEstrategia, kcDia, ppSistema, semanas, demanda,
+    afBrote, ajusteAF, ajustesAF, costanzaDe, REGAF_MIN, AF_VARIEDAD, claveVariedad, afVariedadActiva, afVariedadCoef, afPlantaNDVI, calculoVariedad, iaf, kcIAF, kcNDVI, INDICES, INDICES_CLAVES, bandasIndices, calcIndices, compilarFormula, registrarIndicesUsuario, validarIndiceUsuario, claveUsuario, BANDAS_FORMULA, REFL_VID, REFL_SUELO, statsIndice, interpolarIDW, etapa, ETAPAS, FENO, FENO_S, UMBRALES_GDD, GDD_METODOS, gddDia, fenologiaDia, FRIO_DEF, calorRequerido, FRIO_FUENTES, FRIO_NOTA, frioCfg, frioReq, frioAcumulado, anioFrio, brotacionVariedad, forzReqVar, gddDesdeBrotacion, etapaDesdeBrotacion, fasesVariedad, fenologiaPorVariedad, kcTabulado, valorEnFecha, sueloSector, balanceSuelo, turnoMes, reglasDefecto, pctEstrategia, kcDia, ppSistema, semanas, demanda,
     ofertaCanalDia, ofertaPozoDia, oferta, ofertaResumen, simular, fechasTurnoCanal, calTurnosCfg, calTurnosHoras, caudalDirectoCanal, optimizar, programa, tiempoMinRiego, practicoDe, verificarSuelo, puntaCfg, PUNTA_MESES_DEF, capacidad, DIAS_SEM, diaSemana, intervalosEnteros, repartirRiegos, frecuenciaEntera, frecuenciaPlan, MODOS_FRECUENCIA, MODO_FREC_DEF, r15, umbralResto, EPS_EMPATE, CRITERIOS, posNum, factorDe, intervalosDe, planillaMetodo, frecuenciaEtapaEntera, frecuenciaHtml, NOTA_FRECUENCIA,
     turnos, caudalSector, caudalSectorAuto, ventanaManual, cabezalesCfg, turnosActivo, instruccionesDia, textoTurnos, csvTurnos, DIAS_NOMBRE,
     kmeans, silhouette, ckmeans1d, silueta1D, suavizarPix, estandarizar, clusterAuto, idw, zonasSectores, agruparSectores, PALETAS, colorPaleta, clasesPresentes, kMaxClases, suavizarZonas, resumenZonas, bordesZonas, gaussNorm, bilineal, remuestrearBilineal, umbralesMedias, clasificarUmbrales, sieve, puntoInteriorGrilla,

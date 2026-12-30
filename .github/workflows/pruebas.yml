@@ -64,6 +64,10 @@ jobs:
         run: node test/indices_usuario_v246.test.js
       - name: Calendario de riego (v2.47)
         run: node test/calendario_v247.test.js
+      - name: Área foliar, IAF y Kc por variedad (v2.48)
+        run: node test/afvariedad_v248.test.js
+      - name: Descargar cartografía (CEM e índices) (v2.48)
+        run: node test/cartografia_v248.test.js
       - name: Imágenes directas de Copernicus Data Space Ecosystem, procedencia del producto y copia AWS verificada (v2.43)
         run: node test/cdse_v243.test.js
       - name: Ajustes prácticos, verificación del suelo y horario punta (v2.39)

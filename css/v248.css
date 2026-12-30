@@ -1,0 +1,17 @@
+/* v2.48 · Área foliar, IAF y Kc por variedad · Descargar cartografía */
+.afv-in { gap: 10px; align-items: flex-end; }
+.afv-main input { width: 8em; font-weight: 700; }
+.afv-nd { align-self: center; }
+.afv-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 6px 0 4px; }
+.afv-k { background: var(--card, #fff); border: 1px solid var(--line); border-radius: var(--r-s, 10px); padding: 10px 12px; min-width: 0; }
+.afv-k small { display: block; color: var(--muted); font-weight: 700; font-size: .76rem; }
+.afv-k b { display: block; font-size: 1.3rem; font-weight: 800; line-height: 1.25; }
+.afv-k span { display: block; color: var(--muted); font-size: .78rem; }
+.afv-k.kc { border-color: var(--agua-b); background: var(--agua-s); }
+.afv-k.kc b { color: var(--agua-t); }
+.carto-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin-top: 8px; }
+.carto-grupo { border: 1px solid var(--line); border-radius: var(--r-s, 10px); padding: 10px 12px; min-width: 0; }
+.carto-grupo h4 { margin: 0 0 6px; font-size: .9rem; }
+.carto-grupo .chk { font-weight: 600; padding: 3px 0; }
+.carto-grupo .muted { font-size: .8rem; }
+.carto-acc { gap: 10px; align-items: center; margin-top: 10px; }
